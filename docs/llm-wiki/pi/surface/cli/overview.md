@@ -32,10 +32,10 @@ related:
  - surface.modes.interactive
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> `surface.cli.overview` 描述 `pi` 用户可见 CLI surface: argv 如何被 `parseArgs()` 拆成 `Args`,哪些子命令(含 `pi mcp`)在 agent runtime 前短路,`resolveAppMode()` 如何选择 interactive / print / json / rpc,以及 1.0.1 的 managed installer / Nix 入口。
+> `surface.cli.overview` 描述 `pi` 用户可见 CLI surface: argv 如何被 `parseArgs()` 拆成 `Args`,哪些子命令(含 `pi mcp`)在 agent runtime 前短路,`resolveAppMode()` 如何选择 interactive / print / json / rpc,以及 1.0.3 的 managed installer / Nix 入口。
 
 ## 能回答的问题
 
@@ -60,7 +60,7 @@ updated: 4c6fb7cfe8
 
 ## 安装入口与 `pi mcp`
 
-产品 1.0.1 的用户安装面是 pi.dev managed installer 与 Nix flake。README 的 Unix one-liner 是 `curl -fsSL https://pi.dev/install.sh | sh`;Windows 是 `powershell -c "irm https://pi.dev/install.ps1 | iex"`。installer pin 全部依赖,升级走 `pi update`。直接 `npm install -g --ignore-scripts @earendil-works/pi-coding-agent` **不** pin 传递依赖。[E: README.md:28] [E: README.md:34] [E: README.md:37] [E: README.md:40] 全局 npm 安装上成功 `pi update` 后会打印同一条 installer one-liner,提示迁到 managed install。[E: packages/coding-agent/src/package-manager-cli.ts:1098] [E: packages/coding-agent/src/package-manager-cli.ts:1102] [E: packages/coding-agent/src/package-manager-cli.ts:1104]
+产品 1.0.3 的用户安装面是 pi.dev managed installer 与 Nix flake。README 的 Unix one-liner 是 `curl -fsSL https://pi.dev/install.sh | sh`;Windows 是 `powershell -c "irm https://pi.dev/install.ps1 | iex"`。installer pin 全部依赖,升级走 `pi update`。直接 `npm install -g --ignore-scripts @earendil-works/pi-coding-agent` **不** pin 传递依赖。[E: README.md:28] [E: README.md:34] [E: README.md:37] [E: README.md:40] 全局 npm 安装上成功 `pi update` 后会打印同一条 installer one-liner,提示迁到 managed install。[E: packages/coding-agent/src/package-manager-cli.ts:1098] [E: packages/coding-agent/src/package-manager-cli.ts:1102] [E: packages/coding-agent/src/package-manager-cli.ts:1104]
 
 Nix 入口是 `nix run github:earendil-works/pi/stable`;`flake.nix` 描述为 `Pi coding agent`。`stable` 指向最新 release,安装用 `nix profile add github:earendil-works/pi/stable`。[E: README.md:59] [E: flake.nix:2]
 

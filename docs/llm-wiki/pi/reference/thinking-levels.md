@@ -15,7 +15,7 @@ related:
   - spine.agent-loop
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.agent.thinking-levels` 是 agent-core `ThinkingLevel` literal union 的逐实例目录:覆盖 `"off"`、`"minimal"`、`"low"`、`"medium"`、`"high"`、`"xhigh"`、`"max"` 七个值,以及这些值如何进入 `AgentState`、`prepareRequest` / `prepareNextTurn` 更新,并被 `streamAssistantResponse` 写到最终 assistant message 上。

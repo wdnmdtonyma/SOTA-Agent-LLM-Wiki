@@ -30,7 +30,7 @@ related:
   - ref.tools-catalog
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `find` 是 pi-coding-agent 暴露给模型的文件路径搜索工具:模型给 glob pattern 和可选搜索目录,工具返回相对搜索目录的匹配路径列表。

@@ -20,7 +20,7 @@ related:
   - subsys.tui.alternate-screen
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > Pi 现在有两套差分算法：main screen 面向可增长的 scrollback document，alternate screen 面向固定大小的 viewport frame。

@@ -21,7 +21,7 @@ related:
   - spine.extension-lifecycle
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.coding-agent.extension-events` 是 pi-coding-agent extension hook 的逐实例 catalog:以 `ExtensionEvent` union 和 `ExtensionAPI.on(...)` overload 为准,列出每个事件名、payload 字段、handler 返回值语义和触发场景。ground truth 是 `on()` 从 `project_trust` 到 `input` 的 **41** 个 overload,含 `mcp_servers_change`。

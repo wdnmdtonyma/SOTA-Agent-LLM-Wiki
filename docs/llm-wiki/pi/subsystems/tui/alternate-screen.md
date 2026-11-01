@@ -37,7 +37,7 @@ related:
  - ref.tui.keybinding-actions
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `TuiAltScreen` 是固定 viewport 的 fullscreen renderer，整合 alternate-screen lifecycle、layout、滚动导航、`WheelScrollAccelerator`、鼠标选择、`copyOnSelect`、链接、flash、jump-to-end 与 Kitty placement cache。
@@ -54,7 +54,7 @@ renderer 实现 `ViewportTUI`，默认以 implicit `ScrollView(follow:end, prima
 
 `handleViewportInput()` 消费 `tui.altScreen.pageUp`/`pageDown`、默认未绑定的 `halfPage*`/`line*`、previous/next marked message、top/bottom，以及 search 开关。message jump 扫描 OSC 133 `A` marker，不应窄化成只跳用户 prompt。[E: packages/tui/src/tui-alt-screen.ts:672] [E: packages/tui/src/tui-alt-screen.ts:742] [E: packages/tui/src/tui-alt-screen.ts:770] [E: packages/tui/src/tui-alt-screen.ts:498] [E: packages/tui/src/tui-alt-screen.ts:505]
 
-focused overlay（搜索框除外）拿走 wheel 与 viewport 键：`shouldDeferViewportInputToOverlay()` 为真时 wheel/PageUp/PageDown/Home/End 不 `consume`，落入 overlay `handleInput`。[E: packages/tui/src/tui-alt-screen.ts:661] [E: packages/tui/src/tui-alt-screen.ts:710] [E: packages/tui/src/tui-alt-screen.ts:741] 搜索 overlay focused 时该函数为假，transcript 继续滚。[E: packages/tui/src/tui-alt-screen.ts:662] [E: packages/tui/test/tui-alt-screen.test.ts:2030]
+focused overlay（搜索框除外）拿走 wheel 与 viewport 键：`shouldDeferViewportInputToOverlay()` 为真时 wheel/PageUp/PageDown/Home/End 不 `consume`，落入 overlay `handleInput`。[E: packages/tui/src/tui-alt-screen.ts:661] [E: packages/tui/src/tui-alt-screen.ts:710] [E: packages/tui/src/tui-alt-screen.ts:741] 搜索 overlay focused 时该函数为假，transcript 继续滚。[E: packages/tui/src/tui-alt-screen.ts:662] [E: packages/tui/test/tui-alt-screen.test.ts:2042]
 
 wheel 先命中 pointer 下 deepest ScrollView，再把未消费 delta 向外或 primary view chain；`overscroll:"contain"` 可终止传播。[E: packages/tui/src/tui-alt-screen.ts:975] [E: packages/tui/src/tui-alt-screen.ts:1287] [E: packages/tui/src/tui-alt-screen.ts:992] scrollbar 支持 hover、thumb drag；selection 靠近 viewport 边缘时会自动滚动。[E: packages/tui/src/tui-alt-screen.ts:1062] [E: packages/tui/src/tui-alt-screen.ts:1103]
 
@@ -62,9 +62,9 @@ wheel 事件先经 `WheelScrollAccelerator.next()` 换成行数。`TuiAltScreenO
 
 `scrollToEndIndicator` 在 follow-end 的 primary ScrollView 离开末端时，把可点击 jump-to-end 标签画在 transcript 最后一行；点击走 `handleScrollToEndIndicatorMouseEvent()` → `scrollToBottom()`。没有 follow-end 的 primary view 不显示。[E: packages/tui/src/tui-alt-screen.ts:186] [E: packages/tui/src/tui-alt-screen.ts:1634] [E: packages/tui/src/tui-alt-screen.ts:1029] [E: packages/tui/src/tui-alt-screen.ts:1033] [E: packages/tui/test/tui-alt-screen.test.ts:99] [E: packages/tui/test/tui-alt-screen.test.ts:216]
 
-SGR 按下用 button `0`，松开同时认具体 release（button `0` + `m`）和 generic release（button `3` + `m`）。不少终端拖完只报 `\x1b[<3;x;ym`，不认 generic 就打不开 OSC 8、也完不成选择复制。[E: packages/tui/src/tui-alt-screen.ts:791] [E: packages/tui/src/tui-alt-screen.ts:1316] [E: packages/tui/test/tui-alt-screen.test.ts:1280] [E: packages/tui/test/tui-alt-screen.test.ts:1323]
+SGR 按下用 button `0`，松开同时认具体 release（button `0` + `m`）和 generic release（button `3` + `m`）。不少终端拖完只报 `\x1b[<3;x;ym`，不认 generic 就打不开 OSC 8、也完不成选择复制。[E: packages/tui/src/tui-alt-screen.ts:791] [E: packages/tui/src/tui-alt-screen.ts:1316] [E: packages/tui/test/tui-alt-screen.test.ts:1292] [E: packages/tui/test/tui-alt-screen.test.ts:1335]
 
-无 drag 的 click 解析并打开 OSC 8 link。有选区且 `copyOnSelect` 为真时走 `copySelectionToClipboard()`；`copyOnSelect: false` 时松开只保留高亮，不写剪贴板。[E: packages/tui/src/tui-alt-screen.ts:192] [E: packages/tui/src/tui-alt-screen.ts:1356] [E: packages/tui/test/tui-alt-screen.test.ts:1381] 复制路径：若 options 提供 `copySelection(text) => Promise<boolean>`，成功 flash `Copied!`、失败 flash `Copy failed` 且不写 OSC 52；未注入 handler 时写 OSC 52 并 flash `Copied!`（终端若不实现 OSC 52，这一路无法自证失败）。[E: packages/tui/src/tui-alt-screen.ts:198] [E: packages/tui/src/tui-alt-screen.ts:1467] [E: packages/tui/src/tui-alt-screen.ts:1476]
+无 drag 的 click 解析并打开 OSC 8 link。有选区且 `copyOnSelect` 为真时走 `copySelectionToClipboard()`；`copyOnSelect: false` 时松开只保留高亮，不写剪贴板。[E: packages/tui/src/tui-alt-screen.ts:192] [E: packages/tui/src/tui-alt-screen.ts:1356] [E: packages/tui/test/tui-alt-screen.test.ts:1393] 复制路径：若 options 提供 `copySelection(text) => Promise<boolean>`，成功 flash `Copied!`、失败 flash `Copy failed` 且不写 OSC 52；未注入 handler 时写 OSC 52 并 flash `Copied!`（终端若不实现 OSC 52，这一路无法自证失败）。[E: packages/tui/src/tui-alt-screen.ts:198] [E: packages/tui/src/tui-alt-screen.ts:1467] [E: packages/tui/src/tui-alt-screen.ts:1476]
 
 FOCUS_OUT（`\x1b[O`）只取消正在进行的 press。idle 或零宽选区不 `requestRender()`，因此不会为清选区重绘；只有拖出可见选区的 active press 才清选并重绘。已经松开的可见选区跨 focus 变化保留。[E: packages/tui/src/tui-alt-screen.ts:673] [E: packages/tui/src/tui-alt-screen.ts:685]
 
@@ -78,7 +78,7 @@ FOCUS_OUT（`\x1b[O`）只取消正在进行的 press。idle 或零宽选区不 
 
 `hasActiveSelection()` 看当前是否有非空选区文本；`copyActiveSelectionToClipboard()` 用同一条 `copyTextToClipboard()` 路径复制，无选区返回 `false`。[E: packages/tui/src/tui-alt-screen.ts:305] [E: packages/tui/src/tui-alt-screen.ts:310]
 
-coding-agent 把 settings `fullscreenCopyOnSelect`（默认 `true`）传给 `copyOnSelect`，并注入 `copySelection`（`copyToClipboard`）。[E: packages/coding-agent/src/core/settings-manager.ts:187] [E: packages/coding-agent/src/core/settings-manager.ts:1380] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:617] `fullscreenCopyOnSelect=false` 时禁用自动 copy。`app.message.copy` 带 `preferSelection: true` 时，只有 UI 是 `TuiAltScreen`、`getCopyOnSelect()` 为 false 且 `hasActiveSelection()` 为 true 才 `copyActiveSelectionToClipboard()`；默认 `fullscreenCopyOnSelect`/`copyOnSelect` 为 true 时走 last assistant message。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3067] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6569] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6570] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6571] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6572] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6574]
+coding-agent 把 settings `fullscreenCopyOnSelect`（默认 `true`）传给 `copyOnSelect`，并注入 `copySelection`（`copyToClipboard`）。[E: packages/coding-agent/src/core/settings-manager.ts:187] [E: packages/coding-agent/src/core/settings-manager.ts:1380] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:621] `fullscreenCopyOnSelect=false` 时禁用自动 copy。`app.message.copy` 带 `preferSelection: true` 时，只有 UI 是 `TuiAltScreen`、`getCopyOnSelect()` 为 false 且 `hasActiveSelection()` 为 true 才 `copyActiveSelectionToClipboard()`；默认 `fullscreenCopyOnSelect`/`copyOnSelect` 为 true 时走 last assistant message。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3094] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6604] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6605] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6606] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6607] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6609]
 
 coding-agent fullscreen 还会注入 `scrollToEndIndicator`（`tui-renderer.ts`），文案带 `tui.altScreen.bottom` shortcut。[I]
 
@@ -91,7 +91,7 @@ Kitty image cache 以 transmission generation 判断是否可复用 placement，
 ## Gotchas
 
 - mouse capture 会改变 terminal 原生选择行为。未注入 `copySelection` 时复制仍是 OSC 52 且总是报 `Copied!`；要报失败必须走 host handler 的 `false` 返回值。[E: packages/tui/src/tui-alt-screen.ts:377] [E: packages/tui/src/tui-alt-screen.ts:1467] [E: packages/tui/src/tui-alt-screen.ts:1476]
-- `copyOnSelect: false` 只停自动 copy，不取消选区高亮；调用方必须自己触发 `copyActiveSelectionToClipboard()`。[E: packages/tui/src/tui-alt-screen.ts:1356] [E: packages/tui/test/tui-alt-screen.test.ts:1381]
+- `copyOnSelect: false` 只停自动 copy，不取消选区高亮；调用方必须自己触发 `copyActiveSelectionToClipboard()`。[E: packages/tui/src/tui-alt-screen.ts:1356] [E: packages/tui/test/tui-alt-screen.test.ts:1393]
 - cache budgets 是 renderer 常量，不是 settings/API。[E: packages/tui/src/tui-alt-screen.ts:78]
 - overlay 存在时 scrollbar pointer target 被禁用，避免背景滚动条拦截 modal interaction。[E: packages/tui/src/tui-alt-screen.ts:1038]
 - `flash()`、scroll methods 与 selection APIs 属于具体 renderer，不在通用 `TUI` interface 中。[E: packages/tui/src/tui.ts:453]

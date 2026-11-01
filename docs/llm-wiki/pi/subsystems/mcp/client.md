@@ -74,10 +74,10 @@ related:
   - surface.extensions.api
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> `@earendil-works/pi-mcp` 是独立的 Model Context Protocol **client**：`McpClient` 负责 JSON-RPC 相关、初始化、超时与取消；transport 负责成帧与 I/O。包版本 **1.0.1**，runtime 依赖只有 `cross-spawn`，**不**依赖官方 MCP SDK，也 **不**依赖其它 pi workspace 包。
+> `@earendil-works/pi-mcp` 是独立的 Model Context Protocol **client**：`McpClient` 负责 JSON-RPC 相关、初始化、超时与取消；transport 负责成帧与 I/O。包版本 **1.0.3**，runtime 依赖只有 `cross-spawn`，**不**依赖官方 MCP SDK，也 **不**依赖其它 pi workspace 包。
 
 ## 能回答的问题
 
@@ -90,7 +90,7 @@ updated: 4c6fb7cfe8
 
 ## 职责边界
 
-本包是 **client-only** MCP 实现。公开 npm 名 `@earendil-works/pi-mcp`，版本 `1.0.1`，`engines.node` 为 `>=22.19.0`。[E: packages/mcp/package.json:2] [E: packages/mcp/package.json:3] [E: packages/mcp/package.json:51] `exports` 三个入口：`.`（client / transports / protocol）、`./oauth`、`./testing`。[E: packages/mcp/package.json:8] [E: packages/mcp/package.json:14] [E: packages/mcp/package.json:19]
+本包是 **client-only** MCP 实现。公开 npm 名 `@earendil-works/pi-mcp`，版本 `1.0.3`，`engines.node` 为 `>=22.19.0`。[E: packages/mcp/package.json:2] [E: packages/mcp/package.json:3] [E: packages/mcp/package.json:51] `exports` 三个入口：`.`（client / transports / protocol）、`./oauth`、`./testing`。[E: packages/mcp/package.json:8] [E: packages/mcp/package.json:14] [E: packages/mcp/package.json:19]
 
 `dependencies` 只有 `cross-spawn` `7.0.6`。[E: packages/mcp/package.json:53] [E: packages/mcp/package.json:54] README 写明不依赖官方 MCP SDK 或其它 pi 包。[E: packages/mcp/README.md:3] OAuth 源码改编自 MCP TypeScript SDK v1.29.0（MIT，许可证在 `LICENSES/`），运行时并不 import 该 SDK。[E: packages/mcp/README.md:112]
 
@@ -209,7 +209,7 @@ stdio 在非 Windows 上 `process.kill(-pid, signal)` 杀整个 process group；
 ## 跨包边界
 
 - **本包不依赖** `pi-ai` / `pi-agent-core` / `pi-coding-agent` / `chord` / `pi-durable`。runtime 只有 `cross-spawn`。[E: packages/mcp/package.json:54]
-- coding-agent 是消费者：`dependencies` 含 `"@earendil-works/pi-mcp": "^1.0.1"`，`extensions/mcp/runtime.ts` 从根包与 `./oauth` import，`connectOnce` 里 `new McpClient({ name: "pi", version: VERSION, … })`。[E: packages/coding-agent/package.json:54] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:29] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:373] 产品配置、slash、exposure、reconnect 策略见 [subsys.coding-agent.mcp](../coding-agent/mcp.md)；用户可见 `/mcp` 与 `.pi/mcp.json` 见 [surface.mcp.overview](../../surface/mcp/overview.md)。mcp 扩展经 [surface.extensions.api](../../surface/extensions/api.md) 的 `registerTool` / `registerCommand` 接到会话。
+- coding-agent 是消费者：`dependencies` 含 `"@earendil-works/pi-mcp": "^1.0.3"`，`extensions/mcp/runtime.ts` 从根包与 `./oauth` import，`connectOnce` 里 `new McpClient({ name: "pi", version: VERSION, … })`。[E: packages/coding-agent/package.json:54] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:29] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:373] 产品配置、slash、exposure、reconnect 策略见 [subsys.coding-agent.mcp](../coding-agent/mcp.md)；用户可见 `/mcp` 与 `.pi/mcp.json` 见 [surface.mcp.overview](../../surface/mcp/overview.md)。mcp 扩展经 [surface.extensions.api](../../surface/extensions/api.md) 的 `registerTool` / `registerCommand` 接到会话。
 - 分层位置：build 链在 telemetry 之后插入 `codemode` 与 `mcp`，与其它 pi 包无编译期边。见 [spine.layered-architecture](../../spine/layered-architecture.md) 与 [ref.package-index](../../reference/package-index.md)。
 
 ## Sources

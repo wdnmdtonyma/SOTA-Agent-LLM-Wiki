@@ -23,7 +23,7 @@ related:
  - surface.prompt-templates.system
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.coding-agent.system-prompt` 描述 `pi-coding-agent` 产品层如何把默认 coding assistant 文案、tool snippets、prompt guidelines、project context、skills 和 cwd 拼成 structured system prompt sections。实现只在 coding-agent;`packages/agent/src/harness/system-prompt.ts` 已删除。

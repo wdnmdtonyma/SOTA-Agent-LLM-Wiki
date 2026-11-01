@@ -21,7 +21,7 @@ symbols:
   - useWindowsKeybindings
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 related:
   - surface.config.keybindings
   - subsys.coding-agent.keybindings
@@ -60,8 +60,8 @@ related:
 | `tui.editor.cursorRight` | `right`, `ctrl+f` | Move cursor right. | [E: packages/tui/src/keybindings.ts:86] [E: packages/tui/src/keybindings.ts:87] [E: packages/tui/src/keybindings.ts:88] |
 | `tui.editor.cursorWordLeft` | `alt+left`, `ctrl+left`, `alt+b` | Move cursor word left. | [E: packages/tui/src/keybindings.ts:90] [E: packages/tui/src/keybindings.ts:91] [E: packages/tui/src/keybindings.ts:92] |
 | `tui.editor.cursorWordRight` | `alt+right`, `ctrl+right`, `alt+f` | Move cursor word right. | [E: packages/tui/src/keybindings.ts:94] [E: packages/tui/src/keybindings.ts:95] [E: packages/tui/src/keybindings.ts:96] |
-| `tui.editor.cursorLineStart` | `home`, `ctrl+home`, `ctrl+a` | Move to line start. | [E: packages/tui/src/keybindings.ts:98] [E: packages/tui/src/keybindings.ts:99] [E: packages/tui/src/keybindings.ts:100] |
-| `tui.editor.cursorLineEnd` | `end`, `ctrl+end`, `ctrl+e` | Move to line end. | [E: packages/tui/src/keybindings.ts:102] [E: packages/tui/src/keybindings.ts:103] [E: packages/tui/src/keybindings.ts:104] |
+| `tui.editor.cursorLineStart` | `home`, `ctrl+a` | Move to line start. | [E: packages/tui/src/keybindings.ts:98] [E: packages/tui/src/keybindings.ts:99] [E: packages/tui/src/keybindings.ts:100] |
+| `tui.editor.cursorLineEnd` | `end`, `ctrl+e` | Move to line end. | [E: packages/tui/src/keybindings.ts:102] [E: packages/tui/src/keybindings.ts:103] [E: packages/tui/src/keybindings.ts:104] |
 | `tui.editor.jumpForward` | `ctrl+]` | Jump forward to character. | [E: packages/tui/src/keybindings.ts:106] [E: packages/tui/src/keybindings.ts:107] [E: packages/tui/src/keybindings.ts:108] |
 | `tui.editor.jumpBackward` | `ctrl+alt+]` | Jump backward to character. | [E: packages/tui/src/keybindings.ts:110] [E: packages/tui/src/keybindings.ts:111] [E: packages/tui/src/keybindings.ts:112] |
 | `tui.editor.pageUp` | `pageUp`, `ctrl+pageUp` | Page up. | [E: packages/tui/src/keybindings.ts:114] |
@@ -107,10 +107,10 @@ related:
 | `tui.altScreen.searchNext` | `enter`, `ctrl+g` | Select the next search match. | [E: packages/tui/src/keybindings.ts:196] [E: packages/tui/src/keybindings.ts:198] |
 | `tui.altScreen.searchPrevious` | `shift+enter`, `ctrl+shift+g` | Select the previous search match. | [E: packages/tui/src/keybindings.ts:200] [E: packages/tui/src/keybindings.ts:202] |
 | `tui.altScreen.searchClose` | `escape` | Close transcript search. | [E: packages/tui/src/keybindings.ts:204] [E: packages/tui/src/keybindings.ts:206] |
-| `tui.altScreen.top` | `home` | Scroll viewport to top. | [E: packages/tui/src/keybindings.ts:208] |
-| `tui.altScreen.bottom` | `end` | Scroll viewport to bottom. | [E: packages/tui/src/keybindings.ts:209] |
+| `tui.altScreen.top` | `ctrl+home` | Scroll viewport to top. | [E: packages/tui/src/keybindings.ts:208] |
+| `tui.altScreen.bottom` | `ctrl+end` | Scroll viewport to bottom. | [E: packages/tui/src/keybindings.ts:209] |
 
-这些默认键与 editor/select 的 `pageUp/pageDown/home/end` 有重叠；在 fullscreen 中 alt-screen listener 先于 focused component 匹配并消费对应 action，冲突结果由当前 renderer context 决定。[I]
+`tui.editor.cursorLineStart` / `cursorLineEnd` 的默认键是裸 `home` / `end`，并列 `ctrl+a` / `ctrl+e`。`tui.altScreen.top` / `bottom` 的默认键是 `ctrl+home` / `ctrl+end`，fullscreen viewport 滚到顶或底走这两项。`KEYBINDINGS` 的覆盖列表只有 undo 与 `previousPrompt` / `nextPrompt` / `search`，这四项保持 `TUI_KEYBINDINGS` 的默认键。未修饰的 `pageUp` / `pageDown` 仍同时是 editor（另有 `ctrl+pageUp` / `ctrl+pageDown`）、select 与 `tui.altScreen.pageUp` / `pageDown` 的默认键。用户文档表在 `packages/coding-agent/docs/keybindings.md`，默认键以 `packages/tui/src/keybindings.ts` 为准。[E: packages/tui/src/keybindings.ts:99] [E: packages/tui/src/keybindings.ts:103] [E: packages/tui/src/keybindings.ts:114] [E: packages/tui/src/keybindings.ts:115] [E: packages/tui/src/keybindings.ts:149] [E: packages/tui/src/keybindings.ts:151] [E: packages/tui/src/keybindings.ts:160] [E: packages/tui/src/keybindings.ts:164] [E: packages/tui/src/keybindings.ts:208] [E: packages/tui/src/keybindings.ts:209] [E: packages/coding-agent/src/core/keybindings.ts:76] [E: packages/coding-agent/src/core/keybindings.ts:77] [E: packages/coding-agent/src/core/keybindings.ts:81] [E: packages/coding-agent/src/core/keybindings.ts:85] [E: packages/coding-agent/src/core/keybindings.ts:89]
 
 ## Coding-agent app defaults
 
@@ -129,7 +129,7 @@ related:
 | `app.thinking.toggle` | `ctrl+t` | Toggle thinking blocks. | [E: packages/coding-agent/src/core/keybindings.ts:118] [E: packages/coding-agent/src/core/keybindings.ts:119] [E: packages/coding-agent/src/core/keybindings.ts:120] |
 | `app.session.toggleNamedFilter` | `ctrl+n` | Toggle named session filter. | [E: packages/coding-agent/src/core/keybindings.ts:122] [E: packages/coding-agent/src/core/keybindings.ts:123] [E: packages/coding-agent/src/core/keybindings.ts:124] |
 | `app.editor.external` | `ctrl+g` | Open external editor. | [E: packages/coding-agent/src/core/keybindings.ts:126] [E: packages/coding-agent/src/core/keybindings.ts:127] [E: packages/coding-agent/src/core/keybindings.ts:128] |
-| `app.message.copy` | `ctrl+x` | `/tree` 复制选中 message；OAuth 登录屏（`/login`、`/mcp`、`/mcp login`）复制当前 sign-in URL；fullscreen 且 `fullscreenCopyOnSelect` 关闭时 `preferSelection` 先复制当前 selection；否则复制最后一条 assistant text。 | [E: packages/coding-agent/src/core/keybindings.ts:130] [E: packages/coding-agent/src/core/keybindings.ts:132]; OAuth [E: packages/coding-agent/src/modes/interactive/components/login-dialog.ts:17] [E: packages/coding-agent/src/modes/interactive/components/login-dialog.ts:230] [E: packages/coding-agent/src/modes/interactive/components/auth-url.ts:22] [E: packages/coding-agent/src/modes/interactive/components/auth-url.ts:31] [E: packages/coding-agent/src/extensions/mcp/ui.ts:209]; editor [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3066] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6569] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6574]; docs [E: packages/coding-agent/docs/keybindings.md:164] |
+| `app.message.copy` | `ctrl+x` | `/tree` 复制选中 message；OAuth 登录屏（`/login`、`/mcp`、`/mcp login`）复制当前 sign-in URL；fullscreen 且 `fullscreenCopyOnSelect` 关闭时 `preferSelection` 先复制当前 selection；否则复制最后一条 assistant text。 | [E: packages/coding-agent/src/core/keybindings.ts:130] [E: packages/coding-agent/src/core/keybindings.ts:132]; OAuth [E: packages/coding-agent/src/modes/interactive/components/login-dialog.ts:17] [E: packages/coding-agent/src/modes/interactive/components/login-dialog.ts:230] [E: packages/coding-agent/src/modes/interactive/components/auth-url.ts:22] [E: packages/coding-agent/src/modes/interactive/components/auth-url.ts:31] [E: packages/coding-agent/src/extensions/mcp/ui.ts:209]; editor [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3093] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6604] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6609]; docs [E: packages/coding-agent/docs/keybindings.md:164] |
 | `app.message.followUp` | Windows/WSL: `ctrl+q`;其它: `alt+enter` | Queue follow-up message. | [E: packages/coding-agent/src/core/keybindings.ts:134] [E: packages/coding-agent/src/core/keybindings.ts:135] [E: packages/coding-agent/docs/keybindings.md:165] |
 | `app.message.dequeue` | Windows/WSL: `alt+q`;其它: `alt+up` | Restore queued messages. | [E: packages/coding-agent/src/core/keybindings.ts:138] [E: packages/coding-agent/src/core/keybindings.ts:139] [E: packages/coding-agent/docs/keybindings.md:166] |
 | `app.clipboard.pasteImage` | Windows/WSL: `alt+v`;其它: `ctrl+v` | Paste image from clipboard (text fallback);现用 `useWindowsKeybindings()`,不再只看 `win32`。 | [E: packages/coding-agent/src/core/keybindings.ts:142] [E: packages/coding-agent/src/core/keybindings.ts:143] [E: packages/coding-agent/docs/keybindings.md:128] |

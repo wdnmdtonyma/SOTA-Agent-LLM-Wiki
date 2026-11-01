@@ -23,7 +23,7 @@ related:
  - subsys.coding-agent.session-manager
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.agent.message-types` 是 `AgentMessage` 相关类型目录:agent-core 的 `AgentMessage` 只等于 `Message | CustomAgentMessages[keyof CustomAgentMessages]`;core 不再注入 `bashExecution` / `branchSummary` 等 harness custom roles。产品层 custom `AgentMessage` 由 coding-agent `messages.ts` declaration merging 提供,持久化形态是 coding-agent `SessionEntry`。

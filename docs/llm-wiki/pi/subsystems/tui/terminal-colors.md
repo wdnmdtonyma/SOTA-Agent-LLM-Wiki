@@ -20,7 +20,7 @@ related:
  - subsys.coding-agent.theme-controller
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.tui.terminal-colors` 描述 pi-tui 的 terminal color protocol: OSC 10/11/4 解析成 `RgbColor`、CSI color-scheme report、以及 `TUI.queryTerminalColors` 带 100ms 级 timeout 与 late reply。

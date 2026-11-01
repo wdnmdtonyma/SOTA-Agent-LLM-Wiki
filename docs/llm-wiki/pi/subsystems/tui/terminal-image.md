@@ -9,7 +9,7 @@ symbols: [renderImage, encodeKitty, encodeITerm2, setCapabilityOverrides, detect
 related: [surface.misc.images, subsys.tui.terminal-capabilities]
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `terminal-image` 是 `pi-tui` 的 terminal inline image layer:它检测当前 terminal 是否支持 Kitty graphics protocol 或 iTerm2 inline image,把 base64 image payload 编码成 escape sequence,计算图片占用的 cell rows,并在不支持图片时提供 text fallback。环境变量与 `setCapabilityOverrides()` 可覆盖已检测到的 `hyperlinks` / `images` / `trueColor`。
@@ -109,7 +109,7 @@ dimension sniffing 会先把 base64 转成 Buffer,但不做 raster/pixel decode,
 
 ## Kitty 非 PNG 转码
 
-Kitty graphics protocol 只接受 PNG(`f=100`)。`Image` 组件在 `caps.images === "kitty"` 且 mime 不是 `image/png` 时,用 `setImageTranscoder()` 注册的同步 converter 转成 PNG,再把 `getPngDimensions()` 作为 cell 尺寸(EXIF 旋转后可能变)。没有 transcoder 或转换失败则 `data` 为 `null`,走 text fallback。[E: packages/tui/src/components/image.ts:28] [E: packages/tui/src/components/image.ts:106] [E: packages/tui/src/components/image.ts:107] [E: packages/tui/src/components/image.ts:110] [E: packages/tui/src/terminal-image.ts:523] `encodeKitty()` / `renderImage()` 本身不转码,只编码已经是 PNG 的 payload。[E: packages/tui/src/terminal-image.ts:220] [E: packages/tui/test/terminal-image.test.ts:854] coding-agent interactive 在 `init()` 里 `ensurePngTranscoder()`,让 extension 图片也能走这条路径。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:989] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:2041]
+Kitty graphics protocol 只接受 PNG(`f=100`)。`Image` 组件在 `caps.images === "kitty"` 且 mime 不是 `image/png` 时,用 `setImageTranscoder()` 注册的同步 converter 转成 PNG,再把 `getPngDimensions()` 作为 cell 尺寸(EXIF 旋转后可能变)。没有 transcoder 或转换失败则 `data` 为 `null`,走 text fallback。[E: packages/tui/src/components/image.ts:28] [E: packages/tui/src/components/image.ts:106] [E: packages/tui/src/components/image.ts:107] [E: packages/tui/src/components/image.ts:110] [E: packages/tui/src/terminal-image.ts:523] `encodeKitty()` / `renderImage()` 本身不转码,只编码已经是 PNG 的 payload。[E: packages/tui/src/terminal-image.ts:220] [E: packages/tui/test/terminal-image.test.ts:854] coding-agent interactive 在 `init()` 里 `ensurePngTranscoder()`,让 extension 图片也能走这条路径。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:993] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:2045]
 
 ## Fallback 与 hyperlink
 

@@ -20,7 +20,10 @@ source:
   - packages/durable/src/session/forks.ts
   - packages/durable/src/session/observation.ts
   - packages/durable/src/env/index.ts
+  - packages/durable/src/env/decode.ts
+  - packages/durable/src/env/line-scan.ts
   - packages/durable/src/env/node.ts
+  - packages/durable/src/env/node-watch.ts
   - packages/durable/src/storage/memory.ts
   - packages/durable/src/testing/storage-conformance.ts
   - packages/durable/test/storage-runtime-boundary.test.ts
@@ -45,6 +48,12 @@ symbols:
   - ReadAfterWrite
   - StorageRejected
   - ExecutionEnv
+  - FileSystem
+  - BinaryReader
+  - DirReader
+  - FileWatcher
+  - LineScanner
+  - Shell
   - NodeExecutionEnv
 related:
   - subsys.durable.harness
@@ -58,7 +67,7 @@ related:
   - subsys.coding-agent.session-manager
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `@earendil-works/pi-durable` 的 Session kernel 是 runtime-neutral 的 durable conversation / task / document runtime：根入口导出 `createSession()`、`MemoryStorage`、`defineDoc()` / `defineDocFamily()` document tokens、`ROOT_CONVERSATION_ID`。它依赖 Chord `Context` / `Draft` / `track()` 与 `pi-ai` 的 `Message`。**不是** `pi-coding-agent` `SessionManager` JSONL 的替代。Harness / tasks / tools 在 [subsys.durable.harness](harness.md)。
@@ -72,15 +81,16 @@ updated: 4c6fb7cfe8
 - `createConversation` 与 `forkConversation` 如何拆开，`ConversationOwnership` 怎样冻结 task 归属？
 - Chord `Context` 在 `commit` / `snapshot` / Storage settlement 里分别管什么？
 - `./env` 与 `./env/node` 提供什么？根 barrel 会不会拉进 Node `fs`？
+- `FileSystem.openBinaryReader` / `openDirReader` / `watch`、`BinaryReader.scanLines`、`Shell.exec` 的 argv 与 `onOutput` info 约定是什么？`NodeExecutionEnv` 何时 polling？
 - 为什么不能把本包当成 coding-agent session JSONL？
 
 ## 职责边界
 
-npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Durable conversation, task, and document runtime for Pi”。[E: packages/durable/package.json:2] [E: packages/durable/package.json:3] [E: packages/durable/package.json:4] README 把整包标为 **Experimental**。[E: packages/durable/README.md:3]
+npm 名是 `@earendil-works/pi-durable`，版本 `1.0.3`，description 是 “Durable conversation, task, and document runtime for Pi”。[E: packages/durable/package.json:2] [E: packages/durable/package.json:3] [E: packages/durable/package.json:4] README 把整包标为 **Experimental**。[E: packages/durable/README.md:3]
 
-根 export `.` 指向 `src/index.ts`：`defineDoc` / `defineDocFamily`、`createSession`、`MemoryStorage`、`ROOT_CONVERSATION_ID`，以及 `ReadAfterWrite` / `StorageRejected`。[E: packages/durable/package.json:8] [E: packages/durable/src/index.ts:1] [E: packages/durable/src/index.ts:11] [E: packages/durable/src/index.ts:98] [E: packages/durable/src/index.ts:99] [E: packages/durable/src/index.ts:181] 根图故意不含 JSONL / SQLite / `env`：`index.ts` 的 value import 图不得进入 `src/env/` 或 `src/storage/jsonl/` / `src/storage/sqlite/`。[E: packages/durable/test/storage-runtime-boundary.test.ts:26] [E: packages/durable/test/storage-runtime-boundary.test.ts:28] [E: packages/durable/test/storage-runtime-boundary.test.ts:29] [E: packages/durable/test/storage-runtime-boundary.test.ts:30]
+根 export `.` 指向 `src/index.ts`：`defineDoc` / `defineDocFamily`、`createSession`、`MemoryStorage`、`ROOT_CONVERSATION_ID`，以及 `ReadAfterWrite` / `StorageRejected`。[E: packages/durable/package.json:10] [E: packages/durable/src/index.ts:1] [E: packages/durable/src/index.ts:11] [E: packages/durable/src/index.ts:101] [E: packages/durable/src/index.ts:102] [E: packages/durable/src/index.ts:184] 根图故意不含 JSONL / SQLite / `env`：`index.ts` 的 value import 图不得进入 `src/env/` 或 `src/storage/jsonl/` / `src/storage/sqlite/`。[E: packages/durable/test/storage-runtime-boundary.test.ts:26] [E: packages/durable/test/storage-runtime-boundary.test.ts:28] [E: packages/durable/test/storage-runtime-boundary.test.ts:29] [E: packages/durable/test/storage-runtime-boundary.test.ts:30]
 
-运行依赖是 `@earendil-works/chord`、`@earendil-works/pi-ai`、`diff`、`typebox`。[E: packages/durable/package.json:102] [E: packages/durable/package.json:103] [E: packages/durable/package.json:104] `pi-coding-agent` 的 `dependencies` 列出 `pi-agent-core` / `pi-ai`，**没有** `pi-durable`。[E: packages/coding-agent/package.json:51] [E: packages/coding-agent/package.json:52]
+运行依赖是 `@earendil-works/chord`、`@earendil-works/pi-ai`、`diff`、`typebox`。[E: packages/durable/package.json:103] [E: packages/durable/package.json:104] [E: packages/durable/package.json:105] [E: packages/durable/package.json:106] `pi-coding-agent` 的 `dependencies` 列出 `pi-agent-core` / `pi-ai`，**没有** `pi-durable`。[E: packages/coding-agent/package.json:51] [E: packages/coding-agent/package.json:52]
 
 本节点覆盖 Session kernel（`createSession` / `SessionImpl`）、document tokens、record types、errors、`./env`。Harness / registry / 内置 tasks 在 [subsys.durable.harness](harness.md)。Memory / JSONL / SQLite backends 在 [subsys.durable.storage](storage.md)。
 
@@ -88,7 +98,7 @@ npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Du
 
 ## 关键文件
 
-- `packages/durable/src/index.ts`：runtime-neutral 根 barrel。[E: packages/durable/src/index.ts:98]
+- `packages/durable/src/index.ts`：runtime-neutral 根 barrel。[E: packages/durable/src/index.ts:101]
 - `packages/durable/src/types.ts`：`ROOT_CONVERSATION_ID`、`Session` / `Tx` / `Storage`、document tokens、conversation / entry / task / submission / document records。[E: packages/durable/src/types.ts:39] [E: packages/durable/src/types.ts:744] [E: packages/durable/src/types.ts:899] [E: packages/durable/src/types.ts:993]
 - `packages/durable/src/documents.ts`：`defineDoc()` / `defineDocFamily()`、`resolveAddress()`、`materializeDocument()`。[E: packages/durable/src/documents.ts:54] [E: packages/durable/src/documents.ts:75] [E: packages/durable/src/documents.ts:109] [E: packages/durable/src/documents.ts:193]
 - `packages/durable/src/errors.ts`：`ReadAfterWrite`、`StorageRejected`、`ConversationBusy`。[E: packages/durable/src/errors.ts:4] [E: packages/durable/src/errors.ts:12] [E: packages/durable/src/errors.ts:20]
@@ -98,17 +108,18 @@ npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Du
 - `packages/durable/src/session/transaction.ts`：`Transaction` 实现 `Tx`；table read 必须发生在第一次 table write 之前。[E: packages/durable/src/session/transaction.ts:192] [E: packages/durable/src/session/transaction.ts:922]
 - `packages/durable/src/session/forks.ts`：`prepareForkDocumentCopies()`。[E: packages/durable/src/session/forks.ts:26]
 - `packages/durable/src/session/observation.ts`：`CommittedStateSource` / `CommittedWatch`，把 committed document 接到 Chord replicated state。[E: packages/durable/src/session/observation.ts:24] [E: packages/durable/src/session/observation.ts:155]
-- `packages/durable/src/env/index.ts` / `env/node.ts`：portable `ExecutionEnv` 与 `NodeExecutionEnv`。[E: packages/durable/src/env/index.ts:174] [E: packages/durable/src/env/node.ts:437]
+- `packages/durable/src/env/index.ts` / `env/node.ts` / `env/node-watch.ts`：portable `ExecutionEnv`、`NodeExecutionEnv`、`NodeFileWatcher`。[E: packages/durable/src/env/index.ts:324] [E: packages/durable/src/env/node.ts:603] [E: packages/durable/src/env/node-watch.ts:129]
+- `packages/durable/src/env/line-scan.ts` / `env/decode.ts`：`LineScanner` 与 `StreamDecoder`；`env/index.ts` 再导出它们。[E: packages/durable/src/env/line-scan.ts:16] [E: packages/durable/src/env/decode.ts:18] [E: packages/durable/src/env/index.ts:326]
 
 ## 数据模型
 
 ### `Id` / `Seq`（erased brands）
 
-`Id<Kind, Type = unknown>` 是 `number` 与 unique `idBrand` 的交叉；`Kind` 区分 record 族，`Type` 给 `TaskId<Result>` 挂结果类型。[E: packages/durable/src/types.ts:8] [E: packages/durable/src/types.ts:11] 别名：`ConversationId`、`EntryId`、`TaskId<R>`、`SubmissionId`、`DocumentId`。[E: packages/durable/src/types.ts:18] [E: packages/durable/src/types.ts:19] [E: packages/durable/src/types.ts:20] [E: packages/durable/src/types.ts:21] [E: packages/durable/src/types.ts:22]
+`Id<Kind, Type = unknown>` 是 `number` 与 unique `idBrand` 的交叉；`Kind` 区分 record 族，`Type` 给 `TaskId<Result>` 挂结果类型。[E: packages/durable/src/types.ts:17] [E: packages/durable/src/types.ts:20] [E: packages/durable/src/types.ts:29] 别名：`ConversationId`、`EntryId`、`TaskId<R>`、`SubmissionId`、`DocumentId`。[E: packages/durable/src/types.ts:27] [E: packages/durable/src/types.ts:28] [E: packages/durable/src/types.ts:29] [E: packages/durable/src/types.ts:30] [E: packages/durable/src/types.ts:31]
 
-`Seq` 是另一套 unique `seqBrand`：一次原子 Storage commit 的严格递增序号，允许 gap。[E: packages/durable/src/types.ts:24] [E: packages/durable/src/types.ts:27]
+`Seq` 是另一套 unique `seqBrand` 的 `number`。[E: packages/durable/src/types.ts:33] [E: packages/durable/src/types.ts:36] 类型注释把它写成一次原子 Storage commit 的严格递增序号，并允许 gap。[I]
 
-`idFromNumber<I extends Id<string>>(value)` / `seqFromNumber(value)` 是 `value as I` / `value as Seq` 的单点铸造，注释要求只在 trusted allocation 或 decoding 边界使用。[E: packages/durable/src/ids.ts:4] [E: packages/durable/src/ids.ts:5] [E: packages/durable/src/ids.ts:9] [E: packages/durable/src/ids.ts:10] Session 侧例子：`snapshotAsOf` 把 overload 里的 entry 数字铸成 `EntryId`。[E: packages/durable/src/session/session.ts:150] Storage 侧 `mintId` 返回 `idFromNumber<I>(this.nextId++)`；commit 用 `seqFromNumber`。[E: packages/durable/src/storage/memory.ts:400] [E: packages/durable/src/storage/memory.ts:244] [E: packages/durable/src/storage/sqlite/storage.ts:221] [E: packages/durable/src/storage/sqlite/storage.ts:204]
+`idFromNumber<I extends Id<string>>(value)` / `seqFromNumber(value)` 是 `value as I` / `value as Seq` 的单点铸造，注释要求只在 trusted allocation 或 decoding 边界使用。[E: packages/durable/src/ids.ts:4] [E: packages/durable/src/ids.ts:5] [E: packages/durable/src/ids.ts:9] [E: packages/durable/src/ids.ts:10] Session 侧例子：`snapshotAsOf` 把 overload 里的 entry 数字铸成 `EntryId`。[E: packages/durable/src/session/session.ts:150] Storage 侧 `mintId` 返回 `idFromNumber<I>(this.nextId++)`；`prepareCommit` 的默认序号用 `seqFromNumber`。[E: packages/durable/src/storage/memory.ts:413] [E: packages/durable/src/storage/memory.ts:250] [E: packages/durable/src/storage/sqlite/storage.ts:190] [E: packages/durable/src/storage/sqlite/storage.ts:171]
 
 ### `ROOT_CONVERSATION_ID`
 
@@ -127,7 +138,7 @@ npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Du
 | `RewindableConversationDocToken` / family | `"conversation"` | `history: "rewindable"`，才允许 `snapshotAsOf()` |
 | `TaskDocToken` / `TaskDocFamilyToken` | `"task"` | 无 history / fork |
 
-`LatestConversationSemantics` 是 `history: "latest"` + `fork: "current" | "initial"`；`RewindableConversationSemantics` 是 `history: "rewindable"` + `fork: "asOf" | "current" | "initial"`。[E: packages/durable/src/types.ts:42] [E: packages/durable/src/types.ts:49] family 定义带 `family: true`，`initial(seed)` 只在成员缺失时运行。[E: packages/durable/src/types.ts:84] [E: packages/durable/src/types.ts:87] [E: packages/durable/src/session/transaction.ts:607]
+`LatestConversationSemantics` 是 `history: "latest"` + `fork: "current" | "initial"`；`RewindableConversationSemantics` 是 `history: "rewindable"` + `fork: "asOf" | "current" | "initial"`。[E: packages/durable/src/types.ts:42] [E: packages/durable/src/types.ts:49] family 定义带 `family: true`，`initial(seed)` 只在成员缺失时运行。[E: packages/durable/src/types.ts:86] [E: packages/durable/src/types.ts:87] [E: packages/durable/src/session/transaction.ts:607]
 
 `resolveAddress()` 按 scope 从 overload 参数里取出 owner id 与可选 family key，再生成稳定 `addressId`。[E: packages/durable/src/documents.ts:109] [E: packages/durable/src/documents.ts:137]
 
@@ -145,7 +156,7 @@ npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Du
 
 ## 控制流
 
-1. `createSession(storage)` 构造 `SessionImpl`，注入一份 `Storage`。[E: packages/durable/src/session/session.ts:49] [E: packages/durable/src/session/session.ts:69] `SessionImpl` 本身不从根 barrel 导出，公开工厂只有 `createSession`。[E: packages/durable/src/index.ts:98]
+1. `createSession(storage)` 构造 `SessionImpl`，注入一份 `Storage`。[E: packages/durable/src/session/session.ts:49] [E: packages/durable/src/session/session.ts:69] `SessionImpl` 本身不从根 barrel 导出，公开工厂只有 `createSession`。[E: packages/durable/src/index.ts:101]
 2. `commit(change, context)` 先 `#assertUsable()`，再 `#enqueue()` 到单一 `#tail` mutation line；同一时刻只有一个 commit 在跑。[E: packages/durable/src/session/session.ts:85] [E: packages/durable/src/session/session.ts:94] [E: packages/durable/src/session/session.ts:530]
 3. `#runCommit()` 在持有 mutation line 时：`context.abortSignal?.throwIfAborted()`，然后 `new Transaction(host, context, scope)` 执行 `change(tx)`。[E: packages/durable/src/session/session.ts:410] [E: packages/durable/src/session/session.ts:411]
 4. `Tx.doc(token, …)` 用 token 的 `definition` 调 `resolveAddress()`，冷加载或创建 tracked `Draft`（Chord `track()`）。[E: packages/durable/src/session/transaction.ts:509] [E: packages/durable/src/session/transaction.ts:513] [E: packages/durable/src/session/session.ts:523]
@@ -162,11 +173,33 @@ npm 名是 `@earendil-works/pi-durable`，版本 `1.0.1`，description 是 “Du
 
 ## `./env`
 
-subpath `./env` 是 portable filesystem + shell capability，**不**在根 barrel。[E: packages/durable/package.json:15] [E: packages/durable/test/storage-runtime-boundary.test.ts:28] portable `env/index.ts` 不得 import `env/node.ts`。[E: packages/durable/test/storage-runtime-boundary.test.ts:38] [E: packages/durable/test/storage-runtime-boundary.test.ts:40]
+subpath `./env` 是 portable filesystem + shell capability，**不**在根 barrel。[E: packages/durable/package.json:15] [E: packages/durable/test/storage-runtime-boundary.test.ts:28] portable `env/index.ts` 不得 import `env/node.ts`。[E: packages/durable/test/storage-runtime-boundary.test.ts:38] [E: packages/durable/test/storage-runtime-boundary.test.ts:40] 该文件再导出 `LineScanner`、`rangeDecoder()`、`StreamDecoder`、`startsWithBom()`，让其它环境按 `NodeExecutionEnv` 的方式解码和扫行。[E: packages/durable/src/env/index.ts:326] [E: packages/durable/src/env/index.ts:327]
 
-`ExecutionEnv` 等于 `FileSystem` + `Shell`。[E: packages/durable/src/env/index.ts:174] 操作返回 `Result<T, FileError | ExecutionError>`，不 throw 预期失败。[E: packages/durable/src/env/index.ts:4] [E: packages/durable/src/env/index.ts:96] `FileSystem.id` 标识文件命名空间：每个本地 Node 环境共用一个 id。[E: packages/durable/src/env/index.ts:101]
+`ExecutionEnv` 等于 `FileSystem` + `Shell`。[E: packages/durable/src/env/index.ts:324] 操作返回 `Result<T, FileError | ExecutionError>`，不 throw 预期失败。[E: packages/durable/src/env/index.ts:4] [E: packages/durable/src/env/index.ts:171] `FileSystem.id` 标识文件命名空间：每个本地 Node 环境共用一个 id。[E: packages/durable/src/env/index.ts:176]
 
-`NodeExecutionEnv` 实现该接口，`id = "node:local"`，走 subpath `./env/node`。[E: packages/durable/src/env/node.ts:437] [E: packages/durable/src/env/node.ts:439] [E: packages/durable/package.json:21] JSONL Node adapter 用它当 `FileSystem`；Harness 的 `CodingTools` 经 `HarnessOptions.env` 拿到同一接口，细节在 [subsys.durable.harness](harness.md)。
+`NodeExecutionEnv` 实现该接口，`id = "node:local"`，走 subpath `./env/node`。[E: packages/durable/src/env/node.ts:603] [E: packages/durable/src/env/node.ts:605] [E: packages/durable/package.json:21] 构造参数 `watch` 是 `NodeWatchOptions`，缺省 `{}`；该类型从 `./env/node` 再导出。[E: packages/durable/src/env/node.ts:612] [E: packages/durable/src/env/node.ts:616] [E: packages/durable/src/env/node.ts:1226] JSONL Node adapter 用它当 `FileSystem`；Harness 的 `CodingTools` 经 `HarnessOptions.env` 拿到同一接口。`window` / `skipped` 怎样进 tool result 在 [subsys.durable.harness](harness.md)。
+
+### 有界读与目录页
+
+`FileSystem.openBinaryReader(path, { noFollow? }, context)` 打开一个普通文件做定位读。目录的失败码是 `is_directory`，其它非普通文件是 `invalid`；`noFollow` 时最后一节符号链接的失败码是 `invalid`，更早的路径分量仍解析。[E: packages/durable/src/env/index.ts:193] `BinaryReader.read(offset, length, context)` 做定位读。[E: packages/durable/src/env/index.ts:100] Node 在累计字节数小于 `length` 时继续读，`bytesRead === 0` 就停。[E: packages/durable/src/env/node.ts:486] [E: packages/durable/src/env/node.ts:491] `scanLines({ startLine, endLine? })` 一遍定位 `[startLine, endLine)`（0-based；缺 `endLine` 则到文件尾）。第 `k` 行从前 `k` 个换行字节之后开始；解码长度按整文件 `TextDecoder` 的结果计，文件开头的 BOM 不计入。[E: packages/durable/src/env/index.ts:106] `LineScan` 带全文件换行数、选区起点、选区解码字节数和首行解码字节数。[E: packages/durable/src/env/index.ts:143] [E: packages/durable/src/env/index.ts:148] [E: packages/durable/src/env/index.ts:155] [E: packages/durable/src/env/index.ts:156]
+
+`LineScanner` 按顺序吃字节，用有界内存算出这份 `LineScan`。[E: packages/durable/src/env/line-scan.ts:16] `rangeDecoder()` 关闭 BOM 处理；`StreamDecoder` 用它按块解码，并自己丢掉流开头的 U+FEFF。[E: packages/durable/src/env/decode.ts:8] [E: packages/durable/src/env/decode.ts:18] [E: packages/durable/src/env/decode.ts:28] Node 的 `scanLines` 以 64 KiB 一块把文件喂给 `LineScanner`。[E: packages/durable/src/env/node.ts:508] [E: packages/durable/src/env/node.ts:517] [E: packages/durable/src/env/node.ts:521] Windows 在 `noFollow` 时先 `lstat` 再拒绝最终符号链接；其它平台把 `O_NOFOLLOW` 放进打开 flag。[E: packages/durable/src/env/node.ts:973] [E: packages/durable/src/env/node.ts:977] 源码注释写明这次 Windows 检查不是 race-free。[I]
+
+`openDirReader` 返回 `DirReader`。`next(maxEntries)` 给出 `{ entries, done }`。[E: packages/durable/src/env/index.ts:207] [E: packages/durable/src/env/index.ts:166] 接口注释：页按文件系统顺序续读；读元数据前消失的项、以及不支持的种类，会被跳过。[I] Node 入口是 `NodeExecutionEnv.openDirReader`。[E: packages/durable/src/env/node.ts:1128]
+
+### `watch`
+
+`FileSystem.watch(targets, onChange, context)` 返回 `FileWatcher`。[E: packages/durable/src/env/index.ts:213] `WatchTarget` 有 `path`、可选 `recursive`、可选 `exclude.hidden` / `exclude.names`。[E: packages/durable/src/env/index.ts:112] [E: packages/durable/src/env/index.ts:114] [E: packages/durable/src/env/index.ts:116] 接口注释：目标可以尚不存在（创建即变更）；`recursive` 覆盖子树且不跟随其下符号链接；`exclude` 丢掉点开头的名字或列出的名字。[I] `WatchChange` 是 `{ paths }`、`{ overflow: true }` 或 `{ error }`。[E: packages/durable/src/env/index.ts:127] `FileWatcher.mode` 是 `"native" | "polling"`。[E: packages/durable/src/env/index.ts:135] 接口注释：`native` 大约两秒内上报；`polling` 比较快照，两次快照之间被撤销的变更可能丢失；`paths` 可以是多余通知，watcher 健康时不应漏报；`overflow` 表示覆盖一度不确定，调用方应重扫；`error` 之后不再回调。返回的 watcher 已经建立覆盖。[I]
+
+`NodeExecutionEnv.watch` 把同一套 `watch` 选项交给 `NodeFileWatcher.open`，返回前跑完 `#sync`。[E: packages/durable/src/env/node.ts:627] [E: packages/durable/src/env/node-watch.ts:179] 未指定 `mode` 时，`win32` 或 `anyUnreliable` 为真则 `polling`，否则 `native`。[E: packages/durable/src/env/node-watch.ts:174] [E: packages/durable/src/env/node-watch.ts:175] [E: packages/durable/src/env/node-watch.ts:176] `anyUnreliable` 只在 linux / android 上对路径或其最近的现存祖先做 `statfs`。命中 NFS、SMB、CIFS、SMB2、FUSE、9P、Lustre、GPFS、Ceph、OpenAFS、kAFS、sdcardfs 这些 magic 就选 polling。[E: packages/durable/src/env/node-watch.ts:456] [E: packages/durable/src/env/node-watch.ts:56] [E: packages/durable/src/env/node-watch.ts:57] [E: packages/durable/src/env/node-watch.ts:58] [E: packages/durable/src/env/node-watch.ts:59] [E: packages/durable/src/env/node-watch.ts:60] [E: packages/durable/src/env/node-watch.ts:61] [E: packages/durable/src/env/node-watch.ts:62] [E: packages/durable/src/env/node-watch.ts:63] [E: packages/durable/src/env/node-watch.ts:64] [E: packages/durable/src/env/node-watch.ts:65] [E: packages/durable/src/env/node-watch.ts:66] [E: packages/durable/src/env/node-watch.ts:67] polling 间隔默认 `2000` ms，一个 watcher 最多 `10_000` 个目录；超出则 `open` 以 `FileError("invalid")` 失败。[E: packages/durable/src/env/node-watch.ts:47] [E: packages/durable/src/env/node-watch.ts:48] [E: packages/durable/src/env/node-watch.ts:153] [E: packages/durable/src/env/node-watch.ts:182] [E: packages/durable/src/env/node-watch.ts:308] `NodeWatchOptions.mode` / `pollIntervalMs` / `maxDirectories` 可以改这三项。[E: packages/durable/src/env/node-watch.ts:14] [E: packages/durable/src/env/node-watch.ts:16] [E: packages/durable/src/env/node-watch.ts:18]
+
+native 的 `fs.watch` 回调走 `#scheduleFlush`，延迟 `DEBOUNCE_MS`（50）。[E: packages/durable/src/env/node-watch.ts:438] [E: packages/durable/src/env/node-watch.ts:231] [E: packages/durable/src/env/node-watch.ts:40] flush 把 `#sync` 的快照差和期间的事件路径合成 `{ paths }`。[E: packages/durable/src/env/node-watch.ts:254] [E: packages/durable/src/env/node-watch.ts:255] [E: packages/durable/src/env/node-watch.ts:256] `fs.watch` 因非 `ENOENT` / `EACCES` / `EPERM` 失败时 `#switchToPolling`，并交付 `{ overflow: true }`。扫描抛错则交付 `{ error }` 并 `#stop`。[E: packages/durable/src/env/node-watch.ts:412] [E: packages/durable/src/env/node-watch.ts:425] [E: packages/durable/src/env/node-watch.ts:263] [E: packages/durable/src/env/node-watch.ts:264] macOS 上，native 模式在 `#sync` 装上新 watcher 之后，再过 `FSEVENTS_SETTLE_MS`（`500`）做一次 flush。[E: packages/durable/src/env/node-watch.ts:46] [E: packages/durable/src/env/node-watch.ts:280] [E: packages/durable/src/env/node-watch.ts:240]
+
+### `Shell.exec`
+
+`Shell.exec(command, options, context)` 的 `command` 是 `string | readonly string[]`。[E: packages/durable/src/env/index.ts:315] [E: packages/durable/src/env/index.ts:316] `NodeExecutionEnv` 对字符串走 shell 配置；对数组取 `command[0]` 为程序、其余为参数。空数组是 `ExecutionError("spawn_error")`。[E: packages/durable/src/env/node.ts:668] [E: packages/durable/src/env/node.ts:678] [E: packages/durable/src/env/node.ts:677] `onOutput` 的第三参是 `ShellOutputInfo`：`stream` 为 `"stdout" | "stderr"`，可选 `skipped`。[E: packages/durable/src/env/index.ts:260] [E: packages/durable/src/env/index.ts:298] [E: packages/durable/src/env/index.ts:306] `ShellExecOptions.window` 描述调用方保留的输出尾以及采样间隔；带 `window` 时，环境可以略过尾部以外的输出，并在下一块的 `info.skipped` 里报告略过的字节数、换行数，以及略过文本是否以换行结尾。[E: packages/durable/src/env/index.ts:266] [E: packages/durable/src/env/index.ts:275] [E: packages/durable/src/env/index.ts:279] [E: packages/durable/src/env/index.ts:290] [E: packages/durable/src/env/index.ts:292] [E: packages/durable/src/env/index.ts:294]
+
+`NodeExecutionEnv.exec` 为 stdout、stderr 各建一个 `StreamDecoder`。每个非空解码片段以 `{ stream }` 调用 `onOutput`。[E: packages/durable/src/env/node.ts:718] [E: packages/durable/src/env/node.ts:719] [E: packages/durable/src/env/node.ts:724] [E: packages/durable/src/env/node.ts:853] [E: packages/durable/src/env/node.ts:854]
 
 ## 设计动机与权衡
 
@@ -178,7 +211,7 @@ Document 值用 Chord `track()` / `Draft` / `Op` 做 checkpoint 与 delta，而�
 
 `observation.ts` 把 committed document 接到 Chord `ReplicatedStateSource`：retirement 发 `[["r", null]]`。[E: packages/durable/src/session/observation.ts:18] [E: packages/durable/src/session/observation.ts:24]
 
-Erased `Id`/`Seq` 让 TypeScript 区分 conversation / entry / task / document 数字空间，运行时仍是 `number`，铸造集中在 `ids.ts` 与 Storage decode。[E: packages/durable/src/ids.ts:4] [E: packages/durable/src/types.ts:11]
+Erased `Id`/`Seq` 让 TypeScript 区分 conversation / entry / task / document 数字空间，运行时仍是 `number`，铸造集中在 `ids.ts` 与 Storage decode。[E: packages/durable/src/ids.ts:4] [E: packages/durable/src/types.ts:20]
 
 ## gotcha
 
@@ -215,7 +248,10 @@ Erased `Id`/`Seq` 让 TypeScript 区分 conversation / entry / task / document �
 - packages/durable/src/session/forks.ts
 - packages/durable/src/session/observation.ts
 - packages/durable/src/env/index.ts
+- packages/durable/src/env/decode.ts
+- packages/durable/src/env/line-scan.ts
 - packages/durable/src/env/node.ts
+- packages/durable/src/env/node-watch.ts
 - packages/durable/src/storage/memory.ts
 - packages/durable/src/testing/storage-conformance.ts
 - packages/durable/test/storage-runtime-boundary.test.ts

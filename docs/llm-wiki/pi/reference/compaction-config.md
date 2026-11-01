@@ -15,7 +15,7 @@ related:
   - subsys.coding-agent.agent-session
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.agent.compaction-config` 是 **pi-coding-agent** compaction settings 的字段级目录：覆盖 `packages/coding-agent/src/core/compaction/compaction.ts` 里 `CompactionSettings` 的三个配置字段、`DEFAULT_COMPACTION_SETTINGS` 的默认值，以及这些字段在 threshold gate、cut point 和 summary token budget 中的直接消费点。这是 compaction 纯函数消费的三字段对象，**不是** `settings.json` 里带 `modelOverrides` 的产品配置 interface，也不是 durable `DEFAULT_COMPACTION_POLICY`。

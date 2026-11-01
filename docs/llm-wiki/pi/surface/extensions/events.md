@@ -31,7 +31,7 @@ related:
   - spine.extension-lifecycle
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > 扩展事件是 pi-coding-agent 暴露给 extension 作者的 hook 面:extension 通过 `pi.on(event, handler)` 订阅生命周期、输入、agent、provider、工具、模型和会话事件,并在少数事件上返回 block、transform、cancel、`BoundaryResult` 或 replacement。`on()` 从 `project_trust` 到 `input` 共 **41** 个 overload,含 `mcp_servers_change`,每个返回 unsubscribe。

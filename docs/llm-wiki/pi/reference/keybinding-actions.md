@@ -9,7 +9,7 @@ symbols: [TUI_KEYBINDINGS, Keybindings]
 related: [subsys.tui.keybinding-matching]
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `TUI_KEYBINDINGS` 是 TUI 包的全局 keybinding action registry:它把每个 `tui.*` action id 映射到默认按键(default keys)和英文描述(description)。
@@ -29,7 +29,7 @@ updated: 4c6fb7cfe8
 
 当前源码的 `TUI_KEYBINDINGS` 枚举 47 个 action：23 个 editor（含 prompt history）、4 个 generic input、6 个 generic selection、14 个 alternate-screen viewport/search actions。`Keybindings` interface 逐项声明同一组 id。[E: packages/tui/src/keybindings.ts:9] [E: packages/tui/src/keybindings.ts:58] [E: packages/tui/src/keybindings.ts:71] [I]
 
-未加修饰的 `pageUp`/`pageDown`/`home`/`end` 同时出现在 editor 与 `tui.altScreen.*`；editor 另挂 `ctrl+pageUp`/`ctrl+home` 等变体，供 fullscreen 占用裸键之后使用。[E: packages/tui/src/keybindings.ts:114] [E: packages/tui/src/keybindings.ts:160] [E: packages/tui/src/keybindings.ts:208]
+未加修饰的 `pageUp`/`pageDown` 同时出现在 editor（另有 `ctrl+pageUp`/`ctrl+pageDown`）与 `tui.altScreen.pageUp`/`pageDown`。裸 `home`/`end` 只属于 `tui.editor.cursorLineStart`/`cursorLineEnd`，并列 `ctrl+a`/`ctrl+e`。`tui.altScreen.top`/`bottom` 的默认键是 `ctrl+home`/`ctrl+end`。[E: packages/tui/src/keybindings.ts:99] [E: packages/tui/src/keybindings.ts:103] [E: packages/tui/src/keybindings.ts:114] [E: packages/tui/src/keybindings.ts:115] [E: packages/tui/src/keybindings.ts:160] [E: packages/tui/src/keybindings.ts:164] [E: packages/tui/src/keybindings.ts:208] [E: packages/tui/src/keybindings.ts:209]
 
 ## TUI_KEYBINDINGS 全量表
 
@@ -43,8 +43,8 @@ updated: 4c6fb7cfe8
 | editor navigation | `tui.editor.cursorRight` | `right`, `ctrl+f` | Move cursor right | 光标右移一个字符；`ctrl+f` 是 alternate binding。 | [E: packages/tui/src/keybindings.ts:86] [E: packages/tui/src/keybindings.ts:87] |
 | editor navigation | `tui.editor.cursorWordLeft` | `alt+left`, `ctrl+left`, `alt+b` | Move cursor word left | 按词向左移动光标；同一 action 有三个 default keys。 | [E: packages/tui/src/keybindings.ts:90] [E: packages/tui/src/keybindings.ts:91] |
 | editor navigation | `tui.editor.cursorWordRight` | `alt+right`, `ctrl+right`, `alt+f` | Move cursor word right | 按词向右移动光标；同一 action 有三个 default keys。 | [E: packages/tui/src/keybindings.ts:94] [E: packages/tui/src/keybindings.ts:95] |
-| editor navigation | `tui.editor.cursorLineStart` | `home`, `ctrl+home`, `ctrl+a` | Move to line start | 行首；`ctrl+home` 让 fullscreen 占用裸 `home` 后 editor 仍有修饰变体。 | [E: packages/tui/src/keybindings.ts:98] [E: packages/tui/src/keybindings.ts:99] |
-| editor navigation | `tui.editor.cursorLineEnd` | `end`, `ctrl+end`, `ctrl+e` | Move to line end | 行尾；`ctrl+end` 同上。 | [E: packages/tui/src/keybindings.ts:102] [E: packages/tui/src/keybindings.ts:103] |
+| editor navigation | `tui.editor.cursorLineStart` | `home`, `ctrl+a` | Move to line start | 光标移到行首。裸 `home` 属于这项 editor action。 | [E: packages/tui/src/keybindings.ts:98] [E: packages/tui/src/keybindings.ts:99] |
+| editor navigation | `tui.editor.cursorLineEnd` | `end`, `ctrl+e` | Move to line end | 光标移到行尾。裸 `end` 属于这项 editor action。 | [E: packages/tui/src/keybindings.ts:102] [E: packages/tui/src/keybindings.ts:103] |
 | editor navigation | `tui.editor.jumpForward` | `ctrl+]` | Jump forward to character | 向前跳转到字符；具体匹配流程在 `subsys.tui.keybinding-matching` 说明。 | [E: packages/tui/src/keybindings.ts:106] [E: packages/tui/src/keybindings.ts:107] |
 | editor navigation | `tui.editor.jumpBackward` | `ctrl+alt+]` | Jump backward to character | 向后跳转到字符。 | [E: packages/tui/src/keybindings.ts:110] [E: packages/tui/src/keybindings.ts:111] |
 | editor navigation | `tui.editor.pageUp` | `pageUp`, `ctrl+pageUp` | Page up | 编辑器向上翻页；`ctrl+pageUp` 是 fullscreen 下仍可达的变体。 | [E: packages/tui/src/keybindings.ts:114] |
@@ -80,8 +80,8 @@ updated: 4c6fb7cfe8
 | alternate screen search | `tui.altScreen.searchNext` | `enter`, `ctrl+g` | Select the next search match | 搜索框 focused 时下一处。 | [E: packages/tui/src/keybindings.ts:196] [E: packages/tui/src/keybindings.ts:197] |
 | alternate screen search | `tui.altScreen.searchPrevious` | `shift+enter`, `ctrl+shift+g` | Select the previous search match | 搜索框 focused 时上一处。 | [E: packages/tui/src/keybindings.ts:200] [E: packages/tui/src/keybindings.ts:201] |
 | alternate screen search | `tui.altScreen.searchClose` | `escape` | Close transcript search | 关闭搜索 overlay。 | [E: packages/tui/src/keybindings.ts:204] [E: packages/tui/src/keybindings.ts:205] |
-| alternate screen | `tui.altScreen.top` | `home` | Scroll viewport to top | 滚到主 viewport 顶部。 | [E: packages/tui/src/keybindings.ts:208] |
-| alternate screen | `tui.altScreen.bottom` | `end` | Scroll viewport to bottom | 滚到主 viewport 底部。 | [E: packages/tui/src/keybindings.ts:209] |
+| alternate screen | `tui.altScreen.top` | `ctrl+home` | Scroll viewport to top | fullscreen 主 viewport 滚到顶部。默认键是 `ctrl+home`。 | [E: packages/tui/src/keybindings.ts:208] |
+| alternate screen | `tui.altScreen.bottom` | `ctrl+end` | Scroll viewport to bottom | fullscreen 主 viewport 滚到底部。默认键是 `ctrl+end`。 | [E: packages/tui/src/keybindings.ts:209] |
 
 ## 与匹配子系统的关系
 

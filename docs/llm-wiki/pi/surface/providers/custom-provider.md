@@ -10,6 +10,8 @@ source:
  - packages/coding-agent/docs/settings.md
  - packages/coding-agent/docs/extensions.md
  - packages/coding-agent/src/core/extensions/types.ts
+ - packages/coding-agent/src/core/model-config.ts
+ - packages/coding-agent/src/core/provider-composer.ts
  - packages/coding-agent/src/core/model-registry.ts
  - packages/coding-agent/test/suite/regressions/8964-extension-provider-streaming.test.ts
  - packages/ai/src/types.ts
@@ -28,7 +30,7 @@ related:
  - ref.ai.wire-protocol-catalog
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.providers.custom-provider` 说明 pi 暴露给使用者的两条自定义 provider 路径:简单兼容端点写 `~/.pi/agent/models.json`,需要扩展生命周期、OAuth/SSO 或自定义 streaming 时用扩展 API `pi.registerProvider()`。自定义 `stream` / `streamSimple` **必须**接收 `TranscriptContext`,用 `getCurrentSystemPrompt` / `getCurrentTools` 读 prompt 与 tools。
@@ -40,6 +42,7 @@ updated: 4c6fb7cfe8
 - `getCurrentSystemPrompt` / `getCurrentTools` / `collapseSystemMessages` 分别解决什么?
 - `onProviderStreamEvent` 在自定义 stream 里必须怎么调?
 - `ProviderConfig` 和 `ProviderModelConfig` 对扩展作者暴露哪些字段?
+- `models.json` 的 `samplingParamsByThinkingLevel` 写在哪，override 怎样按 thinking level 合并?
 - 覆盖内置 provider、注册新 provider、注销 provider 的外部语义是什么?
 
 ## 1 两条自定义路径
@@ -52,7 +55,7 @@ updated: 4c6fb7cfe8
 
 ## 2 自定义 stream 必须读 `TranscriptContext`
 
-公开 `Models.stream` / `streamSimple` 仍接受 `Context`(`systemPrompt` / `tools` 是 leading system message 的 shorthand)。`Models` 在 dispatch 前调用 `normalizeContext()`,因此 `Provider.stream`、`ProviderStreams` 和 `api/<name>.ts` 只看见 `TranscriptContext`:`messages` 里的 system 消息携带 prompt 与 `toolsAdded` / `toolsRemoved`。[E: packages/ai/src/types.ts:732] [E: packages/ai/src/types.ts:746] [E: packages/ai/src/models.ts:876] [E: packages/ai/src/utils/transcript.ts:30] [E: packages/ai/src/types.ts:287]
+公开 `Models.stream` / `streamSimple` 仍接受 `Context`(`systemPrompt` / `tools` 是 leading system message 的 shorthand)。`Models` 在 dispatch 前调用 `normalizeContext()`,因此 `Provider.stream`、`ProviderStreams` 和 `api/<name>.ts` 只看见 `TranscriptContext`:`messages` 里的 system 消息携带 prompt 与 `toolsAdded` / `toolsRemoved`。[E: packages/ai/src/types.ts:734] [E: packages/ai/src/types.ts:748] [E: packages/ai/src/models.ts:881] [E: packages/ai/src/utils/transcript.ts:30] [E: packages/ai/src/types.ts:289]
 
 `ProviderConfig.streamSimple` 的签名是 `(model, context: TranscriptContext, options?) => AssistantMessageEventStream`。调用方必须用 `getCurrentSystemPrompt(context.messages)` 和 `getCurrentTools(context.messages)` 读 prompt 与 tools,而不是 `context.systemPrompt` / `context.tools`(这两个字段在 `TranscriptContext` 上不存在)。[E: packages/coding-agent/src/core/extensions/types.ts:1909] [E: packages/coding-agent/src/core/extensions/types.ts:1911] [E: packages/coding-agent/docs/custom-provider.md:124]
 
@@ -65,7 +68,7 @@ updated: 4c6fb7cfe8
 - 每个解析出的 provider event 在归一化之前 `await options.onProviderStreamEvent?.(providerEvent, model)`。
 - 透传 abort signal 与 provider-scoped env。
 
-省略这些 hook 会使扩展 provider 与内置 adapter 行为不一致。[E: packages/coding-agent/docs/custom-provider.md:139] [E: packages/coding-agent/docs/custom-provider.md:141] [E: packages/coding-agent/docs/custom-provider.md:142] [E: packages/coding-agent/docs/custom-provider.md:143] [E: packages/ai/src/types.ts:198]
+省略这些 hook 会使扩展 provider 与内置 adapter 行为不一致。[E: packages/coding-agent/docs/custom-provider.md:139] [E: packages/coding-agent/docs/custom-provider.md:141] [E: packages/coding-agent/docs/custom-provider.md:142] [E: packages/coding-agent/docs/custom-provider.md:143] [E: packages/ai/src/types.ts:200]
 
 扩展自己发请求应走 `ctx.modelRegistry.stream()` / `streamSimple()`,二者委托 `ModelRuntime` 做 request-time auth,能看到 `pi.registerProvider()` 的自定义 provider;不要用 `pi-ai/compat` streaming helpers。`ModelRegistry.stream` 仍接受 `Context`(产品层入口),由 runtime/`Models` 再 normalize。[E: packages/coding-agent/src/core/model-registry.ts:129] [E: packages/coding-agent/src/core/model-registry.ts:131] [E: packages/coding-agent/src/core/model-registry.ts:138] [E: packages/coding-agent/test/suite/regressions/8964-extension-provider-streaming.test.ts:7]
 
@@ -77,6 +80,8 @@ provider config 的文档字段包括 `baseUrl`、`api`、`apiKey`、`oauth`、`
 
 `models.json` 的 `modelOverrides` 不要和 settings 的 `compaction.modelOverrides` 混淆——后者键是精确 `"provider/modelId"`,只覆盖 compaction 的 `reserveTokens` / `keepRecentTokens`。[E: packages/coding-agent/docs/settings.md:73] [I]
 
+custom model 与 `modelOverrides` 都可选字段 `samplingParamsByThinkingLevel`。schema key 是 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，值是任意 sampling record。这是 `models.json` 里 model / modelOverride 的字段。新建模型由 `modelFromJson` 原样拷贝；`modelOverrides` 经 `mergeSamplingParamsByThinkingLevel` 按 level 浅合并，同一 level 内 override key 覆盖 base，没写到的 level 保留 base。[E: packages/coding-agent/src/core/model-config.ts:67] [E: packages/coding-agent/src/core/model-config.ts:68] [E: packages/coding-agent/src/core/model-config.ts:213] [E: packages/coding-agent/src/core/model-config.ts:237] [E: packages/coding-agent/src/core/provider-composer.ts:164] [E: packages/coding-agent/src/core/provider-composer.ts:172] [E: packages/coding-agent/src/core/provider-composer.ts:245]
+
 ## 4 扩展 API: `ProviderConfig`
 
 `ExtensionAPI.registerProvider(name, config)` 是扩展侧注册入口,`ExtensionAPI.unregisterProvider(name)` 是对应注销入口;还有 `registerProvider(provider: Provider)` 的 native 重载。[E: packages/coding-agent/src/core/extensions/types.ts:1817] [E: packages/coding-agent/src/core/extensions/types.ts:1818] [E: packages/coding-agent/src/core/extensions/types.ts:1833]
@@ -84,6 +89,8 @@ provider config 的文档字段包括 `baseUrl`、`api`、`apiKey`、`oauth`、`
 `ProviderConfig` 的字段包括 display `name`、`baseUrl`、`apiKey`、provider-level `api`、`streamSimple`、`images`、`classifiers`、`headers`、`authHeader`、`models`、可选 `refreshModels` 和 `oauth`。[E: packages/coding-agent/src/core/extensions/types.ts:1890] [E: packages/coding-agent/src/core/extensions/types.ts:1894] [E: packages/coding-agent/src/core/extensions/types.ts:1898] [E: packages/coding-agent/src/core/extensions/types.ts:1909] [E: packages/coding-agent/src/core/extensions/types.ts:1915] [E: packages/coding-agent/src/core/extensions/types.ts:1923] [E: packages/coding-agent/src/core/extensions/types.ts:1928]
 
 chat `ProviderChatModelConfig` 要求 `id`、`name`、`reasoning`、`input`、`cost`、`contextWindow` 和 `maxTokens`,并允许 model-level `api`、`baseUrl`、`thinkingLevelMap`、`samplingParams`、`headers` 和 `compat`。[E: packages/coding-agent/src/core/extensions/types.ts:1950] [E: packages/coding-agent/src/core/extensions/types.ts:1952] [E: packages/coding-agent/src/core/extensions/types.ts:1958] [E: packages/coding-agent/src/core/extensions/types.ts:1962] [E: packages/coding-agent/src/core/extensions/types.ts:1972] [E: packages/coding-agent/src/core/extensions/types.ts:1978] [E: packages/coding-agent/src/core/extensions/types.ts:1980] [E: packages/coding-agent/src/core/extensions/types.ts:1981]
+
+`extensions/types.ts` 这份 `ProviderChatModelConfig` 在 `samplingParams` 后面的下一个字段是 `compat`，接口里没有 `samplingParamsByThinkingLevel`。composer 里的同名接口声明了该可选字段；`models.json` schema 接受它。[E: packages/coding-agent/src/core/extensions/types.ts:1981] [E: packages/coding-agent/src/core/extensions/types.ts:1983] [E: packages/coding-agent/src/core/provider-composer.ts:72] [E: packages/coding-agent/src/core/model-config.ts:213]
 
 `apiKey` 与 custom header values 使用和 `models.json` 相同的 config value 语法:leading `!command` 执行命令,`$ENV_VAR` 或 `${ENV_VAR}` 插值环境变量。[E: packages/coding-agent/src/core/extensions/types.ts:1896]
 
@@ -107,7 +114,7 @@ custom streaming provider 如果要让 context overflow 自动恢复生效,需�
 
 ## Gotcha
 
-- `TranscriptContext` 没有 `systemPrompt` / `tools` 字段。从旧 `Context` 抄来的自定义 stream 会在运行时读到 `undefined` 工具列表。[E: packages/ai/src/types.ts:746] [E: packages/ai/src/utils/transcript.ts:30]
+- `TranscriptContext` 没有 `systemPrompt` / `tools` 字段。从旧 `Context` 抄来的自定义 stream 会在运行时读到 `undefined` 工具列表。[E: packages/ai/src/types.ts:748] [E: packages/ai/src/utils/transcript.ts:30]
 - `models.json` provider 的 `apiKey` 可以省略以便从 `/login`/`auth.json`、CLI `--api-key` 或 provider `apiKey` 取得可用状态;扩展 `ProviderConfig` 同时暴露 `apiKey` 和 `oauth` 字段。[E: packages/coding-agent/src/core/extensions/types.ts:1896] [E: packages/coding-agent/src/core/extensions/types.ts:1930] [I]
 - 逐 key 的源码目录和 lazy wrapper 属于 [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md);本节点只解释 custom provider 如何选择已有 `api` 或新增 `streamSimple`。[I]
 
@@ -126,6 +133,8 @@ custom streaming provider 如果要让 context overflow 自动恢复生效,需�
 - packages/coding-agent/docs/settings.md
 - packages/coding-agent/docs/extensions.md
 - packages/coding-agent/src/core/extensions/types.ts
+- packages/coding-agent/src/core/model-config.ts
+- packages/coding-agent/src/core/provider-composer.ts
 - packages/coding-agent/src/core/model-registry.ts
 - packages/coding-agent/test/suite/regressions/8964-extension-provider-streaming.test.ts
 - packages/ai/src/types.ts

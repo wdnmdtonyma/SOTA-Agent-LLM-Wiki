@@ -7,6 +7,8 @@ pkg: coding-agent
 source:
  - packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
  - packages/coding-agent/src/modes/interactive/theme/theme.ts
+ - packages/coding-agent/src/utils/syntax-highlight.ts
+ - packages/coding-agent/test/syntax-highlight.test.ts
  - packages/coding-agent/src/modes/interactive/theme/theme-json.ts
  - packages/coding-agent/src/modes/interactive/theme/system-theme.ts
  - packages/coding-agent/test/theme-controller.test.ts
@@ -15,6 +17,8 @@ source:
  - packages/coding-agent/src/modes/interactive/interactive-mode.ts
 symbols:
  - InteractiveThemeController
+ - highlightCode
+ - renderHighlightedHtml
  - SYSTEM_THEME_NAME
  - generateSystemThemeColors
  - detectTerminalTheme
@@ -25,7 +29,7 @@ related:
  - subsys.tui.terminal-colors
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.coding-agent.theme-controller` 描述 pi-coding-agent 的 interactive theme layer: 默认 `system` 主题从终端报告的前景/背景/16 色 ANSI palette 生成,查询完成前灰度渲染,`settings.theme` 的 `light/dark` pair 与 `system` 都会跟随终端外观变化。
@@ -39,6 +43,7 @@ updated: 4c6fb7cfe8
 - theme JSON 支持哪些 token、变量和 color value 格式?`system` 为什么不能当自定义名?
 - custom theme 什么时候 hot reload,invalid theme 失败后 fallback 到哪?
 - `pi-coding-agent` 和 `pi-tui` 在 terminal color detection 上怎样分工?
+- fenced code 里跨多行的 string 或 comment，为什么每一行都还有颜色?
 
 ## 职责边界
 
@@ -117,12 +122,18 @@ Slash 留给 automatic pair,所以 theme name 不能含 `/`;`system` 另外在 `
 
 Theme module 用 `Symbol.for("@earendil-works/pi-coding-agent:theme")` 存 global theme,并保留旧 `@mariozechner` key,让 node + jiti 看到同一实例。[E: packages/coding-agent/src/modes/interactive/theme/theme.ts:722] [E: packages/coding-agent/src/modes/interactive/theme/theme.ts:723] [E: packages/coding-agent/src/modes/interactive/theme/theme.ts:736]
 
+## 跨行语法高亮
+
+`highlightCode()` 把 `highlight()` 的整段结果 `split("\n")`，得到带 ANSI 的行数组。[E: packages/coding-agent/src/modes/interactive/theme/theme.ts:1004] [E: packages/coding-agent/src/modes/interactive/theme/theme.ts:1019] `Theme.fg()` 在文本开头写前景色、在结尾写 `\x1b[39m`。[E: packages/coding-agent/src/modes/interactive/theme/theme.ts:361] [E: packages/coding-agent/src/modes/interactive/theme/theme.ts:364] highlight.js 的一个 span 可以含换行。`renderHighlightedHtml()` 的 `flushText` 在有 formatter 时先按 `\n` 拆开，非空行各自 `formatter(line)`，空行保持空串，再 `join("\n")`。[E: packages/coding-agent/src/utils/syntax-highlight.ts:158] [E: packages/coding-agent/src/utils/syntax-highlight.ts:160] [E: packages/coding-agent/src/utils/syntax-highlight.ts:161] 这样每一行在 `highlightCode()` 拆行之后仍自带开色和复位。Python docstring 回归测试要求 `"""`、`line one`、`line two` 各自带 `syntaxString` 的 ANSI，中间空行保持空串。[E: packages/coding-agent/test/syntax-highlight.test.ts:101] [E: packages/coding-agent/test/syntax-highlight.test.ts:102] [E: packages/coding-agent/test/syntax-highlight.test.ts:104] [E: packages/coding-agent/test/syntax-highlight.test.ts:106] [E: packages/coding-agent/test/syntax-highlight.test.ts:112]
+
+`buildCliHighlightTheme()` 把 highlight.js 的 `subst` scope 映射到 `t.fg("text", s)`，模板插值使用 `text` 色。[E: packages/coding-agent/src/modes/interactive/theme/theme.ts:969]
+
 ## Gotcha
 
 - `preview()` 会改 global `theme` 并 request render,但不改 `activeThemeName`。[E: packages/coding-agent/src/modes/interactive/theme/theme-controller.ts:149] [E: packages/coding-agent/src/modes/interactive/theme/theme-controller.ts:150]
 - `applyFromSettings()` 不再把 high-confidence 检测结果 persist 成 `dark`/`light`;无 setting 就是 `system`。[E: packages/coding-agent/src/modes/interactive/theme/theme-controller.ts:174]
 - `getAvailableThemesWithPaths()` 按 `system`、built-in、custom dir、registered 去重;同名先出现的来源获胜。[E: packages/coding-agent/src/modes/interactive/theme/theme.ts:471] [E: packages/coding-agent/src/modes/interactive/theme/theme.ts:480]
-- `InteractiveMode.init()` 在 `ui.start()` 之后 `applyFromSettings()` 并 `await waitForTerminalColors()`,再画 header,避免把灰度 ANSI 烤进启动文案。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:991] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:994]
+- `InteractiveMode.init()` 在 `ui.start()` 之后 `applyFromSettings()` 并 `await waitForTerminalColors()`,再画 header,避免把灰度 ANSI 烤进启动文案。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:995] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:998]
 
 ## 跨包边界
 
@@ -136,6 +147,8 @@ HTML export 经 `getResolvedThemeColors()` / `getThemeExportColors()` 复用同�
 
 - packages/coding-agent/src/modes/interactive/theme/theme-controller.ts
 - packages/coding-agent/src/modes/interactive/theme/theme.ts
+- packages/coding-agent/src/utils/syntax-highlight.ts
+- packages/coding-agent/test/syntax-highlight.test.ts
 - packages/coding-agent/src/modes/interactive/theme/theme-json.ts
 - packages/coding-agent/src/modes/interactive/theme/system-theme.ts
 - packages/coding-agent/test/theme-controller.test.ts

@@ -19,7 +19,7 @@ related:
   - ref.agent.tool-execution-modes
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.agent-core.tool-invocation` 描述 `pi-agent-core` 如何把 assistant message 里的 `toolCall` blocks 准备、校验、执行成 `toolResult` messages,并在 sequential/parallel 两种调度模式之间划清事件和结果顺序边界。本节点只覆盖 loop 层,不覆盖已删除的 harness 工具集。

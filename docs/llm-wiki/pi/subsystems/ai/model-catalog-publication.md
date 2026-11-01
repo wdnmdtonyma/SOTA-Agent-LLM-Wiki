@@ -25,7 +25,7 @@ related:
  - subsys.ai.model-discovery
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.ai.model-catalog-publication` 是独立于 npm package release 的 artifact pipeline：生成完整 JSON model bundle(含 typed `.all.json`)，验证 bundle 内部一致性，以内容 hash 建不可变 revision，并在受控窗口发布到 S3-compatible R2。本地 ignored model JSON 走 schema **v6** 的 `hydrate:model-data`。
@@ -64,13 +64,13 @@ JSON output directory 被重建后包含:
 - 排序的 `providers.json`
 - `providers/<id>.json`(chat projection)与 `providers/<id>.all.json`(typed array)
 
-`.all` 用 array,好让同一 upstream id 按 type 各出现一次。[E: packages/ai/scripts/generate-models.ts:3664] [E: packages/ai/scripts/generate-models.ts:3665] [E: packages/ai/scripts/generate-models.ts:3666] [E: packages/ai/scripts/generate-models.ts:3668] [E: packages/ai/scripts/generate-models.ts:3669]
+`.all` 用 array,好让同一 upstream id 按 type 各出现一次。[E: packages/ai/scripts/generate-models.ts:3697] [E: packages/ai/scripts/generate-models.ts:3698] [E: packages/ai/scripts/generate-models.ts:3699] [E: packages/ai/scripts/generate-models.ts:3701] [E: packages/ai/scripts/generate-models.ts:3702]
 
-generator 在内存里把模型分成 `chat` / `image` / `classifier` 三个 bucket,chat entry 写入 `{ ...model, type: "chat" }`。`jsonAllProviders[providerId]` 是 chat + image + classifier values 拼成的 array。[E: packages/ai/scripts/generate-models.ts:3460] [E: packages/ai/scripts/generate-models.ts:3469] [E: packages/ai/scripts/generate-models.ts:3492] [E: packages/ai/scripts/generate-models.ts:3503]
+generator 在内存里把模型分成 `chat` / `image` / `classifier` 三个 bucket,chat entry 写入 `{ ...model, type: "chat" }`。`jsonAllProviders[providerId]` 是 chat + image + classifier values 拼成的 array。[E: packages/ai/scripts/generate-models.ts:3493] [E: packages/ai/scripts/generate-models.ts:3502] [E: packages/ai/scripts/generate-models.ts:3525] [E: packages/ai/scripts/generate-models.ts:3536]
 
 validator 把允许的 type 钉死成 `["chat", "image", "classifier"]`。[E: scripts/publish-model-catalog.mjs:34] [E: scripts/publish-model-catalog.mjs:129]
 
-普通 package build 还生成只保留类型结构的 `.models.ts` 与 gitignored adjacent JSON values；两者来自同一 provider data,但输出位置和消费方不同。`--data-only` 成功时打印 `Hydrated JSON model values under src/providers/data/`。[E: packages/ai/scripts/generate-models.ts:3646]
+普通 package build 还生成只保留类型结构的 `.models.ts` 与 gitignored adjacent JSON values；两者来自同一 provider data,但输出位置和消费方不同。`--data-only` 成功时打印 `Hydrated JSON model values under src/providers/data/`。[E: packages/ai/scripts/generate-models.ts:3679]
 
 当前 generated aggregator 有 **42** 个 provider bucket(含 `meta`、`typesafe`、`radius`)。[E: packages/ai/src/models.generated.ts:47] [E: packages/ai/src/models.generated.ts:64] [E: packages/ai/src/models.generated.ts:79] [E: packages/ai/src/models.generated.ts:81]
 

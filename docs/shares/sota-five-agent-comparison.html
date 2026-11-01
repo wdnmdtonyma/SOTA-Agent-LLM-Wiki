@@ -1,0 +1,1605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>五家顶级 Coding Agent 横向对比 · Claude · Codex · Pi · OpenCode · DeepSeek Harness</title>
+  <style>
+    :root {
+      --ink: #1c1917;
+      --muted: #6b6560;
+      --faint: #9c958c;
+      --line: #e6e1d8;
+      --line-strong: #d4cec3;
+      --page: #f3efe6;
+      --paper: #fffcf6;
+      --panel: #faf7f0;
+      --shadow: 0 1px 0 rgba(28,25,23,.04);
+      --claude: #c05621;
+      --claude-bg: #f8ebe3;
+      --codex: #2f6f4e;
+      --codex-bg: #e4f0e8;
+      --pi: #2b5ea7;
+      --pi-bg: #e6eef8;
+      --oc: #6d3ecb;
+      --oc-bg: #eee7fa;
+      --dsh: #0b7a6e;
+      --dsh-bg: #e3f3f0;
+      --warn: #9a3412;
+      --warn-bg: #f8eadf;
+      --good: #166534;
+      --bad: #9f1239;
+      --sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif;
+      --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      --toc: 228px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 15.5px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    code, .mono { font-family: var(--mono); font-size: .86em; }
+    .wrap {
+      display: grid;
+      grid-template-columns: var(--toc) minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    nav.toc {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: auto;
+      padding: 22px 16px 40px 22px;
+      border-right: 1px solid var(--line);
+      background: #f7f3ea;
+    }
+    nav.toc .brand {
+      font-size: 11px;
+      letter-spacing: .18em;
+      font-weight: 650;
+      color: var(--faint);
+      margin: 0 0 8px;
+    }
+    nav.toc h1 {
+      font-size: 14px;
+      line-height: 1.35;
+      margin: 0 0 16px;
+      letter-spacing: -.02em;
+    }
+    nav.toc a {
+      display: block;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      margin-bottom: 1px;
+    }
+    nav.toc a:hover { background: #fff; color: var(--ink); }
+    nav.toc a.on { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+    nav.toc .sub { padding-left: 16px; font-size: 12px; }
+    nav.toc .pins {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 11px;
+      color: var(--faint);
+      line-height: 1.55;
+    }
+    main { max-width: 1280px; padding: 36px 40px 96px; }
+    .kicker {
+      font-size: 11px;
+      letter-spacing: .2em;
+      font-weight: 650;
+      color: var(--faint);
+      margin: 0 0 8px;
+    }
+    h2 {
+      font-size: 26px;
+      letter-spacing: -.03em;
+      margin: 0 0 10px;
+      line-height: 1.2;
+    }
+    h3 {
+      font-size: 18px;
+      letter-spacing: -.02em;
+      margin: 28px 0 8px;
+    }
+    h4 { font-size: 15px; margin: 20px 0 6px; }
+    p.lead { font-size: 16.5px; color: #3f3a35; max-width: 72ch; }
+    p { max-width: 76ch; }
+    .hero { margin-bottom: 28px; }
+    .hero h2 { font-size: 34px; max-width: 18em; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 16px 0 0;
+    }
+    .chip {
+      font-size: 12px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      border-radius: 999px;
+      padding: 4px 10px;
+      color: var(--muted);
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+      gap: 10px;
+      margin: 22px 0 8px;
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--agent);
+      border-radius: 12px;
+      padding: 12px 12px 14px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .card.claude { --agent: var(--claude); }
+    .card.codex { --agent: var(--codex); }
+    .card.pi { --agent: var(--pi); }
+    .card.oc { --agent: var(--oc); }
+    .card.dsh { --agent: var(--dsh); }
+    .card .name {
+      font-weight: 700;
+      letter-spacing: -.02em;
+      margin: 0 0 2px;
+    }
+    .card .sub { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+    .card p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #3f3a35; max-width: none; }
+    .card ul { margin: 8px 0 0; padding: 0 0 0 14px; font-size: 11.5px; color: var(--muted); }
+    .focusbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin: 18px 0 10px;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: color-mix(in srgb, var(--page) 88%, transparent);
+      backdrop-filter: blur(8px);
+      padding: 8px 0;
+    }
+    .focusbar span { font-size: 12px; color: var(--faint); margin-right: 4px; }
+    .focusbar button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    .focusbar button.on { color: #fff; border-color: transparent; }
+    .focusbar button[data-agent="all"].on { background: var(--ink); }
+    .focusbar button[data-agent="claude"].on { background: var(--claude); }
+    .focusbar button[data-agent="codex"].on { background: var(--codex); }
+    .focusbar button[data-agent="pi"].on { background: var(--pi); }
+    .focusbar button[data-agent="oc"].on { background: var(--oc); }
+    .focusbar button[data-agent="dsh"].on { background: var(--dsh); }
+    section { margin: 48px 0 0; }
+    .note, .callout {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      max-width: 86ch;
+    }
+    .callout.warn { background: var(--warn-bg); border-color: #efd3bc; }
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .grid3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .box {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .box h4 { margin-top: 0; }
+    .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .table-wrap { overflow-x: auto; margin: 12px 0 8px; border-radius: 12px; }
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid #f0ebe3;
+    }
+    th { font-size: 12px; letter-spacing: .02em; background: var(--panel); }
+    th.claude, .tag.claude { color: var(--claude); }
+    th.codex, .tag.codex { color: var(--codex); }
+    th.pi, .tag.pi { color: var(--pi); }
+    th.oc, .tag.oc { color: var(--oc); }
+    th.dsh, .tag.dsh { color: var(--dsh); }
+    tr:last-child td { border-bottom: 0; }
+    td.dim { opacity: .28; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: .04em;
+    }
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      border-radius: 999px;
+      padding: 1px 7px;
+      border: 1px solid var(--line);
+      background: #fff;
+      white-space: nowrap;
+    }
+    .pill.good { background: #ecf8ef; border-color: #c9e6d0; color: var(--good); }
+    .pill.mid { background: #f4efe4; border-color: #e4d8c2; color: #7c5a1e; }
+    .pill.bad { background: #fbecef; border-color: #efc8d2; color: var(--bad); }
+    .pill.off { background: #f1eee8; color: var(--muted); }
+    ul.tight { margin: 6px 0; padding-left: 18px; }
+    ul.tight li { margin: 3px 0; }
+    .spine {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 8px 12px;
+      align-items: start;
+      font-size: 13px;
+      margin: 10px 0;
+    }
+    .spine b { font-size: 12px; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .flow i {
+      font-style: normal;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+    .flow em { font-style: normal; color: var(--faint); font-size: 11px; }
+    .swot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .swot .pro { border-left: 3px solid var(--good); }
+    .swot .con { border-left: 3px solid var(--bad); }
+    .agent-head {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .agent-head h3 { margin: 0; }
+    footer {
+      margin-top: 64px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    @media (max-width: 1100px) {
+      .cards { grid-template-columns: 1fr 1fr; }
+      .grid3, .grid2, .swot { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 860px) {
+      .wrap { grid-template-columns: 1fr; }
+      nav.toc { display: none; }
+      main { padding: 22px 16px 72px; }
+      .cards { grid-template-columns: 1fr; }
+    }
+    @media print {
+      nav.toc, .focusbar { display: none; }
+      .wrap { display: block; }
+      main { max-width: none; padding: 0; }
+      .card, .box, table { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="目录">
+  <p class="brand">SOTA AGENT</p>
+  <h1>五家 Coding Agent<br>横向对比</h1>
+  <a href="#why">这份报告回答什么</a>
+  <a href="#ids">五家是谁</a>
+  <a href="#thesis">产品论题</a>
+  <a href="#matrix">横向总表</a>
+  <a href="#consensus">共识与真正分歧</a>
+  <a href="#loop">主循环与插话</a>
+  <a href="#tools">工具与改文件</a>
+  <a href="#context">上下文与压缩</a>
+  <a href="#memory">记忆</a>
+  <a href="#persist">持久化与回滚</a>
+  <a href="#perm">权限与沙箱</a>
+  <a href="#multi">多 Agent</a>
+  <a href="#ext">扩展性</a>
+  <a href="#models">模型与供应商</a>
+  <a href="#surface">产品面</a>
+  <a href="#swot">各家优缺点</a>
+  <a href="#copy">该抄谁</a>
+  <a href="#pick">怎么选</a>
+  <a href="#src">来源与钉点</a>
+  <div class="pins">
+    Claude 逆向树<br>
+    Codex <code>9ded177ce7</code><br>
+    Pi <code>086c32e745</code> · 0.84.2<br>
+    OpenCode <code>3fd77ae980</code> · 1.18.18<br>
+    DSH <code>47f943859b</code> · 0.1.0-rc.5<br>
+    报告日期 2026-08-16
+  </div>
+</nav>
+
+<main>
+  <header class="hero" id="why">
+    <p class="kicker">LLM WIKI × 源码对照</p>
+    <h2>五家顶级 Coding Agent 的同一套机器，五种完全不同的产品。</h2>
+    <p class="lead">Claude Code、Codex、Pi、OpenCode、DeepSeek Harness 都在做同一件事：把无状态模型围成一台会读文件、改代码、跑命令的循环。真正拉开差距的不是「有没有工具」，而是<strong>产品到底卖循环、卖协议、卖可复用 runtime、卖多表面产品，还是卖组合核</strong>。</p>
+    <p>这份报告对着本仓库 <code>docs/llm-wiki/</code> 与五棵源码树写。主张都回落到函数、crate、preset 或协议枚举；推断会标明。Claude 是闭源逆向，符号名可能与上游不一致。</p>
+    <div class="meta">
+      <span class="chip">对照轴 = 课程 12 课子系统</span>
+      <span class="chip">五家 wiki 均已 verified</span>
+      <span class="chip">不打假分数，只写可核验差异</span>
+    </div>
+  </header>
+
+  <div class="cards" id="ids">
+    <article class="card claude">
+      <p class="name">Claude Code</p>
+      <p class="sub">Anthropic · 闭源 TS / Ink</p>
+      <p>把勤奋度、缓存、权限和 Skill 拧到极细的交互式 coding employee。</p>
+      <ul>
+        <li>逆向 ~1884 文件 / 513K LOC</li>
+        <li>57 个工具 · 27 个 Hook</li>
+      </ul>
+    </article>
+    <article class="card codex">
+      <p class="name">Codex</p>
+      <p class="sub">OpenAI · Apache-2.0 Rust</p>
+      <p>SQ/EQ 协议 runtime。TUI、exec、IDE、MCP 都是丢 Op、读 Event 的客户端。</p>
+      <ul>
+        <li>134 crate · 27 Op · 81 Event</li>
+        <li>OS 沙箱天花板 · apply_patch</li>
+      </ul>
+    </article>
+    <article class="card pi">
+      <p class="name">Pi</p>
+      <p class="sub">earendil-works · MIT TS</p>
+      <p>把 runtime 从产品里抽出：<code>pi-ai</code> → core → coding-agent。扩展是功能工厂。</p>
+      <ul>
+        <li>7 个工具，默认只开 4 个</li>
+        <li>40 provider；核心无 MCP / 子 agent / 沙箱</li>
+      </ul>
+    </article>
+    <article class="card oc">
+      <p class="name">OpenCode</p>
+      <p class="sub">SST · Bun / Effect</p>
+      <p>多表面产品，内核正在迁到可恢复的 V2。默认路径仍是 V1。</p>
+      <ul>
+        <li>~36 package · TUI + Desktop + ACP</li>
+        <li>换人格 = 换权限，不是劝模型</li>
+      </ul>
+    </article>
+    <article class="card dsh">
+      <p class="name">DeepSeek Harness</p>
+      <p class="sub">DeepSeek · MIT 预览</p>
+      <p>产品是组合树。profile / bundle / preset 可逆叠层；loop、UI、FS 都是配置行。</p>
+      <ul>
+        <li>0.1.0-rc.5 · 默认 <code>dsh web</code></li>
+        <li>model-visible ⟺ logged</li>
+      </ul>
+    </article>
+  </div>
+
+  <section id="thesis">
+    <p class="kicker">01 · 先钉死产品论题</p>
+    <h2>五家不是五个「更强的 CLI」，是五个不同的命题。</h2>
+    <p>对比之前如果不先写清「它到底在卖什么」，后面每一行都会变成功能清单比赛。功能清单比赛没有赢家：Claude 工具最多，Codex crate 最多，Pi provider 最多，OpenCode 表面最多，DSH 可替换面最多——这些数字描述的是不同的优化目标。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>谁</th>
+            <th>一句话命题</th>
+            <th>优化什么</th>
+            <th>故意不做什么</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="tag claude">Claude</span></td>
+            <td>交付一个完整的 coding employee：TUI / 50+ 工具 / Skill / Hook / Swarm / MCP。</td>
+            <td>单会话里做完、别偷懒、别空转、别打碎缓存、别把 200 个 MCP 一次性塞进脑子。</td>
+            <td>不做成可多前端的协议服务；不开放多模型当产品卖点。</td>
+          </tr>
+          <tr>
+            <td><span class="tag codex">Codex</span></td>
+            <td>交付一个协议化 core：<code>Op</code> 进、<code>EventMsg</code> 出，所有前端坐在同一条队列上。</td>
+            <td>多前端、中途插话、崩溃恢复、确定性回放、OS 级执行隔离。</td>
+            <td>不把循环内的「勤奋度旋钮」拧到 Claude 那么细；不把 runtime 拆成可复用 npm 库。</td>
+          </tr>
+          <tr>
+            <td><span class="tag pi">Pi</span></td>
+            <td>交付可复用 agent runtime + 最小 coding 产品。「Many agents, this one is yours。」</td>
+            <td>分层干净、扩展能长出整台产品、provider 不被一家锁死。</td>
+            <td>核心不内置 MCP、子 agent、权限弹窗、plan mode、todo、OS 沙箱。</td>
+          </tr>
+          <tr>
+            <td><span class="tag oc">OpenCode</span></td>
+            <td>交付多表面 coding 产品，同时把内核迁到 durable / 事件溯源的 V2。</td>
+            <td>TUI / Desktop / Web / ACP 一套会话；用内建 agent 人格绑死权限。</td>
+            <td>不把 V2 当默认（还没准备好）；不把沙箱做成 Codex 那种 OS 盒子。</td>
+          </tr>
+          <tr>
+            <td><span class="tag dsh">DSH</span></td>
+            <td>交付组装运行时。没有特权核心可打补丁；用户组装许多 Codex-like agent。</td>
+            <td>组合可逆、日志即模型历史、能力缝可整组换世界、Web 工作台。</td>
+            <td>不交付开箱即用的 TUI 员工；不承诺会话格式兼容（<code>SESSION_FORMAT_VERSION = 0</code>）。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">APPSO 2026-08-13 的体验句和源码一致：「Codex 尝试交付一个拿来即用的 Agent。DeepSeek Harness 更像一套组装 Agent 的运行时。」那是产品报告，不是规范；下面用源码把这句话拆开。</p>
+  </section>
+
+  <div class="focusbar" id="focus">
+    <span>高亮一家看表</span>
+    <button type="button" data-agent="all" class="on">全部</button>
+    <button type="button" data-agent="claude">Claude</button>
+    <button type="button" data-agent="codex">Codex</button>
+    <button type="button" data-agent="pi">Pi</button>
+    <button type="button" data-agent="oc">OpenCode</button>
+    <button type="button" data-agent="dsh">DSH</button>
+  </div>
+
+  <section id="matrix">
+    <p class="kicker">02 · 一张表先建立坐标</p>
+    <h2>横向总表</h2>
+    <p>读法：先看「脊柱」和「默认界面」两行，再看你关心的子系统。单元格写的是机制，不是营销词。</p>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th>维度</th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>语言 / 拓扑</td>
+            <td data-col="claude">TypeScript + Ink；单仓巨型 CLI</td>
+            <td data-col="codex">Rust 134 crate + TS/Python SDK</td>
+            <td data-col="pi">TS monorepo，分层 9 个源码包</td>
+            <td data-col="oc">Bun / Effect，~36 package</td>
+            <td data-col="dsh">TS ESM + vendored Cordis</td>
+          </tr>
+          <tr>
+            <td>开源 / 成熟度</td>
+            <td data-col="claude">闭源；wiki 为逆向</td>
+            <td data-col="codex">Apache-2.0；生产</td>
+            <td data-col="pi">MIT；生产 0.84.2</td>
+            <td data-col="oc">开源；生产 V1，V2 未默认</td>
+            <td data-col="dsh">MIT 预览 0.1.0-rc.5</td>
+          </tr>
+          <tr>
+            <td>脊柱</td>
+            <td data-col="claude"><code>query()</code> async generator → <code>queryLoop</code></td>
+            <td data-col="codex">SQ(512) → <code>submission_loop</code> → EQ(无界)</td>
+            <td data-col="pi"><code>Agent.prompt</code> → <code>runAgentLoop</code></td>
+            <td data-col="oc">V1 <code>runLoop</code> 三态；V2 admit / wake</td>
+            <td data-col="dsh"><code>ctx.agentLoop</code> 是插件行</td>
+          </tr>
+          <tr>
+            <td>默认界面</td>
+            <td data-col="claude">REPL TUI</td>
+            <td data-col="codex">TUI（经 app-server）</td>
+            <td data-col="pi">差分 TUI</td>
+            <td data-col="oc">OpenTUI；另有 Desktop / Web</td>
+            <td data-col="dsh">本地 Web <code>127.0.0.1:3080</code></td>
+          </tr>
+          <tr>
+            <td>停止判定</td>
+            <td data-col="claude">收集 <code>tool_use</code>，不信 <code>stop_reason</code>；Stop hook + 预算 nudge + maxTurns</td>
+            <td data-col="codex"><code>needs_follow_up</code> 或 pending input</td>
+            <td data-col="pi">工具 / steering 继续；<code>shouldStopAfterTurn</code> 优雅停</td>
+            <td data-col="oc">V1：<code>compact | stop | continue</code></td>
+            <td data-col="dsh"><code>agent/turn-stopping</code>；inbox 可续</td>
+          </tr>
+          <tr>
+            <td>中途插话</td>
+            <td data-col="claude">弱：排队 + abort；异步子 agent 不跟 ESC</td>
+            <td data-col="codex">一等：<code>steer_turn</code> / <code>StartOrSteer</code></td>
+            <td data-col="pi">steering / follow-up 双队列</td>
+            <td data-col="oc">V1 排队；V2 默认 delivery = steer</td>
+            <td data-col="dsh"><code>followup</code> / <code>steer</code> / <code>inject</code></td>
+          </tr>
+          <tr>
+            <td>改文件哲学</td>
+            <td data-col="claude">精确 <code>old→new</code>；必须先读；mtime 双检</td>
+            <td data-col="codex">Lark <code>apply_patch</code>；shell 拦截同名命令</td>
+            <td data-col="pi">精确多处 <code>edit</code></td>
+            <td data-col="oc">GPT 系改走 <code>apply_patch</code>；其余 V1 九路模糊匹配</td>
+            <td data-col="dsh">精确 <code>edit</code>；无 <code>apply_patch</code>；minimal 用 <code>str_replace_editor</code></td>
+          </tr>
+          <tr>
+            <td>工具暴露</td>
+            <td data-col="claude">MCP 默认 defer + ToolSearch</td>
+            <td data-col="codex"><code>ToolExposure</code> 六档；hosted 无本地 handler</td>
+            <td data-col="pi">默认 4 个 active；扩展可追加</td>
+            <td data-col="oc">registry gating；实验性 Code Mode 编排 MCP</td>
+            <td data-col="dsh">preset yml 决定成员；Code Mode 只留 <code>run_code</code></td>
+          </tr>
+          <tr>
+            <td>上下文装配</td>
+            <td data-col="claude">代码拼 <code>string[]</code> + 哨兵切缓存</td>
+            <td data-col="codex">按模型的 .md + 角色分桶 + 增量 WorldState</td>
+            <td data-col="pi">产品先装完，core 只吃 snapshot</td>
+            <td data-col="oc">系统 prompt + <strong>按 agent 的 prompt</strong></td>
+            <td data-col="dsh"><code>systemPrompt.assemble</code>；AGENTS.md 走 user 角色</td>
+          </tr>
+          <tr>
+            <td>压缩</td>
+            <td data-col="claude">snip / microcompact / collapse / auto / session-memory；失败熔断 3 次</td>
+            <td data-col="codex">手动 / pre-turn / 换模型 / mid-turn；可走 remote compact</td>
+            <td data-col="pi">阈值压缩 + <strong>分支总结</strong></td>
+            <td data-col="oc">overflow → hidden <code>compaction</code> agent</td>
+            <td data-col="dsh">只有 <code>surfaceOp: replace</code>，无 delete</td>
+          </tr>
+          <tr>
+            <td>长期记忆</td>
+            <td data-col="claude">CLAUDE.md + AutoMem + SessionMemory</td>
+            <td data-col="codex"><code>memories</code> 提取/合并（经 app-server）</td>
+            <td data-col="pi">无；靠项目文件 + skills</td>
+            <td data-col="oc">无独立记忆产品</td>
+            <td data-col="dsh">无；例子里有 MCP memory</td>
+          </tr>
+          <tr>
+            <td>持久化真相源</td>
+            <td data-col="claude">JSONL transcript + 进程内 messages</td>
+            <td data-col="codex">rollout 先落盘再进 EQ</td>
+            <td data-col="pi">产品 SessionManager v3 JSONL 树</td>
+            <td data-col="oc">V1 文件 KV；V2 EventV2 / SQLite</td>
+            <td data-col="dsh">append-only SessionEvent；<code>deriveMessages()</code> 是唯一历史</td>
+          </tr>
+          <tr>
+            <td>权限</td>
+            <td data-col="claude">规则引擎 + mode + classifier；deny 会从 prompt 拿掉工具</td>
+            <td data-col="codex">审批策略 × 沙箱 × execpolicy DSL</td>
+            <td data-col="pi">无弹窗；project trust 只挡加载</td>
+            <td data-col="oc">ask/allow/deny；V1 的 always 不落盘</td>
+            <td data-col="dsh"><code>ask | never</code>；只允许 once，无 always</td>
+          </tr>
+          <tr>
+            <td>OS 沙箱</td>
+            <td data-col="claude">macOS Seatbelt；Linux bwrap；权限优先</td>
+            <td data-col="codex"><strong>天花板</strong>：Seatbelt / seccomp / Windows token + 网络策略</td>
+            <td data-col="pi">无；用户自己上容器</td>
+            <td data-col="oc">叙事是 git worktree，不是 OS 盒子</td>
+            <td data-col="dsh">同族 runner，但只罩<strong>文件副作用</strong>；缺后端就失败</td>
+          </tr>
+          <tr>
+            <td>多 Agent</td>
+            <td data-col="claude"><code>Agent</code> + swarm（tmux / iTerm / 进程内）</td>
+            <td data-col="codex">MultiAgent V2 持久 spawn 树</td>
+            <td data-col="pi">核心无；只有示例扩展</td>
+            <td data-col="oc">V1 <code>task</code>；V2 尚未移植 Task</td>
+            <td data-col="dsh">spawn / fork / workflow / ralph / goal</td>
+          </tr>
+          <tr>
+            <td>MCP</td>
+            <td data-col="claude">一等客户端；多种传输</td>
+            <td data-col="codex">客户端 + 自己当服务器 + connectors</td>
+            <td data-col="pi">核心无</td>
+            <td data-col="oc">V1 客户端；Code Mode 可编排</td>
+            <td data-col="dsh">有客户端，默认 0 个 server；只暴露 tools</td>
+          </tr>
+          <tr>
+            <td>Skill</td>
+            <td data-col="claude">卡片常驻，正文 lazy；可 <code>context: fork</code></td>
+            <td data-col="codex">目录常驻（约 2% 窗口），正文 inline</td>
+            <td data-col="pi">目录进 prompt；模型自己 <code>read</code></td>
+            <td data-col="oc"><code>skill</code> 工具读正文；可当 slash</td>
+            <td data-col="dsh"><code>ctx.skills</code> + <code>skill</code> 工具</td>
+          </tr>
+          <tr>
+            <td>扩展深度</td>
+            <td data-col="claude">27 Hook + 插件市场 + MCP</td>
+            <td data-col="codex">Rust <code>ext/</code> 编译期 + 可移植 plugin.json</td>
+            <td data-col="pi"><strong>最深产品内扩展</strong>：TS 模块改 loop 周边一切</td>
+            <td data-col="oc">~20 plugin hook + MCP + 实验 Code Mode</td>
+            <td data-col="dsh"><strong>整棵树可替换</strong>，含 loop 与 UI；cordis 预设可自改运行时</td>
+          </tr>
+          <tr>
+            <td>默认模型</td>
+            <td data-col="claude">Anthropic 一家</td>
+            <td data-col="codex">OpenAI Responses</td>
+            <td data-col="pi">40 个 runtime provider</td>
+            <td data-col="oc">models.dev + AI SDK + native llm</td>
+            <td data-col="dsh"><code>deepseek-official</code> / v4-flash；pi-ai 挂上但 0 路由</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="consensus">
+    <p class="kicker">03 · 先把共识拿掉</p>
+    <h2>2026 年 coding agent 已经收敛的七件事，对比时不要再当差异吹。</h2>
+    <div class="grid2">
+      <div class="box">
+        <h4>已经是行业默认</h4>
+        <ul class="tight">
+          <li>Turn 循环：装上下文 → 流式调模型 → 跑工具 → 再决定是否续采。</li>
+          <li>内核工具是工作区 FS + shell。</li>
+          <li>危险动作外面有一道允许 / 询问 / 拒绝（Pi 把这道闸留给扩展）。</li>
+          <li>会话要落盘，长任务要压缩。</li>
+          <li>Skill 都长成 SKILL.md：目录常驻，正文按需。</li>
+          <li>MCP 是外接工具总线（Pi 是唯一核心缺席者）。</li>
+          <li>子 agent 的第一价值是上下文隔离，不是并行（Pi 再次缺席）。</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h4>真正拉开差距的八条缝</h4>
+        <ol class="tight">
+          <li>产品单元是循环、协议、库，还是组合树。</li>
+          <li>默认界面是 TUI 还是 Web。</li>
+          <li>模型历史活在数组里，还是只能从日志投影。</li>
+          <li>沙箱是 OS 盒子、文件盒子、worktree，还是「你自己找容器」。</li>
+          <li>改文件说的是精确替换，还是补丁信封。</li>
+          <li>多模型是产品卖点，还是根本不在命题里。</li>
+          <li>核心能不能被用户替换。</li>
+          <li>能不能把别家 agent 当子进程养（目前只有 DSH 准备了包装，且默认不装上）。</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="loop">
+    <p class="kicker">04 · 主循环</p>
+    <h2>五台循环同构，消息架构完全不是一类东西。</h2>
+    <p>用户只看见「我说了一句话，它忙了一阵」。内部至少三层：<strong>Turn</strong>（交还控制权）、<strong>Sampling</strong>（一次模型调用）、<strong>Follow-up</strong>（跑完工具还得再问模型）。预算和停止旋钮必须挂在正确的层上，否则不是过早收手就是空转。</p>
+
+    <div class="spine">
+      <b class="tag claude">Claude</b>
+      <div class="flow">
+        <i>submitMessage 先写 transcript</i><em>→</em>
+        <i>query() generator</i><em>→</em>
+        <i>queryLoop while</i><em>→</em>
+        <i>收集 tool_use 块</i><em>→</em>
+        <i>Stop hook / 预算 / maxTurns</i>
+      </div>
+      <b class="tag codex">Codex</b>
+      <div class="flow">
+        <i>Op::TurnInput</i><em>→</em>
+        <i>start 或 steer</i><em>→</em>
+        <i>RegularTask.run_turn</i><em>→</em>
+        <i>sampling loop</i><em>→</em>
+        <i>EQ Event</i>
+      </div>
+      <b class="tag pi">Pi</b>
+      <div class="flow">
+        <i>AgentSession 先装配</i><em>→</em>
+        <i>Agent.prompt</i><em>→</em>
+        <i>drain steering</i><em>→</em>
+        <i>streamFn</i><em>→</em>
+        <i>工具 / follow-up</i>
+      </div>
+      <b class="tag oc">OpenCode</b>
+      <div class="flow">
+        <i>V1 SessionPrompt.runLoop</i><em>→</em>
+        <i>compact | stop | continue</i>
+        <span style="width:100%"></span>
+        <i>V2 admit 落盘</i><em>→</em>
+        <i>wake(sessionID)</i><em>→</em>
+        <i>每 turn 恰好一次 llm.stream</i>
+      </div>
+      <b class="tag dsh">DSH</b>
+      <div class="flow">
+        <i>Inbox claim</i><em>→</em>
+        <i>assemble prompt</i><em>→</em>
+        <i>checkpoint</i><em>→</em>
+        <i>llm.stream</i><em>→</em>
+        <i>tools waterfall</i><em>→</em>
+        <i>turn-stopping</i>
+      </div>
+    </div>
+
+    <h3>消息架构：函数直驱 vs 协议服务 vs 可替换插件</h3>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude / Pi 核心</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="oc" data-col="oc">OpenCode V2</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>指令怎么进</td>
+            <td data-col="claude">函数参数</td>
+            <td data-col="codex">有界 SQ，submit 只回 id</td>
+            <td data-col="oc">先写成 Admitted 事件</td>
+            <td data-col="dsh">inbox 三入口</td>
+          </tr>
+          <tr>
+            <td>产出怎么出</td>
+            <td data-col="claude">yield / 事件回调</td>
+            <td data-col="codex">无界 EQ，同 id 贯穿</td>
+            <td data-col="oc">EventV2 + projector</td>
+            <td data-col="dsh">SessionEvent 追加</td>
+          </tr>
+          <tr>
+            <td>换前端的代价</td>
+            <td data-col="claude">焊在同一条栈上</td>
+            <td data-col="codex">再写一个 Op/Event 客户端</td>
+            <td data-col="oc">HTTP / SDK / ACP</td>
+            <td data-col="dsh">换 profile / UI 插件树</td>
+          </tr>
+          <tr>
+            <td>崩溃恢复</td>
+            <td data-col="claude">回放 transcript</td>
+            <td data-col="codex">rollout 是事件源</td>
+            <td data-col="oc">wake 不带 payload，从存储恢复</td>
+            <td data-col="dsh">log 重建 + 中断修复</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>停止判定：Claude 最细，Codex 最可预测</h3>
+    <p>「模型没调工具就停」是错的。真实系统要同时防过早收手、空转、以及外部想干预却没入口。</p>
+    <ul class="tight">
+      <li><strong>Claude</strong> 四道闸叠在一起：实际收集到的 <code>tool_use</code>、Stop hooks（可一票否决收工）、token 预算（不到 90% 就 nudge；连续 ≥3 次续跑且增量 &lt;500 token 判空转）、<code>maxTurns</code> 保险丝。子 agent 不走预算续跑。</li>
+      <li><strong>Codex</strong> 收敛成两个信号：还要 follow-up，或队列里还有 pending input。撞 token 上限不直接停，而是 mid-turn 压缩后再继续。</li>
+      <li><strong>Pi</strong> 内层有工具或 steering 就继续；外层本来要停时才看 follow-up。压缩和重试是<strong>产品层</strong>调 <code>agent.continue()</code>，core while 保持小。</li>
+      <li><strong>OpenCode V1</strong> 每步压成三态。V2 把 continuation 从 provider stream 里抽出来，由 runner 显式驱动。</li>
+      <li><strong>DSH</strong> 的 <code>followup</code> 进下一 turn，<code>steer</code> 进下一 step 并唤醒，<code>inject</code> 进下一 step 但不唤醒（闲置时只停放）。这是把 Codex 的 steer 和 Pi 的双队列收成三条 API。</li>
+    </ul>
+    <p class="note">设计直觉：停止判定是产品旋钮，不是模型性格。运营觉得「Agent 偷懒」或「Agent 死循环」，先查这组闸，再换模型。</p>
+  </section>
+
+  <section id="tools">
+    <p class="kicker">05 · 工具系统</p>
+    <h2>模型只会输出文字。手是 runtime 的，可见集和派发集故意可以不重合。</h2>
+    <p>发给模型的只有 schema。只读、能否并行、要不要批准，是 runtime 拿到真实参数之后才求值的函数。永远不让模型自己声明「我这个调用是安全的」。</p>
+
+    <h3>规模与默认可见面</h3>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>目录规模</td>
+            <td data-col="claude">wiki 57 个 surface 工具；bare 模式只留 Bash/Read/Edit</td>
+            <td data-col="codex">wiki 37 个节点；ground truth 是 <code>spec_plan::build_tool_router</code></td>
+            <td data-col="pi">7 个：read/bash/edit/write/grep/find/ls</td>
+            <td data-col="oc">V1 ~16 常驻槽 + plugin + MCP</td>
+            <td data-col="dsh">大目录；<strong>进不进产品看 yml 行</strong></td>
+          </tr>
+          <tr>
+            <td>默认给模型看的</td>
+            <td data-col="claude">按 mode / feature / MCP 每轮重算</td>
+            <td data-col="codex">core → MCP → extension → dynamic，再加 hosted</td>
+            <td data-col="pi">默认只要前 4 个</td>
+            <td data-col="oc">GPT 系露出 <code>apply_patch</code>、藏起 edit/write</td>
+            <td data-col="dsh">web 默认 standard；minimal 只有持久 bash + str_replace_editor</td>
+          </tr>
+          <tr>
+            <td>延迟加载</td>
+            <td data-col="claude">MCP 一律 defer；ToolSearch 永不延迟</td>
+            <td data-col="codex">Deferred / Hidden / CodeModeOnly / DirectModelOnly</td>
+            <td data-col="pi">扩展新工具可写进 tool result 再解锁</td>
+            <td data-col="oc">gating；实验 <code>execute</code> 用代码编排 MCP</td>
+            <td data-col="dsh">Code Mode 把其它工具收成 SDK，只留 <code>run_code</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>改文件是最高频动作，也是方言分界</h3>
+    <div class="grid2">
+      <div class="box">
+        <h4>精确字符串替换</h4>
+        <p>Claude Edit、Pi edit、DSH edit：<code>old_string → new_string</code>，匹配必须唯一，写盘前对照磁盘。Claude 还要求非空文件必须先完整 Read，并用 mtime/内容做双次过期检查。失败要大声：没读过、文件被人改过、没匹配、多处匹配，是不同的错误码。</p>
+      </div>
+      <div class="box">
+        <h4>补丁信封</h4>
+        <p>Codex <code>apply_patch</code> 是 freeform 工具，Lark 文法，一次可跨多文件，容忍空白漂移。shell / <code>exec_command</code> 会拦截同名命令，模型不能靠 bash 绕过文法。OpenCode 对 GPT 系模型切换到同一方言，并藏起 edit/write——这是在迁就模型的训练分布，不是审美。</p>
+      </div>
+    </div>
+    <p>DSH <strong>没有</strong>一等 <code>apply_patch</code>。如果模型是按 Codex 补丁文法后训练的，DSH 的 edit/write 是另一种方言；minimal 预设甚至用 Anthropic 风格的 <code>str_replace_editor</code>。这不是小差异，是工具调用分布会直接掉点的差异。</p>
+
+    <h3>并行与契约</h3>
+    <ul class="tight">
+      <li><strong>Claude</strong> 的 <code>isConcurrencySafe(input)</code> 是函数：<code>cat &gt; x.txt</code> 会因为重定向被判成写。默认从严：没声明 = 会写、不可并行。流式执行器让只读工具在模型还没说完时就开工。</li>
+      <li><strong>Codex</strong> 一把读写锁：声明可并行的取读锁，否则写锁。可见性（模型名单）和派发（registry）是分开的枚举。</li>
+      <li><strong>Pi</strong> 默认并行，但 prepare 始终串行；任一工具声明 sequential，整批改串行。</li>
+      <li>共同铁律：未知工具写成 tool 结果喂回模型，不要崩进程。payload 类型不匹配，Codex 走 Fatal，不回给模型胡编。</li>
+    </ul>
+  </section>
+
+  <section id="context">
+    <p class="kicker">06 · 上下文工程</p>
+    <h2>发给模型的不是一段话，是一份有角色、有缓存纪律的有序列表。</h2>
+    <p>工作集从上到下越来越不稳定：身份铁律 → 项目约定 → 只追加的历史 → 本轮提醒。稳定的该被缓存；会变的绝不能进前缀。在系统提示最前面加当前时间，是缓存自杀。</p>
+
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Prompt 形态</td>
+            <td data-col="claude">代码函数拼 <code>string[]</code></td>
+            <td data-col="codex">按模型家族选 .md</td>
+            <td data-col="pi">产品 <code>buildSystemPrompt</code></td>
+            <td data-col="oc">系统 + 按 agent 绑定</td>
+            <td data-col="dsh">section / context / 变量瀑布</td>
+          </tr>
+          <tr>
+            <td>缓存策略</td>
+            <td data-col="claude">哨兵 <code>__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__</code>；前 = global cache</td>
+            <td data-col="codex">角色分桶 + 增量 diff 六类状态</td>
+            <td data-col="pi">core 不管缓存；产品注意稳定</td>
+            <td data-col="oc">踩过「工具描述里写绝对路径」导致每换项目全 miss</td>
+            <td data-col="dsh">plan/code 模式不改工具清单，保 KV cache</td>
+          </tr>
+          <tr>
+            <td>项目文件</td>
+            <td data-col="claude">CLAUDE.md，动态段</td>
+            <td data-col="codex">AGENTS.md，user 角色，带预算</td>
+            <td data-col="pi">AGENTS / CLAUDE 发现链</td>
+            <td data-col="oc">AGENTS 优先，兼容 CLAUDE</td>
+            <td data-col="dsh">AGENTS/CLAUDE 作为 <strong>user</strong> 消息，64KiB</td>
+          </tr>
+          <tr>
+            <td>本轮提醒</td>
+            <td data-col="claude"><code>&lt;system-reminder&gt;</code> 跟最新消息走</td>
+            <td data-col="codex">WorldState 只发相对上次的变化</td>
+            <td data-col="pi">cwd / skills XML（需 read 在场）</td>
+            <td data-col="oc">读文件时可附附近 AGENTS 提醒</td>
+            <td data-col="dsh">runtime snapshot 另写一条 user</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>压缩：有损，而且会炸缓存</h3>
+    <p>压缩不是免费瘦身。它改写历史中段，前缀全变，下一轮按全价重算。艺术在四个问题：何时压、压多狠、压完长什么样、压完要重建什么。</p>
+    <ul class="tight">
+      <li><strong>Claude 家族最完整。</strong> 每轮采样前：tool-result 预算 → snip → microcompact → collapse → auto-compact。auto 先试 SessionMemory 压缩，不够再全文摘要。阈值 = 窗口 − 摘要预留（最多 20k）− 13k 缓冲。连续失败 3 次熔断。压完按固定顺序重挂 plan / skills / tools / MCP——摘要里最容易糊掉的，正是继续干活必需的。</li>
+      <li><strong>Codex 触发点最干净。</strong> 手动、pre-turn、换模型降配、mid-turn（还要 follow-up 但 token 撞上限）。可走 remote compact。压完要重置 <code>reference_context_item</code> 基线，否则增量注入对着被破坏的基线算 diff。</li>
+      <li><strong>Pi 多一条旁路：分支总结。</strong> 主压缩按窗口阈值迭代摘要；你离开一条会话分支时，另做一份「目标 / 进展 / 决策 / 下一步」，这是 session 树才有的压缩。</li>
+      <li><strong>OpenCode</strong> 用 hidden <code>compaction</code> agent 写摘要，权限几乎 deny 全部工具——压缩工人不准顺手改代码。</li>
+      <li><strong>DSH</strong> 只有 <code>replace</code>，没有 delete。原始事件永远留在 log，投影层把被替换区间折起来。阈值默认 0.8 / 保留 0.16。这是「日志是真相」推到压缩上的结果。</li>
+    </ul>
+  </section>
+
+  <section id="memory">
+    <p class="kicker">07 · 记忆</p>
+    <h2>记忆不是 transcript。五家里只有两家认真做了跨会话记忆产品。</h2>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>项目说明书</td>
+            <td data-col="claude">CLAUDE.md 多层 + import</td>
+            <td data-col="codex">AGENTS.md 向上走</td>
+            <td data-col="pi">AGENTS/CLAUDE 发现链</td>
+            <td data-col="oc">AGENTS / CLAUDE / CONTEXT</td>
+            <td data-col="dsh">AGENTS/CLAUDE + .local</td>
+          </tr>
+          <tr>
+            <td>长期记忆</td>
+            <td data-col="claude">AutoMem 目录 + selector 模型挑相关文件</td>
+            <td data-col="codex">后台提取 → git 工作区合并 → <code>memory_summary.md</code></td>
+            <td data-col="pi">无</td>
+            <td data-col="oc">无</td>
+            <td data-col="dsh">无（例子里有 MCP memory）</td>
+          </tr>
+          <tr>
+            <td>会话内提取</td>
+            <td data-col="claude">SessionMemory：10k / 再 5k 或 3 次工具后，fork 一个只能改记忆文件的 agent</td>
+            <td data-col="codex">不在热循环里；挂在 app-server turn 成功之后</td>
+            <td data-col="pi">无</td>
+            <td data-col="oc">无</td>
+            <td data-col="dsh">无</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Claude 把「说明书 / 长期目录 / 本会话摘要」分成三条路径，避免记忆写入污染主循环。Codex 的记忆写路径<strong>耦合在 app-server</strong>：只走 TUI/exec 且不经过那层 host 的，拿不到同一套提取。Pi / OpenCode / DSH 目前把「记住项目规矩」交给项目文件和 Skill，把「记住这次会话」交给压缩摘要。</p>
+  </section>
+
+  <section id="persist">
+    <p class="kicker">08 · 持久化</p>
+    <h2>先落盘，后处理。五家都同意；真相源长在哪，决定能不能回放。</h2>
+    <ul class="tight">
+      <li><strong>Claude</strong> 三套店：进程内 AppState、JSONL transcript、prompt history。<code>/rewind</code> 能回到最近若干条用户消息，并可借助 fileHistory 恢复代码；不是事件溯源。</li>
+      <li><strong>Codex</strong> 事件先写 rollout 再进 EQ。SQLite 镜像线程元数据。<code>ThreadRollback</code> 只丢历史，<strong>不回滚文件系统</strong>。曾经的 ghost-commit 撤销已经 Removed。</li>
+      <li><strong>Pi</strong> 有两套互不兼容的会话：产品 SessionManager v3（CLI 默认），harness v4 Session（给嵌入方 + 可选 SQLite）。<code>AgentHarness</code> 今天还是未完成脚手架，<code>prompt</code> 会拒。</li>
+      <li><strong>OpenCode V1</strong> 文件 KV；同时 EventV2Bridge 双写。V2 把 durable 事件放进 SQLite，projector 和插入在同一事务里跑。</li>
+      <li><strong>DSH</strong> 最硬的不变量：<code>model-visible ⟺ logged</code>。<code>deriveMessages()</code> 必须等于即将发给模型的 messages，否则 <code>log-reconstruction desync</code>。checkpoint 打在 adapter 见流之前、以及顶级工具 body 之前；flush 失败就不许有副作用。</li>
+    </ul>
+    <p class="note">桌面 / IDE / 云要嵌这台机器，优先抄 Codex 的 Op/Event 或 OpenCode V2 的 admit/wake。单进程 TUI 可以活在 Claude / Pi 的 generator 模型里。任何「日志不是历史」的设计，回放和审计都会变成补丁。</p>
+  </section>
+
+  <section id="perm">
+    <p class="kicker">09 · 权限与沙箱</p>
+    <h2>两道正交的闸：准不准跑，以及跑起来能碰到什么。</h2>
+    <p>沙箱的价值不只是限制破坏，更是<strong>用 OS 隔离换取少打断用户</strong>。能在盒子里跑的，就不必每条命令弹窗。Claude 后来加的开关就叫 <code>autoAllowBashIfSandboxed</code>；Codex 把「能在沙箱里跑」直接当成「不用问」的理由。</p>
+
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>判定形状</td>
+            <td data-col="claude">allow / ask / deny；规则 + mode + classifier</td>
+            <td data-col="codex">审批策略 × PermissionProfile × execpolicy</td>
+            <td data-col="pi">无产品级弹窗；扩展可 block</td>
+            <td data-col="oc">ask / allow / deny，通配符后匹配赢</td>
+            <td data-col="dsh">ask / never；授权只有 once</td>
+          </tr>
+          <tr>
+            <td>deny 的力度</td>
+            <td data-col="claude">blanket deny <strong>从模型可见面删除</strong></td>
+            <td data-col="codex">Forbidden；网络 allow 失败关闭</td>
+            <td data-col="pi">不加载项目 settings/extensions/skills</td>
+            <td data-col="oc">执行时拒绝；plan agent 直接 deny edit</td>
+            <td data-col="dsh">无回答者 → fail-closed</td>
+          </tr>
+          <tr>
+            <td>OS 隔离</td>
+            <td data-col="claude">Seatbelt / bwrap；Windows 无对等盒子</td>
+            <td data-col="codex">Seatbelt / Linux seccomp helper / Windows restricted token；管文件和网络</td>
+            <td data-col="pi">无。进程 = 启动用户</td>
+            <td data-col="oc">git worktree 当「沙箱叙事」</td>
+            <td data-col="dsh">Seatbelt / bwrap→Landlock / Windows ACL；<strong>只罩文件</strong></td>
+          </tr>
+          <tr>
+            <td>失败策略</td>
+            <td data-col="claude">可升级问「不带沙箱重试」</td>
+            <td data-col="codex">平台沙箱不可用时按策略回落或要求</td>
+            <td data-col="pi">文档明确：隔离是用户的事</td>
+            <td data-col="oc">V1 的 always 只记内存</td>
+            <td data-col="dsh">缺后端 → <code>SANDBOX_UNAVAILABLE</code>，从不静默裸跑</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Pi 的 project trust 经常被误写成沙箱。它只阻止仓库在获批前静默改 settings / extensions / skills；<strong>不限制</strong>模型开始工作后工具能做什么。不可信仓库或无人值守任务，官方答案是容器 / Gondolin / OpenShell，不是核心里的盒子。</p>
+    <p>DSH 和 Codex 是同一家族的 runner，但天花板不同：Codex 管网络和进程可见性，还有 execpolicy DSL 与 Guardian；DSH 只框文件副作用，授权不能「永远允许」。这是预览期的诚实：少一个「always」就少一类持久风险，代价是烦。</p>
+  </section>
+
+  <section id="multi">
+    <p class="kicker">10 · 多 Agent</p>
+    <h2>派子 agent 的第一价值是上下文隔离。并行只是顺带的。</h2>
+    <p>子任务读 20 个文件、grep、试错——这些过程噪音如果留在主窗口，很快就要压缩。派出去，主上下文只多一段结论。</p>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>机制</td>
+            <td data-col="claude">工具名 <code>Agent</code>（<code>Task</code> 是旧别名）；另有 teammate / swarm</td>
+            <td data-col="codex"><code>spawn_agent</code> 等 V2 协作工具；子线程带 parent/root turn</td>
+            <td data-col="pi">核心哲学：No sub-agents</td>
+            <td data-col="oc">V1 <code>task</code> + 内建人格；V2 <strong>没有 Task</strong></td>
+            <td data-col="dsh">in-process spawn / fork；另有 workflow、ralph、goal</td>
+          </tr>
+          <tr>
+            <td>隔离</td>
+            <td data-col="claude">默认同进程；Skill 标了 <code>context: fork</code> 才 fork；teammate 可进 tmux/iTerm</td>
+            <td data-col="codex">持久 spawn 树，可恢复；fork_turns 可选</td>
+            <td data-col="pi">示例扩展里有 planner/reviewer；不是 API</td>
+            <td data-col="oc">子 session；explore 先 <code>* deny</code> 再放开只读工具</td>
+            <td data-col="dsh">fork 继承；ralph 每次全新、不带对话种子</td>
+          </tr>
+          <tr>
+            <td>换工作方式</td>
+            <td data-col="claude">plan mode + coordinator prompt</td>
+            <td data-col="codex">Plan/Default 与 multi-agent 正交</td>
+            <td data-col="pi">扩展自己做</td>
+            <td data-col="oc"><strong>换 agent = 换权限 + 换 prompt</strong></td>
+            <td data-col="dsh">plan 工具清单保持不变（保缓存）；goal 的 armed 不落盘</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>OpenCode 最适合讲给产品听的一点：<code>plan</code> 直接 deny 普通 edit，只能写 plans 目录；<code>explore</code> 先全拒再放开 grep/read/bash。这比在提示词里写「请不要改文件」硬得多。</p>
+    <p>DSH 还准备了 <code>dsh-subagent-codex</code> / <code>dsh-subagent-claude-code</code> 两个包，可以在子 agent 里拉起 Codex app-server 或 Claude Agent SDK。公共 npm 裁切之后，它们<strong>不在 <code>dsh-base</code> 里</strong>，preset 行也是 <code>disabled: true</code>。包装在，默认宿主不装——这是「能」和「开箱就有」的差别。</p>
+  </section>
+
+  <section id="ext">
+    <p class="kicker">11 · 扩展性</p>
+    <h2>别人不改源码怎么往里加东西：五家把口开在完全不同的层。</h2>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th>杠杆</th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Skill</td>
+            <td data-col="claude">产品级，可 fork，可绑 allowed-tools</td>
+            <td data-col="codex">几乎是用户侧唯一扩展原语；slash 是编译期闭集</td>
+            <td data-col="pi">有；description 必填否则丢弃</td>
+            <td data-col="oc">有；可当 slash；可远程 URL</td>
+            <td data-col="dsh">有；扫描 .dsh / .agents / home</td>
+          </tr>
+          <tr>
+            <td>MCP</td>
+            <td data-col="claude">客户端很完整</td>
+            <td data-col="codex">客户端 + 反向当服务器</td>
+            <td data-col="pi">核心拒绝；官方建议用 CLI+README 或扩展</td>
+            <td data-col="oc">V1 客户端（含 OAuth）</td>
+            <td data-col="dsh">有，默认空；无 Resources/Prompts</td>
+          </tr>
+          <tr>
+            <td>Hooks / 事件</td>
+            <td data-col="claude">27 个生命周期，exit 2 = block</td>
+            <td data-col="codex">~11 个；非托管钩子要 trusted_hash</td>
+            <td data-col="pi">~33 个扩展事件，能改 prompt / 拦工具 / 换 provider payload</td>
+            <td data-col="oc">~20 个 Promise hook</td>
+            <td data-col="dsh">Cordis waterfall + 回放 Claude/Codex hooks 的桥</td>
+          </tr>
+          <tr>
+            <td>插件能换到哪</td>
+            <td data-col="claude">命令 / agent / skill / hook / MCP / LSP</td>
+            <td data-col="codex">可移植层不能加载新 Rust crate</td>
+            <td data-col="pi">工具、命令、快捷键、provider、TUI 渲染器</td>
+            <td data-col="oc">工具定义、权限、压缩、auth、TUI 槽</td>
+            <td data-col="dsh">loop、sandbox、FS、UI、LLM adapter</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Pi 和 DSH 经常被放在一起比较，分层其实不同：</p>
+    <ul class="tight">
+      <li><strong>Pi 让你扩展一台 coding agent。</strong> 扩展是 load-time 的 TypeScript 模块，权限等于启动用户。这是「最小内核 + 功能工厂」。</li>
+      <li><strong>DSH 让你重组整个产品。</strong> 空的 <code>cordis.yml</code> 是 <code>[]</code>，后一层按 id 整行替换，不 merge。cordis 预设还给模型 <code>cordis_define / run / inspect</code>——会话应被视为 shell 权限。这是「组合核 + 运行时可改树」。</li>
+    </ul>
+    <p>DSH 没有重新实现 provider 动物园：<code>dsh-llm-pi-ai</code> 依赖 <code>@earendil-works/pi-ai</code>，始终装上，但路由数为 0，直到 Settings 写入 profile。它吃的是 Pi 的库，不是 Pi 的产品。</p>
+  </section>
+
+  <section id="models">
+    <p class="kicker">12 · 模型层</p>
+    <h2>要不要多模型，本身就是产品决策，不是工程美德。</h2>
+    <div class="grid2">
+      <div class="box">
+        <h4>锁定一家</h4>
+        <p><strong>Claude</strong> 的产品就是 Anthropic。Bedrock / Vertex / Foundry 是部署通道，不是「随便换模型」。<strong>Codex</strong> 的 wire 只剩 Responses；内置 OpenAI / Bedrock / Ollama / LM Studio，用户配不能覆盖内置键。</p>
+      </div>
+      <div class="box">
+        <h4>多模型就是命题</h4>
+        <p><strong>Pi</strong> 有 40 个 runtime provider、10 条 wire（completions / responses / anthropic / bedrock / vertex / …）。<strong>OpenCode</strong> 用 models.dev 目录 + AI SDK + 自研 <code>packages/llm</code>（V2 的执行引擎）。<strong>DSH</strong> 默认 <code>deepseek-v4-flash</code>，<code>reasoningEffort</code> 省略即 <code>high</code>；手写 pi-ai 路由只允许三种协议，画不出 Bedrock SigV4 / Vertex ADC / Azure api-version / Codex OAuth。</p>
+      </div>
+    </div>
+    <p>公开基准里，DeepSeek V4-Flash 的 Code Agent 分数绑的是 DSH <strong>minimal</strong> 预设 + <code>max</code> effort + T=1.0 + top_p=0.95。复现分数请用这条路径，不要拿 standard / code 预设去对。</p>
+  </section>
+
+  <section id="surface">
+    <p class="kicker">13 · 产品面</p>
+    <h2>默认安装路径决定了它长成谁。</h2>
+    <div class="table-wrap">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th></th>
+            <th class="claude" data-col="claude">Claude</th>
+            <th class="codex" data-col="codex">Codex</th>
+            <th class="pi" data-col="pi">Pi</th>
+            <th class="oc" data-col="oc">OpenCode</th>
+            <th class="dsh" data-col="dsh">DSH</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>TUI</td>
+            <td data-col="claude">主路径，自带 Ink</td>
+            <td data-col="codex">主路径，经 app-server</td>
+            <td data-col="pi">主路径，独立 <code>pi-tui</code></td>
+            <td data-col="oc">OpenTUI + Solid</td>
+            <td data-col="dsh">未随仓发货；help 里的 tui 是自定义 profile 示例</td>
+          </tr>
+          <tr>
+            <td>Web / Desktop</td>
+            <td data-col="claude">无本地 Web 产品</td>
+            <td data-col="codex">无；靠 IDE 嵌 app-server</td>
+            <td data-col="pi">实验性 server</td>
+            <td data-col="oc">Desktop + Web + Console</td>
+            <td data-col="dsh"><strong>默认就是本地 Web</strong>；拒 <code>--host 0.0.0.0</code></td>
+          </tr>
+          <tr>
+            <td>Headless</td>
+            <td data-col="claude"><code>--print</code></td>
+            <td data-col="codex"><code>codex exec</code></td>
+            <td data-col="pi"><code>-p</code> / <code>--mode json</code></td>
+            <td data-col="oc"><code>opencode run</code></td>
+            <td data-col="dsh"><code>--profile headless</code></td>
+          </tr>
+          <tr>
+            <td>IDE / ACP</td>
+            <td data-col="claude">VS Code / deeplink / MCP serve</td>
+            <td data-col="codex">app-server：144 ClientRequest</td>
+            <td data-col="pi">本地 RPC ≠ 远程 protocol</td>
+            <td data-col="oc"><code>opencode acp</code>（原四家里最先文档化）</td>
+            <td data-col="dsh">有 ACP 包，不在默认 bundle；仅新会话，不能 resume/fork</td>
+          </tr>
+          <tr>
+            <td>SDK</td>
+            <td data-col="claude">Agent SDK / stream-json</td>
+            <td data-col="codex">TS（exec JSONL）与 Python（app-server RPC）<strong>不是同一套 schema</strong></td>
+            <td data-col="pi"><code>createAgentSession</code>；core 可单独嵌</td>
+            <td data-col="oc">生成 SDK + sdk-next</td>
+            <td data-col="dsh">TS JSON-RPC + Python SDK</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="swot">
+    <p class="kicker">14 · 优缺点</p>
+    <h2>各家在自己的命题里很强，换命题就变成负担。</h2>
+
+    <div class="agent-head" id="swot-claude">
+      <h3 class="tag claude">Claude Code</h3>
+      <span class="pill">循环内工程的教材</span>
+    </div>
+    <div class="swot">
+      <div class="box pro">
+        <h4>优势</h4>
+        <ul class="tight">
+          <li>缓存纪律最完整：静态/动态哨兵、cached microcompact 不改本地历史、SessionMemory 优先于全文摘要。</li>
+          <li>停止与续跑旋钮最细：Stop hook、预算 nudge、空转检测、maxTurns。</li>
+          <li>工具契约直接喂给调度器：按入参判断只读/并行/延迟。</li>
+          <li>权限分层最深：deny 从可见面删除、Bash AST、classifier auto、沙箱自动放行。</li>
+          <li>扩展是产品：27 hook、Skill fork、插件市场、多种 MCP 传输。</li>
+          <li>同一套 <code>query()</code> 跑 REPL、SDK、fork、进程内 teammate。</li>
+        </ul>
+      </div>
+      <div class="box con">
+        <h4>代价</h4>
+        <ul class="tight">
+          <li>闭源。本仓库是逆向，符号与 flag 森林（<code>tengu_*</code>、<code>USER_TYPE</code>）意味着两套产品长在一棵树上。</li>
+          <li>~513K LOC，AppState 是巨型横切对象，启动路径是迷宫。</li>
+          <li>消息架构焊在单进程 generator 上，多前端 / 中途插话弱于协议派。</li>
+          <li>子 agent 默认 <code>acceptEdits</code>；MCP 权限 passthrough，容易过信。</li>
+          <li>进程内 teammate 没有进程隔离。Windows 没有对等 OS 沙箱。</li>
+          <li>wiki 里 <code>reactiveCompact</code> / <code>snipCompact</code> 仍有源文件对不上的不确定项。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="agent-head" id="swot-codex">
+      <h3 class="tag codex">Codex</h3>
+      <span class="pill">要被 IDE / 云嵌进去时的底座</span>
+    </div>
+    <div class="swot">
+      <div class="box pro">
+        <h4>优势</h4>
+        <ul class="tight">
+          <li>SQ/EQ 把所有表面收成一种控制面。steer / recover / interrupt 是协议，不是 UI 补丁。</li>
+          <li>Turn ≠ Sampling 分得干净；工具、pending input、压缩都能在同一 turn 里转。</li>
+          <li><code>ToolExposure</code> 把「模型能点名」和「运行时能派发」拆开，hosted 工具甚至没有本地 handler。</li>
+          <li>增量 WorldState：首轮全量，之后只 diff。AGENTS.md 是带标记的 user fragment。</li>
+          <li>OS 沙箱 + execpolicy + Guardian 是五家里的天花板。<code>apply_patch</code> 还有 shell 拦截。</li>
+          <li>工程纪律接近「先量后调」：一年多提交史大量是缓存被悄悄打碎再修好。</li>
+        </ul>
+      </div>
+      <div class="box con">
+        <h4>代价</h4>
+        <ul class="tight">
+          <li>认知成本：134 crate、27 Op、81 Event、app-server 两百多个 RPC。TS SDK 与 Python SDK 不是同一套 schema。</li>
+          <li>循环内勤奋度不如 Claude：没有同等级的预算 nudge / Stop hook 家族。</li>
+          <li>没有文件系统撤销（ghost-commit 已删）。<code>ThreadRollback</code> 只改历史。</li>
+          <li>压缩三条路径 + remote/local，pre-turn 触发可能看不见即将注入的 token。</li>
+          <li>记忆写路径绑在 app-server，不是所有表面自动享有。</li>
+          <li>UnifiedExec 已默认开到 Windows，模型看见的 shell 表面变了，隐藏的 <code>shell_command</code> 是兼容地雷。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="agent-head" id="swot-pi">
+      <h3 class="tag pi">Pi</h3>
+      <span class="pill">最小内核 + 功能工厂</span>
+    </div>
+    <div class="swot">
+      <div class="box pro">
+        <h4>优势</h4>
+        <ul class="tight">
+          <li>五家里分层最干净：LLM API / loop / 产品 / TUI / 远程协议可拆开引用。</li>
+          <li>扩展 API 是真正的进程内插件宿主：load 与 bind 两阶段，~33 事件，能改到 provider 请求体。</li>
+          <li>steering 与 follow-up 是 loop 原语，不是事后排队。</li>
+          <li>session 树 + 分支总结，是「放弃一条探索分支」时少有人做的压缩。</li>
+          <li>provider 动物园是库，DSH 已经只切走 <code>pi-ai</code> 这一片。</li>
+          <li>安全文档诚实：trust ≠ sandbox。</li>
+        </ul>
+      </div>
+      <div class="box con">
+        <h4>代价</h4>
+        <ul class="tight">
+          <li>核心靠省略保持小：无 MCP、无子 agent、无权限 UI、无 plan、无 todo、无后台 bash、无记忆产品。</li>
+          <li>两套会话格式（产品 v3 / harness v4）；CLI 不用 SQLite，<code>AgentHarness</code> 尚未实现。</li>
+          <li>无 OS 沙箱；扩展 = 任意代码，和启动用户同一权限边界。</li>
+          <li>grep/find 依赖本机 <code>rg</code>/<code>fd</code>，且默认不在 active 集里。</li>
+          <li>远程 <code>pi-server</code> 仍是实验，且不等于本地 RPC mode。</li>
+          <li>外部贡献 PR 默认自动关闭，生态口很小。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="agent-head" id="swot-oc">
+      <h3 class="tag oc">OpenCode</h3>
+      <span class="pill">多表面产品，内核正在搬家</span>
+    </div>
+    <div class="swot">
+      <div class="box pro">
+        <h4>优势</h4>
+        <ul class="tight">
+          <li>开源里产品面最完整：TUI + Desktop + Web + Console + ACP + SDK。</li>
+          <li>内建 agent 人格把「计划 / 执行 / 探索」做成换权限，而不是劝模型。</li>
+          <li>对 GPT 系切换 <code>apply_patch</code>，对其他模型保留模糊 edit——迁就训练分布。</li>
+          <li>V2 的 admission / execution 分离是认真的内核：wake 只带 session id，崩溃可从存储恢复。</li>
+          <li>provider 覆盖面在开源产品里最广，含 Bedrock / Azure / Copilot 等云认证。</li>
+          <li>V1 仍可用，V2 事件基础设施已经给 V1 双写，迁移不是空想。</li>
+        </ul>
+      </div>
+      <div class="box con">
+        <h4>代价</h4>
+        <ul class="tight">
+          <li>一套进程跑两代。默认 CLI 仍是 V1；V2 的 compact / skill / shell / wait 仍可能 <code>OperationUnavailable</code>；Task 还没迁过去。</li>
+          <li>命名陷阱：<code>message-v2.ts</code> 不是 V2；<code>packages/cli</code> 的 bin 叫 <code>lildax</code>。</li>
+          <li>V1 权限的 <code>always</code> 不落盘。沙箱叙事是 worktree，不是 OS 隔离。</li>
+          <li>Code Mode 实验且只编排 MCP，解释器也不是 OS 沙箱。</li>
+          <li>Effect 分层 + 双内核，检索和改动成本高。</li>
+          <li>没有一等长期记忆产品。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="agent-head" id="swot-dsh">
+      <h3 class="tag dsh">DeepSeek Harness</h3>
+      <span class="pill">组合核，预览期</span>
+    </div>
+    <div class="swot">
+      <div class="box pro">
+        <h4>优势</h4>
+        <ul class="tight">
+          <li>命题最独特：loop / UI / FS / sandbox 都是可逆插件行。空根 + 整行替换，真树可用 <code>--dump-config</code> 打印。</li>
+          <li><code>model-visible ⟺ logged</code> 是五家里最硬的历史不变量；checkpoint 挡在花 token 和副作用之前。</li>
+          <li>inbox 三条 API 把 steer / 下一 turn / 静默注入一次说清。</li>
+          <li>能力缝三角：换 <code>ctx.fs</code> + <code>ctx.subprocess</code>（例如 E2B）会带走 Bash / PTY / LSP。</li>
+          <li>Code Mode 是产品预设，不是实验旗标；嵌套调用走同一条审批管线。</li>
+          <li>文件沙箱与 Codex 同族，且缺后端就失败。工程门：生成 catalog、双语文档预算、包内 100% 覆盖。</li>
+          <li>能托管 Claude / Codex 当孩子（需自己插入 provider）；能回放两家 hook 文件。</li>
+        </ul>
+      </div>
+      <div class="box con">
+        <h4>代价</h4>
+        <ul class="tight">
+          <li>Day-0 预览。<code>SESSION_FORMAT_VERSION = 0</code>，明确不承诺兼容。GitHub Issues/PRs 启动时关闭。</li>
+          <li>没有随仓 TUI。默认 Web，且拒绝监听 0.0.0.0。</li>
+          <li>没有 <code>apply_patch</code>。对按补丁文法训练的模型是方言惩罚。</li>
+          <li>授权不能 always；沙箱不管网络和进程可见性。</li>
+          <li>pi-ai 适配器画不出云厂商认证形状。Claude/Codex 子代理包装默认不装。</li>
+          <li>ACP 不能 resume/fork。组合能力的学习成本接近「一门新的操作系统」，不是「再学一个 CLI」。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="copy">
+    <p class="kicker">15 · 设计移植</p>
+    <h2>该抄谁：按你正在建的那一层选，不要整台搬。</h2>
+    <p>五台机器没有综合第一。下面这张表按「你卡在哪一层」给移植建议。抄机制，别抄仓的体量。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>你要解决的问题</th>
+            <th>先看谁</th>
+            <th>具体抄什么</th>
+            <th>别抄什么</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>单会话又贵又慢、缓存总 miss</td>
+            <td><span class="tag claude">Claude</span></td>
+            <td>静态/动态哨兵；工具列表排序稳定；cached 压缩不改本地历史；压完重挂 plan/skills。</td>
+            <td>513K LOC 的 AppState；闭源 flag 森林。</td>
+          </tr>
+          <tr>
+            <td>Agent 偷懒或空转</td>
+            <td><span class="tag claude">Claude</span></td>
+            <td>Stop hook、预算 nudge、递减检测、maxTurns 三道闸挂在正确层。</td>
+            <td>把 maxTurns 调到无限当第一手段。</td>
+          </tr>
+          <tr>
+            <td>要做 IDE / 多前端 / 云嵌</td>
+            <td><span class="tag codex">Codex</span></td>
+            <td>有界提交队列 + 无界事件队列；submit 与取结果解耦；steer 是协议。</td>
+            <td>一上来 134 个 crate；TS/Python 两套 SDK 混用。</td>
+          </tr>
+          <tr>
+            <td>工具太多，模型选错</td>
+            <td><span class="tag codex">Codex</span> / <span class="tag claude">Claude</span></td>
+            <td>可见 ≠ 派发；MCP 延迟 + ToolSearch；按模型方言切换 edit / apply_patch。</td>
+            <td>先接 200 个 MCP 再想召回。</td>
+          </tr>
+          <tr>
+            <td>敢自动跑命令</td>
+            <td><span class="tag codex">Codex</span>，其次 <span class="tag dsh">DSH</span></td>
+            <td>审批闸 × OS 沙箱正交；能沙箱跑就少问；缺后端要失败，不要静默裸跑。</td>
+            <td>Pi 的「无沙箱」当安全模型；OpenCode 的 worktree 当隔离。</td>
+          </tr>
+          <tr>
+            <td>想让别人不改源码加能力</td>
+            <td><span class="tag pi">Pi</span></td>
+            <td>load/bind 两阶段扩展；事件能拦工具、改请求；工具/命令/provider/UI 同一套模块。</td>
+            <td>扩展 = 任意代码却没有进程外隔离。</td>
+          </tr>
+          <tr>
+            <td>runtime 要被很多产品复用</td>
+            <td><span class="tag pi">Pi</span></td>
+            <td><code>pi-ai</code> / <code>pi-agent-core</code> / 产品壳三层；core 不绑 provider。</td>
+            <td>两套会话格式长期并存。</td>
+          </tr>
+          <tr>
+            <td>「先规划再动手」必须硬</td>
+            <td><span class="tag oc">OpenCode</span></td>
+            <td>换 agent = 换权限 + 换 prompt；plan deny edit。</td>
+            <td>只在系统提示里写「请不要改文件」。</td>
+          </tr>
+          <tr>
+            <td>崩溃后必须从磁盘续跑</td>
+            <td><span class="tag oc">OpenCode V2</span> / <span class="tag dsh">DSH</span> / <span class="tag codex">Codex</span></td>
+            <td>admission 与 execution 分离；wake 不带 payload；或 log 投影历史。</td>
+            <td>把 prompt 只放在内存 generator 的闭包里。</td>
+          </tr>
+          <tr>
+            <td>要组装多种 agent，而不是做一个</td>
+            <td><span class="tag dsh">DSH</span></td>
+            <td>profile / bundle / preset；host 面与 isolate 面；空根整行替换；能力缝三角。</td>
+            <td>把预览期的会话格式当稳定 ABI。</td>
+          </tr>
+          <tr>
+            <td>工具爆炸的另一条路</td>
+            <td><span class="tag dsh">DSH</span> code 预设</td>
+            <td>只留 <code>run_code</code>，其余生成 SDK；嵌套调用回完整管线。</td>
+            <td>解释器当沙箱；OpenCode 实验 Code Mode 目前只覆盖 MCP。</td>
+          </tr>
+          <tr>
+            <td>要对齐 DeepSeek 公开 agent 分数</td>
+            <td><span class="tag dsh">DSH</span> minimal</td>
+            <td>持久 bash + str_replace_editor；无压缩；max effort；T=1.0；top_p=0.95。</td>
+            <td>用 standard/web 预设去对基准。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="pick">
+    <p class="kicker">16 · 怎么选</p>
+    <h2>按你要的结果选产品，按你要建的层选教材。</h2>
+    <div class="grid3">
+      <div class="box">
+        <h4>直接拿来用</h4>
+        <ul class="tight">
+          <li>Anthropic 模型、要最完整 TUI 员工 → <strong>Claude Code</strong></li>
+          <li>OpenAI / IDE / 补丁文法 / 硬沙箱 → <strong>Codex</strong></li>
+          <li>自己的 agent、多模型、愿意写扩展 → <strong>Pi</strong></li>
+          <li>开源、要 Desktop/ACP、要很多模型 → <strong>OpenCode</strong></li>
+          <li>DeepSeek 原生、要 Web 工作台、要组装多种 agent → <strong>DSH</strong></li>
+        </ul>
+      </div>
+      <div class="box">
+        <h4>当教材读源码</h4>
+        <ul class="tight">
+          <li>循环内：Claude <code>query.ts</code> + 压缩家族</li>
+          <li>协议与沙箱：Codex <code>protocol.rs</code> + <code>sandboxing</code></li>
+          <li>分层与扩展：Pi <code>agent-loop.ts</code> + <code>extensions/</code></li>
+          <li>人格与双内核：OpenCode <code>surface/agents</code> + <code>spine/v2-*</code></li>
+          <li>组合与日志不变量：DSH <code>agent.ts</code> + <code>session/surface.ts</code></li>
+        </ul>
+      </div>
+      <div class="box">
+        <h4>自研时的早决定</h4>
+        <ul class="tight">
+          <li>消息架构：generator 还是队列。晚改极贵。</li>
+          <li>历史真相：数组还是日志投影。</li>
+          <li>改文件方言：精确替换还是 apply_patch。跟模型训练绑定。</li>
+          <li>沙箱范围：文件 / 网络 / 不管。缺后端的失败策略要先写死。</li>
+          <li>扩展深度：hook，还是能换 loop。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout warn">
+      <strong>不要做的综合体：</strong>Claude 的工具数量 + Codex 的 crate 数量 + Pi 的「核心什么都不内置」+ OpenCode 的双内核 + DSH 的可替换 loop。那不是集大成，是五套命题互相拆台。先写死命题，再从上一节按层移植。
+    </div>
+  </section>
+
+  <section id="src">
+    <p class="kicker">17 · 方法</p>
+    <h2>来源、钉点、以及这份 HTML 不能替代什么</h2>
+    <p>主张优先回落到各 wiki 的 T0 spine 与 T2 子系统，并对照源码符号。二次体验稿（APPSO）只用来印证产品感受，不当作字段规范。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>树</th>
+            <th>源码位置</th>
+            <th>Wiki</th>
+            <th>钉点</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Claude Code</td>
+            <td><code>claude/</code>（逆向）</td>
+            <td><code>docs/llm-wiki/claude/</code></td>
+            <td>内容 hash 节点；概述更新于 2026-06</td>
+          </tr>
+          <tr>
+            <td>Codex</td>
+            <td><code>codex/</code></td>
+            <td><code>docs/llm-wiki/codex/</code> · 181 节点</td>
+            <td><code>9ded177ce7</code></td>
+          </tr>
+          <tr>
+            <td>Pi</td>
+            <td><code>pi/</code></td>
+            <td><code>docs/llm-wiki/pi/</code> · 197 节点</td>
+            <td><code>086c32e745</code> · npm 0.84.2</td>
+          </tr>
+          <tr>
+            <td>OpenCode</td>
+            <td><code>opencode/</code></td>
+            <td><code>docs/llm-wiki/opencode/</code> · 188 节点</td>
+            <td><code>3fd77ae980</code> · 1.18.18</td>
+          </tr>
+          <tr>
+            <td>DeepSeek Harness</td>
+            <td><code>deepseek-harness/</code></td>
+            <td><code>docs/llm-wiki/deepseek-harness/</code> · 183 节点</td>
+            <td><code>47f943859b</code> · 0.1.0-rc.5</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>关键入口（继续深挖时从这里进）</h3>
+    <ul class="tight">
+      <li>课程总图：<code>docs/course/README.md</code>（阅读序 ≠ 装配序）</li>
+      <li>已有四家分享底稿：<code>docs/shares/2026-08-agent-framework-internal.md</code>（当时未含 DSH）</li>
+      <li>DSH 对照笔记：<code>docs/llm-wiki/_research/deepseek-harness-vs-peers-2026-08-13.md</code></li>
+      <li>Claude：<code>query.ts</code>、<code>Tool.ts</code>、<code>services/compact/</code>、<code>utils/permissions/</code></li>
+      <li>Codex：<code>codex-rs/protocol/src/protocol.rs</code>、<code>core/src/session/turn.rs</code>、<code>tools/spec_plan.rs</code>、<code>sandboxing/src/manager.rs</code></li>
+      <li>Pi：<code>packages/agent/src/agent-loop.ts</code>、<code>packages/coding-agent/src/core/extensions/</code>、<code>packages/ai/src/providers/all.ts</code></li>
+      <li>OpenCode：<code>packages/opencode/src/session/prompt.ts</code>、<code>packages/core/src/session.ts</code>、<code>surface/agents/builtins</code></li>
+      <li>DSH：<code>packages/core/agent-loop/src/agent.ts</code>、<code>packages/core/session/src/surface.ts</code>、<code>apps/cli/config/agent-presets/</code></li>
+    </ul>
+    <p>这份 HTML 是给人读的对照报告，<strong>不替代</strong> wiki 节点。字段、行号、枚举变体以对应 wiki 的 <code>[E]</code> 为准；上游默认分支会继续移动。</p>
+  </section>
+
+  <footer>
+    基于本仓库 LLM Wiki 与五棵源码树整理 · 2026-08-16 · 文件 <code>docs/shares/sota-five-agent-comparison.html</code>
+  </footer>
+</main>
+</div>
+<script>
+  const buttons = document.querySelectorAll(".focusbar button");
+  const cells = document.querySelectorAll("td[data-col], th[data-col]");
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      buttons.forEach((b) => b.classList.remove("on"));
+      btn.classList.add("on");
+      const agent = btn.dataset.agent;
+      cells.forEach((el) => {
+        el.classList.toggle("dim", agent !== "all" && el.dataset.col !== agent);
+      });
+    });
+  });
+  const tocLinks = [...document.querySelectorAll("nav.toc a")];
+  const sections = tocLinks
+    .map((a) => document.querySelector(a.getAttribute("href")))
+    .filter(Boolean);
+  const io = new IntersectionObserver((entries) => {
+    const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    if (!visible) return;
+    tocLinks.forEach((l) => l.classList.toggle("on", l.getAttribute("href") === "#" + visible.target.id));
+  }, { rootMargin: "-20% 0px -70% 0px", threshold: [0, 0.2, 0.6] });
+  sections.forEach((s) => io.observe(s));
+</script>
+</body>
+</html>

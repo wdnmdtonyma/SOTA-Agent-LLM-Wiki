@@ -24,7 +24,7 @@ related:
   - subsys.tui.keybinding-matching
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > Fullscreen transcript 搜索是 `TuiAltScreen` 在 primary `ScrollView` 已渲染文本上做的增量查找：`Ctrl+Shift+F` 打开 overlay，边输入边高亮，`Enter`/`Ctrl+G` 下一处、`Shift+Enter` 上一处；手动滚动不会把视口弹回当前 match。
@@ -103,7 +103,7 @@ updated: 4c6fb7cfe8
 
 `Intl.Segmenter` 会把 `extensions/starline/...` 或 `earendil-works` 切成多个 word-like segment。`TERMINAL_WORD_SELECTION_JOINERS = new Set(["/", "-"])` 把这两个单字符标成 joiner;`selectable = isWordLike || joiner` [E: packages/tui/src/tui-alt-screen.ts:85] [E: packages/tui/src/tui-alt-screen.ts:1175]。`canJoin(left, right)` 要求两侧都 selectable 且至少一侧是 joiner,再向左右扩张,因此 path 与 kebab-case 整段被选中 [E: packages/tui/src/tui-alt-screen.ts:1184] [E: packages/tui/src/tui-alt-screen.ts:1187]。
 
-测试双击 `starline` 或 `works` 时,clipboard 收到整行 `extensions/starline/fixed-editor/compositor.ts` / `earendil-works/pi-tui`,而不是切开的 token [E: packages/tui/test/tui-alt-screen.test.ts:1511] [E: packages/tui/test/tui-alt-screen.test.ts:1513]。这是 TUI `#7746`;coding-agent changelog 记作 inherited `#8676` [I]。
+测试双击 `starline` 或 `works` 时,clipboard 收到整行 `extensions/starline/fixed-editor/compositor.ts` / `earendil-works/pi-tui`,而不是切开的 token [E: packages/tui/test/tui-alt-screen.test.ts:1523] [E: packages/tui/test/tui-alt-screen.test.ts:1525]。这是 TUI `#7746`;coding-agent changelog 记作 inherited `#8676` [I]。
 
 regular mode 仍把双击交给 terminal emulator;fullscreen 自己拥有 mouse selection,所以用 joiner 对齐常见 terminal 行为 [E: packages/tui/src/tui-alt-screen.ts:85]。
 
@@ -113,7 +113,7 @@ query 每次变化都重跑匹配并重绘，所以高亮是增量的：输入 `
 
 `refreshSearch()` 在 `"retain"` 下不改 `scrollTop`（`shouldRevealSelection` 为假）。用户滚轮/PageUp 只触发普通 render，下一帧仍是 `"retain"`，视口停在用户滚到的位置。[E: packages/tui/src/tui-alt-screen.ts:602] [E: packages/tui/src/tui-alt-screen.ts:640]
 
-搜索 overlay focused 时，`shouldDeferViewportInputToOverlay()` 为假，因此 PageUp/wheel 继续滚 transcript，不会被搜索框吃掉。[E: packages/tui/src/tui-alt-screen.ts:662] [E: packages/tui/test/tui-alt-screen.test.ts:2030]
+搜索 overlay focused 时，`shouldDeferViewportInputToOverlay()` 为假，因此 PageUp/wheel 继续滚 transcript，不会被搜索框吃掉。[E: packages/tui/src/tui-alt-screen.ts:662] [E: packages/tui/test/tui-alt-screen.test.ts:2042]
 
 ## 设计动机与权衡
 

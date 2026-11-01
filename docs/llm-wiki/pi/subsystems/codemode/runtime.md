@@ -56,10 +56,10 @@ related:
   - subsys.coding-agent.codemode
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> `@earendil-works/pi-codemode`（**1.0.1**）在 worker 线程里用 QuickJS WASM 跑模型写的 JavaScript：脚本能用的能力只有注入的 `tools` / globals，以及 `ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load`、`console.*`。`CodemodeSandbox.execute()` 每次新建 worker + VM；嵌套 tool 的参数与结果只在 VM↔host JSON 通道里，不进入 `result.output`。本包 `dependencies` 只有 `quickjs-wasi`，没有其它 Pi workspace 包。
+> `@earendil-works/pi-codemode`（**1.0.3**）在 worker 线程里用 QuickJS WASM 跑模型写的 JavaScript：脚本能用的能力只有注入的 `tools` / globals，以及 `ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load`、`console.*`。`CodemodeSandbox.execute()` 每次新建 worker + VM；嵌套 tool 的参数与结果只在 VM↔host JSON 通道里，不进入 `result.output`。本包 `dependencies` 只有 `quickjs-wasi`，没有其它 Pi workspace 包。
 
 ## 能回答的问题
 
@@ -85,7 +85,7 @@ npm `exports` 拆成四个入口：
 
 [E: packages/codemode/package.json:9] [E: packages/codemode/package.json:14] [E: packages/codemode/package.json:19] [E: packages/codemode/package.json:24] [E: packages/codemode/src/index.ts:13]
 
-`dependencies` 只有 `quickjs-wasi@3.6.2`。没有 `@earendil-works/*`。[E: packages/codemode/package.json:58] [E: packages/codemode/README.md:5] 根 build 把本包插在 `telemetry` 与 `mcp` 之间。[E: package.json:15] coding-agent 依赖 `@earendil-works/pi-codemode` `^1.0.1`，产品工具与 settings 不在本节点。[E: packages/coding-agent/package.json:53]
+`dependencies` 只有 `quickjs-wasi@3.6.2`。没有 `@earendil-works/*`。[E: packages/codemode/package.json:58] [E: packages/codemode/README.md:5] 根 build 把本包插在 `telemetry` 与 `mcp` 之间。[E: package.json:15] coding-agent 依赖 `@earendil-works/pi-codemode` `^1.0.3`，产品工具与 settings 不在本节点。[E: packages/coding-agent/package.json:53]
 
 本包不解析 `// @options:`、不把结果写成 provider 消息、不实现 `searchTools`。`CodemodeSandbox.execute(code)` 把 `code` 当 async function body；options 行是调用方用 `parseCodemodeSource()` 剥掉之后再传入的事。[E: packages/codemode/src/runtime/host.ts:339] [E: packages/codemode/src/source.ts:100]
 
@@ -259,7 +259,7 @@ Host 在 `terminate()` 前写 `SharedArrayBuffer` interrupt：Bun 上 `terminate
 ## 跨包边界
 
 - 分层位置：[spine.layered-architecture](../../spine/layered-architecture.md)。`pkg: codemode` 与 `mcp` 一起位于 chord/tui/telemetry 之后、`ai` 之前。本包不 import chord / ai / agent / durable。
-- 包索引：[ref.package-index](../../reference/package-index.md)。公开包版本 **1.0.1**；`engines.node` `>=22.19.0`。[E: packages/codemode/package.json:3] [E: packages/codemode/package.json:55]
+- 包索引：[ref.package-index](../../reference/package-index.md)。公开包版本 **1.0.3**；`engines.node` `>=22.19.0`。[E: packages/codemode/package.json:3] [E: packages/codemode/package.json:55]
 - 产品面：[surface.codemode.overview](../../surface/codemode/overview.md)（coding-agent 暴露给模型的 `codemode` 工具与 `CodemodeSettings`）。
 - 产品装配：[subsys.coding-agent.codemode](../coding-agent/codemode.md)（replaceable 内置扩展如何把本包 `execute()` 接到 Agent loop，以及 `tool-search` 协作）。coding-agent 依赖本包，本包不依赖 coding-agent。[E: packages/coding-agent/package.json:53]
 - 可单独使用：把任意 `execute` 函数（远程 API、MCP、应用服务）当成 `CodemodeTool` 注入即可。[E: packages/codemode/README.md:5]

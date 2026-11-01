@@ -16,7 +16,7 @@ related:
   - subsys.durable.harness
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.agent.agent-events` 是 `pi-agent-core` 低层 loop 事件 catalog：只覆盖 `packages/agent/src/types.ts` 里 `AgentEvent` 的 10 个 runtime variant。`pi-agent-core` 1.0 已删除 experimental harness；本节点不收录 `HarnessEvent`。durable `watchEvents()` 另有一个同名 `AgentEvent` 类型，不是本 union。

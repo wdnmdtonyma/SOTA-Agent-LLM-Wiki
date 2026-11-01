@@ -29,7 +29,7 @@ related:
  - subsys.coding-agent.agent-session
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `spine.compaction-flow` 说明 **pi-coding-agent 产品层**如何做 context compaction：token threshold 判定、按 session projection 选 cut point、生成 checkpoint summary、经 `SessionManager.appendCompaction` 落盘，以及 tree navigation 时如何生成 abandoned branch summary。`pi-agent-core` 1.0 已删除 experimental harness compaction。`pi-durable` 另有 `CompactionTask`（`pi.compaction`），与本页产品路径不共用函数。
@@ -150,7 +150,7 @@ branch summary 面向「离开某分支后可能返回」：prompt 要 goal / pr
 
 ### pi-durable `CompactionTask` 是另一条路径
 
-`@earendil-works/pi-durable` 的内置 task `CompactionTask` 名称为 `"pi.compaction"`，phases 为 `select` / `summarize` / `retry`。[E: packages/durable/src/harness/compaction.ts:102] [E: packages/durable/src/harness/compaction.ts:103] [E: packages/durable/src/harness/compaction.ts:106] 它有自己的 `select` / `summarize` / `retry` checkpoint、`selectCut`、`beforeCompact` hook，以及 durable `CompactionEntry` 的 place 逻辑；**不**调用 coding-agent 的 `prepareCompaction` / `compact` / `appendCompaction`。[E: packages/durable/src/harness/compaction.ts:106] [E: packages/durable/src/harness/compaction.ts:116] [E: packages/durable/src/harness/compaction.ts:128] [E: packages/durable/src/harness/compaction.ts:253] 不要把 durable 的 `head` / `firstKept` / write submission 写进产品 JSONL flow，也不要把产品 `SessionManager` 写成 durable storage 的替身。[I]
+`@earendil-works/pi-durable` 的内置 task `CompactionTask` 名称为 `"pi.compaction"`，phases 为 `select` / `summarize` / `retry`。[E: packages/durable/src/harness/compaction.ts:103] [E: packages/durable/src/harness/compaction.ts:104] [E: packages/durable/src/harness/compaction.ts:107] 它有自己的 `select` / `summarize` / `retry` checkpoint、`selectCut`、`beforeCompact` hook，以及 durable `CompactionEntry` 的 place 逻辑；**不**调用 coding-agent 的 `prepareCompaction` / `compact` / `appendCompaction`。[E: packages/durable/src/harness/compaction.ts:107] [E: packages/durable/src/harness/compaction.ts:117] [E: packages/durable/src/harness/compaction.ts:129] [E: packages/durable/src/harness/compaction.ts:255] 不要把 durable 的 `head` / `firstKept` / write submission 写进产品 JSONL flow，也不要把产品 `SessionManager` 写成 durable storage 的替身。[I]
 
 ### retain-none compaction
 

@@ -55,7 +55,7 @@ related:
   - surface.extensions.contribution-points
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > Virtual model 是 coding-agent catalog 里可选的 `api: "pi-virtual"` 条目：selection（`model_change`、`agent.state.model`、`ctx.model`）可以叫它；每次请求由 `route()` 映射到有凭证的物理模型。Providers 只 stream 物理模型；routing 之后 `pi-virtual` 永远不会到达 provider。
@@ -148,7 +148,7 @@ updated: 4c6fb7cfe8
 
 Context / compaction 窗口用 `_limitsModel()` = `routedModel?.model ?? this.model`。没有成功物理回答时才用 virtual 自己声明的 `contextWindow`（默认 0 表示 unknown，`getContextUsage` 直接 undefined）。[E: packages/coding-agent/src/core/agent-session.ts:612] [E: packages/coding-agent/src/core/agent-session.ts:613] [E: packages/coding-agent/src/core/agent-session.ts:4188] [E: packages/coding-agent/src/core/agent-session.ts:4193] [E: packages/coding-agent/test/suite/virtual-models.test.ts:99] 失败 routing 的 assistant 叫 virtual，但 limits 仍跟上次成功的物理模型。[E: packages/coding-agent/test/suite/virtual-models.test.ts:214]
 
-`/session` 的 cost 拆分走 `getUsageCostBreakdown`：assistant 用 `provider/responseModel??model`（物理），`usage` entry 用它自己的 `provider/model`。[E: packages/coding-agent/src/core/usage-totals.ts:67] [E: packages/coding-agent/src/core/usage-totals.ts:68] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6630] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6680]
+`/session` 的 cost 拆分走 `getUsageCostBreakdown`：assistant 用 `provider/responseModel??model`（物理），`usage` entry 用它自己的 `provider/model`。[E: packages/coding-agent/src/core/usage-totals.ts:67] [E: packages/coding-agent/src/core/usage-totals.ts:68] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6665] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6715]
 
 ## 设计动机与权衡
 

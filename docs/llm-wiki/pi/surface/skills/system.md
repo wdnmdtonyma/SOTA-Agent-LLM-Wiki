@@ -24,7 +24,7 @@ related:
  - subsys.coding-agent.resource-loader
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.skills.system` 描述 pi-coding-agent 暴露给用户的 skills 系统:从哪些位置加载 skill、`SKILL.md` 如何变成 `Skill`、怎样把摘要写入 system prompt、以及 `/skill:name` 何时展开完整内容。加载实现只在 `packages/coding-agent/src/core/skills.ts`;agent-core 已无 harness skill loader。
@@ -86,7 +86,7 @@ Name validation 检查 64 字符上限、小写字母数字连字符、首尾非
 
 `enableSkillCommands` 是 `Settings` 字段,默认 getter 返回 `true`;旧版 `skills` object format 的 `enableSkillCommands` 会迁移到顶层字段。[E: packages/coding-agent/src/core/settings-manager.ts:164] [E: packages/coding-agent/src/core/settings-manager.ts:524] [E: packages/coding-agent/src/core/settings-manager.ts:525] [E: packages/coding-agent/src/core/settings-manager.ts:528] [E: packages/coding-agent/src/core/settings-manager.ts:529] [E: packages/coding-agent/src/core/settings-manager.ts:1264] [E: packages/coding-agent/src/core/settings-manager.ts:1265]
 
-Interactive mode 的 autocomplete 只在 `settingsManager.getEnableSkillCommands()` 为 true 时把 loaded skills 转成 `skill:<name>` commands;设置选择器也读取同一个 getter 来显示该开关。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:794] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:796] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:797] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:798] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:801] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:802] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4850]
+Interactive mode 的 autocomplete 只在 `settingsManager.getEnableSkillCommands()` 为 true 时把 loaded skills 转成 `skill:<name>` commands;设置选择器也读取同一个 getter 来显示该开关。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:798] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:800] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:801] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:802] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:805] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:806] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4885]
 
 `AgentSession.prompt()` 在 extension input handlers 之后、prompt template 展开之前调用 `_expandSkillCommand()`;该 method 只处理以 `/skill:` 开头的 text,按 name 找到 loaded skill 后读取 `skill.filePath`、去掉 frontmatter,生成 `<skill name="..." location="...">` block,并把命令参数作为额外文本追加。[E: packages/coding-agent/src/core/agent-session.ts:1932] [E: packages/coding-agent/src/core/agent-session.ts:1961] [E: packages/coding-agent/src/core/agent-session.ts:1962] [E: packages/coding-agent/src/core/agent-session.ts:2100] [E: packages/coding-agent/src/core/agent-session.ts:2101] [E: packages/coding-agent/src/core/agent-session.ts:2104] [E: packages/coding-agent/src/core/agent-session.ts:2107] [E: packages/coding-agent/src/core/agent-session.ts:2111] [E: packages/coding-agent/src/core/agent-session.ts:2112] [E: packages/coding-agent/src/core/agent-session.ts:2113] [E: packages/coding-agent/src/core/agent-session.ts:2114]
 
@@ -98,11 +98,11 @@ Interactive mode 的 autocomplete 只在 `settingsManager.getEnableSkillCommands
 
 `subsys.coding-agent.resource-loader` 覆盖 discovery 路径如何从 package-manager / CLI / extensions 汇入 `loadSkills({ includeDefaults: false })`。[E: packages/coding-agent/src/core/resource-loader.ts:833] [I]
 
-`surface.slash-commands.overview` 是 slash command 总览;本节点只说明 skill commands 这一路如何由 settings、interactive autocomplete 和 `AgentSession._expandSkillCommand()` 连接到 loaded skills。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:796] [E: packages/coding-agent/src/core/agent-session.ts:2100] [I]
+`surface.slash-commands.overview` 是 slash command 总览;本节点只说明 skill commands 这一路如何由 settings、interactive autocomplete 和 `AgentSession._expandSkillCommand()` 连接到 loaded skills。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:800] [E: packages/coding-agent/src/core/agent-session.ts:2100] [I]
 
 ## Gotcha
 
-- `enableSkillCommands=false` 只影响 interactive autocomplete 中 skill commands 的注册;`AgentSession._expandSkillCommand()` 本身不检查该 setting。文档也写手动输入的 `/skill:name` 仍然有效。[E: packages/coding-agent/docs/skills.md:53] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:796] [E: packages/coding-agent/src/core/agent-session.ts:2100] [I]
+- `enableSkillCommands=false` 只影响 interactive autocomplete 中 skill commands 的注册;`AgentSession._expandSkillCommand()` 本身不检查该 setting。文档也写手动输入的 `/skill:name` 仍然有效。[E: packages/coding-agent/docs/skills.md:53] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:800] [E: packages/coding-agent/src/core/agent-session.ts:2100] [I]
 - `disable-model-invocation` 不阻止 skill command 展开;它只从 `formatSkillsForPrompt()` 的 always-on list 中过滤 skill。[E: packages/coding-agent/src/core/skills.ts:356] [E: packages/coding-agent/src/core/agent-session.ts:2107] [I]
 - 产品 loader 的 name validation 不检查 parent directory equality。文档建议仍让 name 匹配父目录,以便与其它 Agent Skills 实现互操作。[E: packages/coding-agent/src/core/skills.ts:92] [E: packages/coding-agent/docs/skills.md:83] [I]
 - 不存在 `packages/agent/src/harness/skills.ts`。本节点不以 agent-core harness loader 作为对照源。[I]

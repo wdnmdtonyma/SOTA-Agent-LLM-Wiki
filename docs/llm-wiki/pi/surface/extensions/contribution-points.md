@@ -30,7 +30,7 @@ related:
   - subsys.ai.constrained-sampling
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.extensions.contribution-points` 描述 pi 扩展作者可以向 `pi-coding-agent` 注入的主要贡献点: LLM 工具、slash 命令、键盘快捷键、模型 provider、自定义消息渲染器，以及可覆盖未注册工具（含 MCP）的 `registerToolRenderer()`。
@@ -101,7 +101,7 @@ message renderer 与 `pi.sendMessage()` 共享 `CustomMessage.customType` 这个
 
 内置 MCP 扩展在 factory 里注册一条 resolver：`/^mcp__(.+?)__(.+)$/` 命中且 `next()` 为空时，用 `createMcpToolRenderers(\`${server}/${tool}\`)` 画 collapsed 调用。这让 resumed session 在 MCP server 连上之前（或永远连不上时）仍能渲染历史 MCP 调用，而不是整段展开 [E: packages/coding-agent/src/extensions/mcp/index.ts:363] [E: packages/coding-agent/src/extensions/mcp/index.ts:364] [E: packages/coding-agent/src/extensions/mcp/index.ts:365]。
 
-interactive TUI 取 renderer 时走 `session.extensionRunner.resolveToolRenderers(toolName, () => withBuiltInRenderers(...))`；HTML export 同样把 `resolveToolRenderers` 交给 `createToolHtmlRenderer` [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:2193] [E: packages/coding-agent/src/core/agent-session.ts:4247]。因此 `registerToolRenderer` 同时覆盖 transcript 与 HTML，不只是 TUI 组件。
+interactive TUI 取 renderer 时走 `session.extensionRunner.resolveToolRenderers(toolName, () => withBuiltInRenderers(...))`；HTML export 同样把 `resolveToolRenderers` 交给 `createToolHtmlRenderer` [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:2220] [E: packages/coding-agent/src/core/agent-session.ts:4247]。因此 `registerToolRenderer` 同时覆盖 transcript 与 HTML，不只是 TUI 组件。
 
 `registerToolRenderer` 不注册 LLM 可调用工具，也不改变 active tool set；它只选择怎么画一次 tool call。要贡献可执行工具仍用 `registerTool()` [I]。
 

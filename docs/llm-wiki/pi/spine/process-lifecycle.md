@@ -19,7 +19,7 @@ symbols: [main, parseArgs, resolveAppMode, runAuthCommand, runMcpCommand, loadMc
 related: [spine.overview, surface.cli.overview, surface.modes.interactive, surface.modes.rpc, surface.sessions.management, surface.mcp.overview]
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `spine.process-lifecycle` 描述 `pi-coding-agent` 从 shell `argv` 进入进程、解析 CLI、选择 app mode、绑定 session/runtime，最后进入 interactive/RPC/print 的真实生命周期。`pi mcp` 是 `parseArgs` 之前的独立 short-circuit，不创建 `AgentSession`。

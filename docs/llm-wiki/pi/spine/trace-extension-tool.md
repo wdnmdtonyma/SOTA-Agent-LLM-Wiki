@@ -29,7 +29,7 @@ related:
   - spine.tool-call-anatomy
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `spine.trace-extension-tool` 追踪一个 extension tool 怎样从 `pi-coding-agent` 的 `registerTool` contribution point 进入 `pi-agent-core` 的 `AgentTool.execute` 调用路径。内置 `createCodemodeExtension` 是真实 `registerTool` 示例；`.pi/extensions/redraws.ts` 只 `registerCommand`，不是 tool 示例。

@@ -99,10 +99,10 @@ related:
   - ref.package-index
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> Pi **1.0.1**（wiki target `4c6fb7cfe8`）是分层 monorepo：独立 `@earendil-works/chord` 做 application composition；`pi-codemode` / `pi-mcp` 是无 Pi 依赖的 sandbox 与 MCP client；`pi-ai` 提供 provider / `Models`；`pi-durable` 才是 1.0 可复用 session/`Harness`；`pi-agent-core` 只剩可复用 `Agent` loop；`pi-coding-agent` 把 `Agent` 装配成 CLI 产品（`AgentSession` + `SessionManager` JSONL）。一阶 `packages/*` 共 **13** 个。不存在 `packages/session-backends` 或 sqlite-node 包。远程 `pi-protocol` / Chord 风格 `pi-client` `Client` / `pi-server` `Server` 不等于本地 RPC mode。
+> Pi **1.0.3**（wiki target `b9ab918c62`）是分层 monorepo：独立 `@earendil-works/chord` 做 application composition；`pi-codemode` / `pi-mcp` 是无 Pi 依赖的 sandbox 与 MCP client；`pi-ai` 提供 provider / `Models`；`pi-durable` 才是 1.0 可复用 session/`Harness`；`pi-agent-core` 只剩可复用 `Agent` loop；`pi-coding-agent` 把 `Agent` 装配成 CLI 产品（`AgentSession` + `SessionManager` JSONL）。一阶 `packages/*` 共 **13** 个。不存在 `packages/session-backends` 或 sqlite-node 包。远程 `pi-protocol` / Chord 风格 `pi-client` `Client` / `pi-server` `Server` 不等于本地 RPC mode。
 
 ## 能回答的问题
 
@@ -172,7 +172,7 @@ flowchart LR
 
 ## 分层总览
 
-根 `workspaces` 以 `packages/*` 收一阶源码包，并显式列出五个 coding-agent extension examples。[E: package.json:6] 一阶目录是 **13** 个：`agent`、`ai`、`chord`、`client`、`codemode`、`coding-agent`、`durable`、`evals`、`mcp`、`protocol`、`server`、`telemetry`、`tui`。没有 `packages/session-backends`。公开包版本均为 **1.0.1**。
+根 `workspaces` 以 `packages/*` 收一阶源码包，并显式列出五个 coding-agent extension examples。[E: package.json:6] 一阶目录是 **13** 个：`agent`、`ai`、`chord`、`client`、`codemode`、`coding-agent`、`durable`、`evals`、`mcp`、`protocol`、`server`、`telemetry`、`tui`。没有 `packages/session-backends`。公开包版本均为 **1.0.3**。
 
 根 `build` 顺序把可发布源码包钉成：**chord → tui → telemetry → codemode → mcp → ai → durable → agent → protocol → client → server → coding-agent**。[E: package.json:15] `evals` 不进这条链；它是 `private: true`。[E: packages/evals/package.json:4]
 
@@ -198,25 +198,25 @@ wiki 节点 `pkg` 取值含 `chord`、`durable`、`codemode`、`mcp`；本页跨
 
 ## 独立底座：chord / tui / telemetry / codemode / mcp
 
-`@earendil-works/chord` 版本 `1.0.1`，描述为 services / replicated state / RPC / plugins 的 application composition runtime。[E: packages/chord/package.json:2] [E: packages/chord/package.json:3] [E: packages/chord/package.json:4] `dependencies` 只有 `esbuild`，**不依赖任何其它 Pi workspace 包**。[E: packages/chord/package.json:66] 公开入口导出 `defineFacet` / `defineService` / `replicatedState` / `createFacetHost`。[E: packages/chord/src/index.ts:6] [E: packages/chord/src/index.ts:9] [E: packages/chord/src/index.ts:10] [E: packages/chord/src/index.ts:11] 深挖见 [subsys.chord.runtime](../subsystems/chord/runtime.md) 与 [subsys.chord.delta](../subsystems/chord/delta.md)。
+`@earendil-works/chord` 版本 `1.0.3`，描述为 services / replicated state / RPC / plugins 的 application composition runtime。[E: packages/chord/package.json:2] [E: packages/chord/package.json:3] [E: packages/chord/package.json:4] `dependencies` 只有 `esbuild`，**不依赖任何其它 Pi workspace 包**。[E: packages/chord/package.json:66] 公开入口导出 `defineFacet` / `defineService` / `replicatedState` / `createFacetHost`。[E: packages/chord/src/index.ts:6] [E: packages/chord/src/index.ts:9] [E: packages/chord/src/index.ts:10] [E: packages/chord/src/index.ts:11] 深挖见 [subsys.chord.runtime](../subsystems/chord/runtime.md) 与 [subsys.chord.delta](../subsystems/chord/delta.md)。
 
-`@earendil-works/pi-tui` 是差分渲染 TUI 库，版本 `1.0.1`；运行依赖是 `get-east-asian-width` 与 `marked`，没有 Pi workspace 包。[E: packages/tui/package.json:2] [E: packages/tui/package.json:4] [E: packages/tui/package.json:55] `pi-coding-agent` 把它当渲染层依赖，不把 TUI 逻辑放进 `pi-agent-core`。[E: packages/coding-agent/package.json:55]
+`@earendil-works/pi-tui` 是差分渲染 TUI 库，版本 `1.0.3`；运行依赖是 `get-east-asian-width` 与 `marked`，没有 Pi workspace 包。[E: packages/tui/package.json:2] [E: packages/tui/package.json:4] [E: packages/tui/package.json:55] `pi-coding-agent` 把它当渲染层依赖，不把 TUI 逻辑放进 `pi-agent-core`。[E: packages/coding-agent/package.json:55]
 
 `@earendil-works/pi-telemetry` 是 vendor-neutral telemetry contracts：`TelemetryContext` / `TelemetrySpan` 与 typed schema helpers。[E: packages/telemetry/package.json:2] [E: packages/telemetry/package.json:4] [E: packages/telemetry/src/index.ts:14] `pi-ai` 依赖该包。[E: packages/ai/package.json:72] `pi-agent-core` 1.0 **不再**依赖 telemetry。[E: packages/agent/package.json:26]
 
-`@earendil-works/pi-codemode` 版本 `1.0.1`，描述为「唯一能力是调用注入 tools 的 sandboxed JavaScript」。[E: packages/codemode/package.json:2] [E: packages/codemode/package.json:4] 运行依赖只有 `quickjs-wasi`，**无 Pi 包依赖**。[E: packages/codemode/package.json:58] 公开入口导出 `CodemodeSandbox` 与输出上限 `MAX_OUTPUT_CHARS` / `MAX_OUTPUT_ITEMS`。[E: packages/codemode/src/index.ts:13] [E: packages/codemode/src/index.ts:15] [E: packages/codemode/src/index.ts:16] `CodemodeSandbox.execute()` 在独立 worker + QuickJS WASM VM 里跑脚本。[E: packages/codemode/src/runtime/host.ts:285] [E: packages/codemode/src/runtime/host.ts:339] 包层细节见 [subsys.codemode.runtime](../subsystems/codemode/runtime.md)；产品工具面见 [surface.codemode.overview](../surface/codemode/overview.md)。
+`@earendil-works/pi-codemode` 版本 `1.0.3`，描述为「唯一能力是调用注入 tools 的 sandboxed JavaScript」。[E: packages/codemode/package.json:2] [E: packages/codemode/package.json:4] 运行依赖只有 `quickjs-wasi`，**无 Pi 包依赖**。[E: packages/codemode/package.json:58] 公开入口导出 `CodemodeSandbox` 与输出上限 `MAX_OUTPUT_CHARS` / `MAX_OUTPUT_ITEMS`。[E: packages/codemode/src/index.ts:13] [E: packages/codemode/src/index.ts:15] [E: packages/codemode/src/index.ts:16] `CodemodeSandbox.execute()` 在独立 worker + QuickJS WASM VM 里跑脚本。[E: packages/codemode/src/runtime/host.ts:285] [E: packages/codemode/src/runtime/host.ts:339] 包层细节见 [subsys.codemode.runtime](../subsystems/codemode/runtime.md)；产品工具面见 [surface.codemode.overview](../surface/codemode/overview.md)。
 
-`@earendil-works/pi-mcp` 版本 `1.0.1`，描述为 standalone Model Context Protocol client。[E: packages/mcp/package.json:2] [E: packages/mcp/package.json:4] 运行依赖只有 `cross-spawn`，**不依赖官方 MCP SDK，也不依赖其它 Pi 包**。[E: packages/mcp/package.json:54] 根入口导出 `McpClient`、`StdioTransport`、`StreamableHttpTransport`。[E: packages/mcp/src/index.ts:2] [E: packages/mcp/src/index.ts:58] [E: packages/mcp/src/index.ts:63] `McpClient` 是该包的 client 类型。[E: packages/mcp/src/client.ts:153] in-memory transport 从 `./testing` 导出，供测试成对连接。[E: packages/mcp/src/testing/index.ts:1] 包层细节见 [subsys.mcp.client](../subsystems/mcp/client.md)；产品 `/mcp`、`.pi/mcp.json` 见 [surface.mcp.overview](../surface/mcp/overview.md)。
+`@earendil-works/pi-mcp` 版本 `1.0.3`，描述为 standalone Model Context Protocol client。[E: packages/mcp/package.json:2] [E: packages/mcp/package.json:4] 运行依赖只有 `cross-spawn`，**不依赖官方 MCP SDK，也不依赖其它 Pi 包**。[E: packages/mcp/package.json:54] 根入口导出 `McpClient`、`StdioTransport`、`StreamableHttpTransport`。[E: packages/mcp/src/index.ts:2] [E: packages/mcp/src/index.ts:58] [E: packages/mcp/src/index.ts:63] `McpClient` 是该包的 client 类型。[E: packages/mcp/src/client.ts:153] in-memory transport 从 `./testing` 导出，供测试成对连接。[E: packages/mcp/src/testing/index.ts:1] 包层细节见 [subsys.mcp.client](../subsystems/mcp/client.md)；产品 `/mcp`、`.pi/mcp.json` 见 [surface.mcp.overview](../surface/mcp/overview.md)。
 
 ## LLM 层：pi-ai
 
-`@earendil-works/pi-ai` 是 unified LLM API，带 model discovery 与 provider configuration，版本 `1.0.1`。[E: packages/ai/package.json:2] [E: packages/ai/package.json:4] 根入口导出 lazy API loader、auth helpers、`models.ts` 和 provider faux 支持。[E: packages/ai/src/index.ts:15] [E: packages/ai/src/index.ts:33] `Models` 接口定义 provider / chat / image / classifier 读取面，属于 `pi-ai` 包边界。[E: packages/ai/src/models.ts:244] 这些 exports 不含 `AgentSession`、`ExtensionRunner` 或 coding-agent tool factory。
+`@earendil-works/pi-ai` 是 unified LLM API，带 model discovery 与 provider configuration，版本 `1.0.3`。[E: packages/ai/package.json:2] [E: packages/ai/package.json:4] 根入口导出 lazy API loader、auth helpers、`models.ts` 和 provider faux 支持。[E: packages/ai/src/index.ts:15] [E: packages/ai/src/index.ts:33] `Models` 接口定义 provider / chat / image / classifier 读取面，属于 `pi-ai` 包边界。[E: packages/ai/src/models.ts:249] 这些 exports 不含 `AgentSession`、`ExtensionRunner` 或 coding-agent tool factory。
 
 ## 可复用 durable 层：pi-durable
 
-`@earendil-works/pi-durable` 是 durable conversation / task / document runtime，版本 `1.0.1`。[E: packages/durable/package.json:2] [E: packages/durable/package.json:4] 运行依赖 chord 与 `pi-ai`，**没有** `pi-agent-core`。[E: packages/durable/package.json:103] [E: packages/durable/package.json:104] 根入口导出 `Harness`、`createSession`、`MemoryStorage`、`defineTask`、`defineTool`、`createRegistry`、`ROOT_CONVERSATION_ID`。[E: packages/durable/src/index.ts:24] [E: packages/durable/src/index.ts:38] [E: packages/durable/src/index.ts:41] [E: packages/durable/src/index.ts:98] [E: packages/durable/src/index.ts:99] [E: packages/durable/src/index.ts:100] [E: packages/durable/src/index.ts:181]
+`@earendil-works/pi-durable` 是 durable conversation / task / document runtime，版本 `1.0.3`。[E: packages/durable/package.json:2] [E: packages/durable/package.json:4] 运行依赖 chord 与 `pi-ai`，**没有** `pi-agent-core`。[E: packages/durable/package.json:103] [E: packages/durable/package.json:104] 根入口导出 `Harness`、`createSession`、`MemoryStorage`、`defineTask`、`defineTool`、`createRegistry`、`ROOT_CONVERSATION_ID`。[E: packages/durable/src/index.ts:25] [E: packages/durable/src/index.ts:39] [E: packages/durable/src/index.ts:43] [E: packages/durable/src/index.ts:101] [E: packages/durable/src/index.ts:102] [E: packages/durable/src/index.ts:103] [E: packages/durable/src/index.ts:184]
 
-`createSession(storage)` 打开一份 durable `Session` kernel。[E: packages/durable/src/session/session.ts:49] `Harness.open(storage, options, context)` 在同一份 Storage 上打开 1.0 可复用 agent harness。[E: packages/durable/src/harness/harness.ts:407] [E: packages/durable/src/harness/harness.ts:409] `defineTask` 定义可注册任务；`defineTool` 给 tool 做类型身份；`createRegistry()` 得到只含内置 Generation/Tool/Compaction tasks 的 registry。[E: packages/durable/src/tasks.ts:4] [E: packages/durable/src/harness/define.ts:13] [E: packages/durable/src/harness/registry.ts:112]
+`createSession(storage)` 打开一份 durable `Session` kernel。[E: packages/durable/src/session/session.ts:49] `Harness.open(storage, options, context)` 在同一份 Storage 上打开 1.0 可复用 agent harness。[E: packages/durable/src/harness/harness.ts:410] [E: packages/durable/src/harness/harness.ts:412] `defineTask` 定义可注册任务；`defineTool` 给 tool 做类型身份；`createRegistry()` 得到只含内置 Generation/Tool/Compaction tasks 的 registry。[E: packages/durable/src/tasks.ts:4] [E: packages/durable/src/harness/define.ts:13] [E: packages/durable/src/harness/registry.ts:112]
 
 `exports` 另有 `./tools`（`CodingTools`：read / write / edit / bash，**不会自动安装**）、`./env`、`./storage/memory`、`./storage/jsonl`、`./storage/sqlite` 与 `./storage/sqlite/node`。[E: packages/durable/package.json:27] [E: packages/durable/package.json:51] [E: packages/durable/package.json:57] [E: packages/durable/src/tools/index.ts:19] SQLite facade 的 `exec` / `run` / `get` / `all` / `transaction` 全部返回 `Promise`，适配器可在 harness runtime 外执行。[E: packages/durable/src/storage/sqlite/database.ts:12] [E: packages/durable/src/storage/sqlite/database.ts:36] Node 入口是 `openNodeSqliteStorage()`。[E: packages/durable/src/storage/sqlite/node.ts:205] `MemoryStorage` 实现同一 `Storage` 契约。[E: packages/durable/src/storage/memory.ts:219]
 
@@ -224,7 +224,7 @@ wiki 节点 `pkg` 取值含 `chord`、`durable`、`codemode`、`mcp`；本页跨
 
 ## 可复用 loop 层：pi-agent-core
 
-`@earendil-works/pi-agent-core` 版本 `1.0.1`，描述仍是 general-purpose agent，但 1.0 的公开面已经收成 loop。[E: packages/agent/package.json:2] [E: packages/agent/package.json:4] `exports` 只有 `.` 与 `./package.json`，没有 `./harness/*`、`./node` 或 pico 子路径。[E: packages/agent/package.json:9] [E: packages/agent/package.json:13] 运行依赖是 `pi-ai` 与 `typebox`，没有 chord / telemetry / durable。[E: packages/agent/package.json:26] [E: packages/agent/package.json:27]
+`@earendil-works/pi-agent-core` 版本 `1.0.3`，描述仍是 general-purpose agent，但 1.0 的公开面已经收成 loop。[E: packages/agent/package.json:2] [E: packages/agent/package.json:4] `exports` 只有 `.` 与 `./package.json`，没有 `./harness/*`、`./node` 或 pico 子路径。[E: packages/agent/package.json:9] [E: packages/agent/package.json:13] 运行依赖是 `pi-ai` 与 `typebox`，没有 chord / telemetry / durable。[E: packages/agent/package.json:26] [E: packages/agent/package.json:27]
 
 `packages/agent/src/index.ts` 只 re-export `agent.ts`、`agent-loop.ts`、`proxy.ts`、`setDefaultStreamFn` 和 `types.ts`。[E: packages/agent/src/index.ts:1] [E: packages/agent/src/index.ts:2] [E: packages/agent/src/index.ts:3] [E: packages/agent/src/index.ts:4] [E: packages/agent/src/index.ts:5] `Agent` 拥有 transcript、lifecycle events、tool 执行和 steer / follow-up 队列。[E: packages/agent/src/agent.ts:188] 这是可复用 runtime 边界：任何 app 都可以持有一个 `Agent`。它 **不是** session 包，也 **不是** harness 包。
 
@@ -244,7 +244,7 @@ wiki 节点 `pkg` 取值含 `chord`、`durable`、`codemode`、`mcp`；本页跨
 
 ## 远程栈：protocol / client / server
 
-`@earendil-works/pi-protocol` 只定义 remote-session DTO / schema / codec，版本 `1.0.1`。[E: packages/protocol/package.json:2] [E: packages/protocol/package.json:4] `PROTOCOL_VERSION` 仍为 **8**。[E: packages/protocol/src/protocol.ts:5]
+`@earendil-works/pi-protocol` 只定义 remote-session DTO / schema / codec，版本 `1.0.3`。[E: packages/protocol/package.json:2] [E: packages/protocol/package.json:4] `PROTOCOL_VERSION` 仍为 **8**。[E: packages/protocol/src/protocol.ts:5]
 
 `@earendil-works/pi-client` 依赖 `chord` 与 `protocol`，公开面是 `Client` + `createClientServiceTransport`，另导出 `./unix`。[E: packages/client/package.json:2] [E: packages/client/package.json:13] [E: packages/client/package.json:50] [E: packages/client/src/index.ts:1] [E: packages/client/src/client.ts:62] [E: packages/client/src/client.ts:448]
 
@@ -259,7 +259,7 @@ wiki 节点 `pkg` 取值含 `chord`、`durable`、`codemode`、`mcp`；本页跨
 三条边界不要合并：
 
 1. **`pi-agent-core` = 可复用 loop。** 调用方拿到 `Agent`、agent-loop、proxy stream 和 types。没有 session 文件、没有 `Harness`、没有内置 execution tools、没有 compaction/skills/prompt helpers。产品层通过 `AgentSessionConfig.agent` 注入一个已经构造好的 `Agent`。[E: packages/agent/src/index.ts:1] [E: packages/coding-agent/src/core/agent-session.ts:247] [E: packages/coding-agent/src/core/agent-session.ts:463]
-2. **`pi-durable` = 1.0 可复用 session/harness。** `createSession` + `Harness.open` + `defineTask` / `defineTool` / `./tools` / Memory·JSONL·SQLite `Storage`。它自己跑 generation / tool / compaction tasks，**不**调用 `pi-agent-core` 的 `Agent` loop。[E: packages/durable/src/harness/harness.ts:409] [E: packages/durable/package.json:104]
+2. **`pi-durable` = 1.0 可复用 session/harness。** `createSession` + `Harness.open` + `defineTask` / `defineTool` / `./tools` / Memory·JSONL·SQLite `Storage`。它自己跑 generation / tool / compaction tasks，**不**调用 `pi-agent-core` 的 `Agent` loop。[E: packages/durable/src/harness/harness.ts:412] [E: packages/durable/package.json:104]
 3. **`pi-coding-agent` = 产品外壳。** `AgentSession` 持有 `Agent` 与 `SessionManager`（`CURRENT_SESSION_VERSION = 3`）JSONL；在产品层做 settings、extensions、八工具 registry、auto-compaction、retry。[E: packages/coding-agent/src/core/session-manager.ts:41] [E: packages/coding-agent/src/core/agent-session.ts:362] [E: packages/coding-agent/src/core/agent-session.ts:364]
 
 `AgentSession` 构造器保存产品依赖、订阅 core `Agent` event、安装 tool hook，并立即调用 `_buildRuntime()`。[E: packages/coding-agent/src/core/agent-session.ts:485] [E: packages/coding-agent/src/core/agent-session.ts:493] 用户输入的产品语义（extension command、input hook、skill / template）在 `AgentSession.prompt()` 完成，再进入 `_runAgentPrompt()` → `this.agent.prompt()` / `this.agent.continue()`。[E: packages/coding-agent/src/core/agent-session.ts:1921] [E: packages/coding-agent/src/core/agent-session.ts:1930] [E: packages/coding-agent/src/core/agent-session.ts:1946] [E: packages/coding-agent/src/core/agent-session.ts:1775] [E: packages/coding-agent/src/core/agent-session.ts:1785] [E: packages/coding-agent/src/core/agent-session.ts:1789]
@@ -300,9 +300,9 @@ durable `./tools` 是另一套四工具 `CodingTools`（read/write/edit/bash）�
 
 ## 关键决策点
 
-- 如果代码只需要 LLM provider / model / auth / stream 能力，应依赖 `pi-ai` 的 `Models` / provider API，而不是依赖 `AgentSession`。[E: packages/ai/src/models.ts:244] [I]
+- 如果代码只需要 LLM provider / model / auth / stream 能力，应依赖 `pi-ai` 的 `Models` / provider API，而不是依赖 `AgentSession`。[E: packages/ai/src/models.ts:249] [I]
 - 如果代码需要 agent loop、tool abstraction、state / messages，应依赖 `pi-agent-core` 的 `Agent` exports，而不是引入 coding-agent 的 settings、extensions 或 CLI modes。[E: packages/agent/src/index.ts:1] [E: packages/agent/src/agent.ts:188] [I]
-- 如果代码需要可复用 durable session / harness（`createSession`、`Harness.open`、document tokens、Memory/JSONL/SQLite `Storage`、durable `./tools`），应依赖 `@earendil-works/pi-durable`；不要把它当成 coding-agent `SessionManager` 的替换，也不要从 `pi-agent-core` 找 harness。[E: packages/durable/src/harness/harness.ts:409] [I]
+- 如果代码需要可复用 durable session / harness（`createSession`、`Harness.open`、document tokens、Memory/JSONL/SQLite `Storage`、durable `./tools`），应依赖 `@earendil-works/pi-durable`；不要把它当成 coding-agent `SessionManager` 的替换，也不要从 `pi-agent-core` 找 harness。[E: packages/durable/src/harness/harness.ts:412] [I]
 - 如果代码需要 coding-agent 产品工具语义、八工具 registry、extension commands、resource loading、session files、settings persistence 或 TUI integration，应放在 `pi-coding-agent`。[E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/agent-session.ts:3573] [I]
 - 如果代码需要 QuickJS 沙箱执行注入 tools 的脚本，应依赖 `@earendil-works/pi-codemode` 的 `CodemodeSandbox`；coding-agent 只是把它包装成 replaceable 内置扩展。[E: packages/codemode/src/runtime/host.ts:285] [E: packages/coding-agent/src/extensions/index.ts:11] [I]
 - 如果代码需要独立 MCP client（stdio / Streamable HTTP / in-memory + OAuth），应依赖 `@earendil-works/pi-mcp`；`.pi/mcp.json`、`/mcp`、exposure 是 coding-agent 产品层。[E: packages/mcp/src/client.ts:153] [E: packages/coding-agent/src/extensions/index.ts:13] [I]
@@ -315,7 +315,7 @@ durable `./tools` 是另一套四工具 `CodingTools`（read/write/edit/bash）�
 - `spine.overview` 给出整个 Pi repo 的一屏总览，并把 `chord`、`codemode`、`mcp`、`pi-durable`、`pi-ai`、`pi-agent-core`、`pi-coding-agent`、`pi-tui` 放进同一张地图。[I]
 - `spine.agent-loop` 沿 core `Agent.prompt()` / `Agent.continue()` 解释 turn、tool call 和 assistant message；本节点只说明产品层在哪里进入 core runtime。[E: packages/coding-agent/src/core/agent-session.ts:1785]
 - `spine.session-state-model` 应对比 durable `Session` 与 coding-agent `SessionManager`，不要再描述已删除的 agent-core harness session。[I]
-- `subsys.durable.harness` 详写 `Harness.open` / tasks / `CodingTools` / registry。[E: packages/durable/src/harness/harness.ts:409]
+- `subsys.durable.harness` 详写 `Harness.open` / tasks / `CodingTools` / registry。[E: packages/durable/src/harness/harness.ts:412]
 - `subsys.durable.runtime` 详写 `createSession` / document tokens / Chord `Context`。[E: packages/durable/src/session/session.ts:49]
 - `subsys.durable.storage` 详写 Memory / JSONL / SQLite 与 Node 子路径。[E: packages/durable/src/storage/sqlite/node.ts:205]
 - `subsys.mcp.client` 详写 `McpClient` / transports / OAuth。[E: packages/mcp/src/client.ts:153]

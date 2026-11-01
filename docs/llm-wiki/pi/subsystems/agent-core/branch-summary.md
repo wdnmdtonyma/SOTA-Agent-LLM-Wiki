@@ -21,7 +21,7 @@ related:
   - subsys.coding-agent.session-manager
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.agent-core.branch-summary` 覆盖 **pi-coding-agent** 在切换会话树分支时的 abandoned branch summary：`collectEntriesForBranchSummary()` 收集旧 leaf 到 common ancestor 之间的 entry，`generateBranchSummary()` 准备这些 entry、构造 LLM prompt，并在成功路径返回 summary、read files、modified files。实现全部在 `packages/coding-agent/src/core/compaction/`。

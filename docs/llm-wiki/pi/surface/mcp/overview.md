@@ -49,7 +49,7 @@ related:
   - surface.extensions.api
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.mcp.overview` 是 pi-coding-agent 的 MCP 用户面:内置 replaceable 扩展 `builtin:mcp` 注册 `/mcp` 管理器并在会话里连接服务器;`pi mcp` 在会话外读写 `mcp.json` 并做 OAuth;配置来自 `~/.pi/agent/mcp.json` 与受信任项目的 `.pi/mcp.json`。
@@ -65,7 +65,7 @@ updated: 4c6fb7cfe8
 
 ## 1 Identity
 
-Pi 把 MCP 做成 coding-agent 内置 replaceable 扩展 `mcp`:factory 是 `createMcpExtension()`,`replaceable: true` 且 `builtin: true`。[E: packages/coding-agent/src/extensions/index.ts:13] [E: packages/coding-agent/src/extensions/mcp/index.ts:276] 它连接 `mcp.json` 与 `pi.registerMcpServer()` 登记的服务器,把工具注册为 `mcp__<server>__<tool>`,默认 `exposure` 为 `codemode`。[E: packages/coding-agent/src/extensions/mcp/index.ts:1141] [E: packages/coding-agent/src/extensions/mcp/tools.ts:93] [E: packages/coding-agent/src/core/mcp-servers.ts:17]
+Pi 把 MCP 做成 coding-agent 内置 replaceable 扩展 `mcp`:factory 是 `createMcpExtension()`,`replaceable: true` 且 `builtin: true`。[E: packages/coding-agent/src/extensions/index.ts:13] [E: packages/coding-agent/src/extensions/mcp/index.ts:276] 它连接 `mcp.json` 与 `pi.registerMcpServer()` 登记的服务器,把工具注册为 `mcp__<server>__<tool>`,默认 `exposure` 为 `codemode`。[E: packages/coding-agent/src/extensions/mcp/index.ts:1141] [E: packages/coding-agent/src/extensions/mcp/tools.ts:88] [E: packages/coding-agent/src/core/mcp-servers.ts:17]
 
 会话外入口是 CLI 子命令 `pi mcp`。`main.ts` 在 package/config 短路之后、`parseArgs()` 之前匹配 `args[0] === "mcp"`,懒加载 `runMcpCommand()` 后退出,因此这条路径不启动 agent session、不加载扩展。[E: packages/coding-agent/src/main.ts:614] [E: packages/coding-agent/src/main.ts:615] [E: packages/coding-agent/src/main.ts:616] [E: packages/coding-agent/src/extensions/mcp/cli.lazy.ts:2] `printHelp()` 把 `pi mcp <command>` 列成与 `install` / `auth` 同级的 Commands。[E: packages/coding-agent/src/cli/args.ts:288]
 
@@ -97,7 +97,7 @@ TUI 服务器列表按 attention 排序(needs-auth、failed、disconnected 靠�
 
 ## 3 配置文件与 project override
 
-默认 agent 目录是 `join(homedir(), CONFIG_DIR_NAME, "agent")`。`APP_NAME` 默认 `"pi"`,`CONFIG_DIR_NAME` 默认 `".pi"`,因此 user-level 文件是 `~/.pi/agent/mcp.json`;可用 `PI_CODING_AGENT_DIR` 覆盖 agent 目录。[E: packages/coding-agent/src/config.ts:540] [E: packages/coding-agent/src/config.ts:542] [E: packages/coding-agent/src/config.ts:546] [E: packages/coding-agent/src/config.ts:566] [E: packages/coding-agent/src/config.ts:571] `loadMcpConfig()` 始终读 `join(agentDir, "mcp.json")`;仅当 `projectTrusted` 为真时再读 `join(cwd, CONFIG_DIR_NAME, "mcp.json")`。[E: packages/coding-agent/src/extensions/mcp/config.ts:147] [E: packages/coding-agent/src/extensions/mcp/config.ts:148] `.pi/mcp.json` 属于 `TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES`。[E: packages/coding-agent/src/core/trust-manager.ts:30] [E: packages/coding-agent/src/core/trust-manager.ts:32]
+默认 agent 目录是 `join(homedir(), CONFIG_DIR_NAME, "agent")`。`APP_NAME` 默认 `"pi"`,`CONFIG_DIR_NAME` 默认 `".pi"`,因此 user-level 文件是 `~/.pi/agent/mcp.json`;可用 `PI_CODING_AGENT_DIR` 覆盖 agent 目录。[E: packages/coding-agent/src/config.ts:579] [E: packages/coding-agent/src/config.ts:581] [E: packages/coding-agent/src/config.ts:585] [E: packages/coding-agent/src/config.ts:605] [E: packages/coding-agent/src/config.ts:610] `loadMcpConfig()` 始终读 `join(agentDir, "mcp.json")`;仅当 `projectTrusted` 为真时再读 `join(cwd, CONFIG_DIR_NAME, "mcp.json")`。[E: packages/coding-agent/src/extensions/mcp/config.ts:147] [E: packages/coding-agent/src/extensions/mcp/config.ts:148] `.pi/mcp.json` 属于 `TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES`。[E: packages/coding-agent/src/core/trust-manager.ts:30] [E: packages/coding-agent/src/core/trust-manager.ts:32]
 
 两端都用 `mcpServers` 对象。同名 project 条目默认整份替换 global。[E: packages/coding-agent/src/extensions/mcp/config.ts:137] 若 project 条目没有 `command`、`url`、`type`,则视为 override:只允许 `enabled`、`exposure`、`toolExposure`,合并进已有 global 服务器并设置 `override` 为 project 路径。[E: packages/coding-agent/src/extensions/mcp/config.ts:74] [E: packages/coding-agent/src/extensions/mcp/config.ts:78] [E: packages/coding-agent/src/extensions/mcp/config.ts:108] [E: packages/coding-agent/src/extensions/mcp/config.ts:114] [E: packages/coding-agent/src/extensions/mcp/config.ts:118] 带多余键(例如 `args`)的 override 被拒绝并保留 global 原样;没有对应 global 的 override 报错。[E: packages/coding-agent/test/mcp-extension.test.ts:100] [E: packages/coding-agent/test/mcp-extension.test.ts:101] [E: packages/coding-agent/test/mcp-extension.test.ts:102] 合法 `{ enabled: false }` override 会保留 global 的 `command`/`env`。[E: packages/coding-agent/test/mcp-extension.test.ts:107] [E: packages/coding-agent/test/mcp-extension.test.ts:109]
 
@@ -120,11 +120,11 @@ TUI 服务器列表按 attention 排序(needs-auth、failed、disconnected 靠�
 
 [E: packages/coding-agent/src/extensions/mcp/index.ts:466] [E: packages/coding-agent/src/extensions/mcp/index.ts:473] [E: packages/coding-agent/src/extensions/mcp/index.ts:474] [E: packages/coding-agent/src/extensions/mcp/index.ts:93] [E: packages/coding-agent/src/extensions/mcp/index.ts:1040]
 
-`toToolExposure()` 把 MCP 的 `codemode` 映射成工具层 `ToolExposure` `"deferred"`(不进声明、不进 codemode description);`deferred` / `direct` / `hidden` 原样传递。两种 MCP 值在工具层都叫 deferred,差别只在扩展激活 `codemode` 还是 `tool_search`。[E: packages/coding-agent/src/extensions/mcp/tools.ts:45] [E: packages/coding-agent/src/extensions/mcp/tools.ts:46]
+`toToolExposure()` 把 MCP 的 `codemode` 映射成工具层 `ToolExposure` `"deferred"`(不进声明、不进 codemode description);`deferred` / `direct` / `hidden` 原样传递。两种 MCP 值在工具层都叫 deferred,差别只在扩展激活 `codemode` 还是 `tool_search`。[E: packages/coding-agent/src/extensions/mcp/tools.ts:43] [E: packages/coding-agent/src/extensions/mcp/tools.ts:44]
 
 `toolExposure` 按精确工具名覆盖,再按对象里第一个匹配的 `*` 模式;否则用服务器 `exposure`。[E: packages/coding-agent/src/core/mcp-servers.ts:207] [E: packages/coding-agent/src/core/mcp-servers.ts:209] [E: packages/coding-agent/src/core/mcp-servers.ts:212] `pi mcp list` 与 `/mcp` Tools 视图会标出与服务器 exposure 不同的工具。[E: packages/coding-agent/src/extensions/mcp/cli.ts:465] [E: packages/coding-agent/src/extensions/mcp/index.ts:803]
 
-工具名 `mcp__<server>__<tool>` 把非 `[A-Za-z0-9_]` 换成 `_`,超 64 字符或 sanitizing 碰撞时加 8 位 hash 后缀。[E: packages/coding-agent/src/extensions/mcp/tools.ts:50] [E: packages/coding-agent/src/extensions/mcp/tools.ts:93] [E: packages/coding-agent/src/extensions/mcp/tools.ts:96] 提供 resources 的非 hidden 服务器会注册 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`;它们的 exposure 取这些服务器中最宽的(`direct` > `codemode` > `deferred`)。[E: packages/coding-agent/src/extensions/mcp/resources.ts:34] [E: packages/coding-agent/src/extensions/mcp/resources.ts:35] [E: packages/coding-agent/src/extensions/mcp/index.ts:447]
+工具名 `mcp__<server>__<tool>` 把非 `[A-Za-z0-9_]` 换成 `_`,超 64 字符或 sanitizing 碰撞时加 8 位 hash 后缀。[E: packages/coding-agent/src/extensions/mcp/tools.ts:48] [E: packages/coding-agent/src/extensions/mcp/tools.ts:88] [E: packages/coding-agent/src/extensions/mcp/tools.ts:91] 提供 resources 的非 hidden 服务器会注册 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`;它们的 exposure 取这些服务器中最宽的(`direct` > `codemode` > `deferred`)。[E: packages/coding-agent/src/extensions/mcp/resources.ts:34] [E: packages/coding-agent/src/extensions/mcp/resources.ts:35] [E: packages/coding-agent/src/extensions/mcp/index.ts:447]
 
 `codemode` / `deferred` 服务器写入 system prompt 的 `mcp_servers` section(`MCP_SERVERS_SECTION`),在 `before_agent_start` 里生成;首个 prompt 只等待带 `direct` 工具的服务器。[E: packages/coding-agent/src/extensions/mcp/index.ts:152] [E: packages/coding-agent/src/extensions/mcp/index.ts:1062] [E: packages/coding-agent/src/extensions/mcp/index.ts:1065] [E: packages/coding-agent/src/extensions/mcp/index.ts:1040]
 
@@ -151,7 +151,7 @@ HTTP 服务器在没有 `Authorization` header、也没有 `auth` 时使用 OAut
 
 Transport 由 `createDefaultTransport()` 建造:`url` → `StreamableHttpTransport`,`command` → `StdioTransport`(`~/` 展开为 home,相对 `cwd` 相对 session 目录)。[E: packages/coding-agent/src/extensions/mcp/runtime.ts:97] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:104] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:114] 客户端来自独立包 `@earendil-works/pi-mcp` 的 `McpClient`。[E: packages/coding-agent/src/extensions/mcp/runtime.ts:16] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:373]
 
-面向模型的 MCP 文本结果超过 `MCP_OUTPUT_MAX_BYTES`(20 KiB)会中间截断并把全文写到 temp 文件;codemode 脚本拿到完整 `CallToolResult`。[E: packages/coding-agent/src/extensions/mcp/tools.ts:52] [E: packages/coding-agent/src/extensions/mcp/tools.ts:128]
+面向模型的 MCP 文本结果超过 `MCP_OUTPUT_MAX_BYTES`(20 KiB)会中间截断并把全文写到 temp 文件;codemode 脚本拿到完整 `CallToolResult`。[E: packages/coding-agent/src/extensions/mcp/tools.ts:50] [E: packages/coding-agent/src/extensions/mcp/tools.ts:123]
 
 ## 7 跨包关系
 
@@ -159,7 +159,7 @@ Transport 由 `createDefaultTransport()` 建造:`url` → `StreamableHttpTranspo
 
 `subsys.coding-agent.mcp` 覆盖连接状态机、`registerTool`、resource tools、`mcp_servers` section 的内部走读。本节点只保留用户能操作的入口与配置字段。
 
-`surface.codemode.overview` 是 `codemode` 工具与 settings。MCP 默认 `exposure: "codemode"` 并把 MCP `codemode` 映射成工具层 `deferred`,由 `autoEnableCodemode` 决定是否激活该工具。[E: packages/coding-agent/src/extensions/mcp/tools.ts:46] [E: packages/coding-agent/src/extensions/mcp/index.ts:482]
+`surface.codemode.overview` 是 `codemode` 工具与 settings。MCP 默认 `exposure: "codemode"` 并把 MCP `codemode` 映射成工具层 `deferred`,由 `autoEnableCodemode` 决定是否激活该工具。[E: packages/coding-agent/src/extensions/mcp/tools.ts:44] [E: packages/coding-agent/src/extensions/mcp/index.ts:482]
 
 `surface.slash-commands.overview` 与 `ref.coding-agent.slash-commands` 以 `BUILTIN_SLASH_COMMANDS`(24)为内置命令 ground truth。`/mcp` 是 extension command,不是该 catalog 的成员。[E: packages/coding-agent/src/core/slash-commands.ts:19] [E: packages/coding-agent/src/extensions/mcp/index.ts:1141]
 
@@ -170,7 +170,7 @@ Transport 由 `createDefaultTransport()` 建造:`url` → `StreamableHttpTranspo
 - `/mcp` 不在 `BUILTIN_SLASH_COMMANDS`。关掉 `builtin:mcp`、或被另一个登记 `/mcp` 的扩展替换后,会话内没有内置管理器,但 `pi mcp` 仍可用。[E: packages/coding-agent/src/core/slash-commands.ts:19] [E: packages/coding-agent/src/main.ts:614] [E: packages/coding-agent/src/core/resource-loader.ts:149]
 - Project override 不能改 `command` / `url` / `headers` / `env` / `auth`;改这些必须写完整 project 条目(会整份替换)或改 user-level 文件。[E: packages/coding-agent/src/extensions/mcp/config.ts:74] [E: packages/coding-agent/src/extensions/mcp/config.ts:78]
 - TUI Exposure 菜单不能选 `hidden`;`hidden` 与 per-tool `toolExposure` 只能写 JSON。`pi mcp add --exposure hidden` 可以,因为校验接受该值。[E: packages/coding-agent/src/extensions/mcp/index.ts:113] [E: packages/coding-agent/src/core/mcp-servers.ts:19]
-- MCP 层 `codemode` 与 `deferred` 在 `ToolDefinition.exposure` 上都变成 `"deferred"`。用户配置与 `/mcp` 显示仍用 `McpExposure` 名字。[E: packages/coding-agent/src/extensions/mcp/tools.ts:46]
+- MCP 层 `codemode` 与 `deferred` 在 `ToolDefinition.exposure` 上都变成 `"deferred"`。用户配置与 `/mcp` 显示仍用 `McpExposure` 名字。[E: packages/coding-agent/src/extensions/mcp/tools.ts:44]
 - `pi mcp` 没有 `reconnect`;掉线后的重连是会话内 `/mcp reconnect`,或下次 tool call 时 `McpServerConnection` 懒重连。[E: packages/coding-agent/src/extensions/mcp/cli.ts:256] [E: packages/coding-agent/src/extensions/mcp/index.ts:274] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:56] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:250] [E: packages/coding-agent/src/extensions/mcp/runtime.ts:436]
 - CIMD 与 `authServerMetadataUrl` 没有对应的 `pi mcp add` flag,必须编辑 `mcp.json`。[I]
 

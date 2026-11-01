@@ -41,7 +41,7 @@ related:
   - subsys.ai.constrained-sampling
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > 工具调用在 pi 里分成两层：`pi-agent-core` 把 assistant `toolCall` 变成 `toolResult`（prepare / validate / `beforeToolCall` / execute / `afterToolCall`），`pi-coding-agent` 把产品 `ToolDefinition` 经 `wrapToolDefinition` 装成这些 `AgentTool`。模型可见参数是 `JsonObject`。会话里 `ctx.executeTool()` 走同一 pipeline（`runToolCall`），但不写入独立 transcript 条目。可复用 durable `Harness` 的执行工具不走这条 `ToolDefinition` 路径，见 [subsys.durable.harness](../subsystems/durable/harness.md)。
@@ -98,9 +98,9 @@ flowchart TD
 
 ## `AgentTool` 是 agent-core 的运行时合约
 
-provider 消息里的 `ToolCall.arguments` 类型是 `JsonObject`（`{ [key: string]: JsonValue }`；`JsonValue` 为 `null | boolean | number | string | readonly JsonValue[] | JsonObject`）。这排除 `undefined`、function、class instance、bigint。`AgentToolCall` 是 `AssistantMessage.content` 里 `type === "toolCall"` 的抽取，因此同一限制进入 agent-core。[E: packages/ai/src/types.ts:417] [E: packages/ai/src/types.ts:421] [E: packages/ai/src/types.ts:452] [E: packages/ai/src/types.ts:453] [E: packages/agent/src/types.ts:58]
+provider 消息里的 `ToolCall.arguments` 类型是 `JsonObject`（`{ [key: string]: JsonValue }`；`JsonValue` 为 `null | boolean | number | string | readonly JsonValue[] | JsonObject`）。这排除 `undefined`、function、class instance、bigint。`AgentToolCall` 是 `AssistantMessage.content` 里 `type === "toolCall"` 的抽取，因此同一限制进入 agent-core。[E: packages/ai/src/types.ts:419] [E: packages/ai/src/types.ts:423] [E: packages/ai/src/types.ts:454] [E: packages/ai/src/types.ts:455] [E: packages/agent/src/types.ts:58]
 
-`AgentTool` 扩展 provider-facing `Tool`（`name` / `description` / `parameters` / 可选 `constrainedSampling`），并加上 `label`、可选 `prepareArguments`、可选 `outputSchema`、`execute`、可选 `replay`、可选 per-tool `executionMode`。loop 执行只需要这个 shape 加上 `AgentContext.tools`。[E: packages/ai/src/types.ts:715] [E: packages/ai/src/types.ts:719] [E: packages/agent/src/types.ts:464] [E: packages/agent/src/types.ts:466] [E: packages/agent/src/types.ts:471] [E: packages/agent/src/types.ts:476] [E: packages/agent/src/types.ts:481] [E: packages/agent/src/types.ts:496] [E: packages/agent/src/types.ts:504]
+`AgentTool` 扩展 provider-facing `Tool`（`name` / `description` / `parameters` / 可选 `constrainedSampling`），并加上 `label`、可选 `prepareArguments`、可选 `outputSchema`、`execute`、可选 `replay`、可选 per-tool `executionMode`。loop 执行只需要这个 shape 加上 `AgentContext.tools`。[E: packages/ai/src/types.ts:717] [E: packages/ai/src/types.ts:721] [E: packages/agent/src/types.ts:464] [E: packages/agent/src/types.ts:466] [E: packages/agent/src/types.ts:471] [E: packages/agent/src/types.ts:476] [E: packages/agent/src/types.ts:481] [E: packages/agent/src/types.ts:496] [E: packages/agent/src/types.ts:504]
 
 `AgentTool.execute` 的类型是四参：`(toolCallId, params, signal?, onUpdate?)`。失败应 throw 或返回 `isError: true`，不能只把失败写进 `content`。[E: packages/agent/src/types.ts:481]
 
@@ -108,7 +108,7 @@ provider 消息里的 `ToolCall.arguments` 类型是 `JsonObject`（`{ [key: str
 
 `AgentTool.replay`（`"never" | "safe"`）标在运行时合约上，但 `executeToolCalls` / `prepareToolCall` 不读取它；durable `Harness` 的 effect 恢复走另一条 task 路径。[E: packages/agent/src/types.ts:488] [I]
 
-`ToolResultMessage` 可带可选 `nestedCalls`：会话记录 nested 调用，不送给模型。agent-core 的 `createToolResultMessage` 不填这个字段。[E: packages/ai/src/types.ts:604] [E: packages/agent/src/agent-loop.ts:922]
+`ToolResultMessage` 可带可选 `nestedCalls`：会话记录 nested 调用，不送给模型。agent-core 的 `createToolResultMessage` 不填这个字段。[E: packages/ai/src/types.ts:606] [E: packages/agent/src/agent-loop.ts:922]
 
 ## `ToolDefinition` 是 coding-agent 的产品装配合约
 
@@ -152,13 +152,13 @@ coding-agent 内置工具 ground truth 是 `ToolName = "read" | "bash" | "powers
 
 若 agent 的 `toolExecution === "sequential"`，或目标 `AgentTool.executionMode === "sequential"`，且当前 scope 尚未持有 exclusive queue，nested call 会串行排队；持有 queue 的 call 自己的再入 nested 不再等待自己。[E: packages/coding-agent/src/core/nested-tool-calls.ts:201] [E: packages/coding-agent/src/core/nested-tool-calls.ts:204] [E: packages/coding-agent/src/core/nested-tool-calls.ts:206] [E: packages/coding-agent/src/core/agent-session.ts:710]
 
-记录上限：最多 256 条；单条 arguments JSON 超过 8KiB 或合计超过 32KiB 时省略 `arguments` 并标 incomplete；error 文本截到 500 字符。结果本身不写入 record。[E: packages/coding-agent/src/core/nested-tool-calls.ts:26] [E: packages/coding-agent/src/core/nested-tool-calls.ts:27] [E: packages/coding-agent/src/core/nested-tool-calls.ts:28] [E: packages/coding-agent/src/core/nested-tool-calls.ts:57] [E: packages/ai/src/types.ts:588]
+记录上限：最多 256 条；单条 arguments JSON 超过 8KiB 或合计超过 32KiB 时省略 `arguments` 并标 incomplete；error 文本截到 500 字符。结果本身不写入 record。[E: packages/coding-agent/src/core/nested-tool-calls.ts:26] [E: packages/coding-agent/src/core/nested-tool-calls.ts:27] [E: packages/coding-agent/src/core/nested-tool-calls.ts:28] [E: packages/coding-agent/src/core/nested-tool-calls.ts:57] [E: packages/ai/src/types.ts:590]
 
 `AgentSession` 在 parent `toolResult` 的 `message_start` 上 `takeRecord`：有 snapshot 则写入 `message.nestedCalls`，并把 nested `usage` combine 进 parent `usage`。`agent_end` 时 `clear()`。[E: packages/coding-agent/src/core/agent-session.ts:1077] [E: packages/coding-agent/src/core/agent-session.ts:1079] [E: packages/coding-agent/src/core/agent-session.ts:1080] [E: packages/coding-agent/src/core/agent-session.ts:1082] [E: packages/coding-agent/src/core/agent-session.ts:1085]
 
 内置 `codemode` 扩展对 `createCodemodeToolDefinition` 调用 `wrapToolDefinition`；脚本经 `ctx.executeTool` 调其它工具，只有脚本自身输出进入模型可见 `content`。[E: packages/coding-agent/src/extensions/codemode/tool.ts:396] [E: packages/coding-agent/src/extensions/codemode/tool.ts:397]
 
-MCP 包装是 `createMcpToolDefinition`：把 server 工具编成 `ToolDefinition`（名字由 `createMcpToolName` 做成 `mcp__<server>__<tool>`，`outputSchema` 为 `CallToolResult`），再经 `wrapRegisteredTools` 进入同一 `AgentTool` 执行路径。[E: packages/coding-agent/src/extensions/mcp/tools.ts:260] [E: packages/coding-agent/src/extensions/mcp/tools.ts:93] [E: packages/coding-agent/src/extensions/mcp/tools.ts:280] [E: packages/coding-agent/src/core/extensions/wrapper.ts:17]
+MCP 包装是 `createMcpToolDefinition`：把 server 工具编成 `ToolDefinition`（名字由 `createMcpToolName` 做成 `mcp__<server>__<tool>`，`outputSchema` 为 `CallToolResult`），再经 `wrapRegisteredTools` 进入同一 `AgentTool` 执行路径。[E: packages/coding-agent/src/extensions/mcp/tools.ts:255] [E: packages/coding-agent/src/extensions/mcp/tools.ts:88] [E: packages/coding-agent/src/extensions/mcp/tools.ts:275] [E: packages/coding-agent/src/core/extensions/wrapper.ts:17]
 
 ## 默认 strict-prefer JSON-schema sampling
 

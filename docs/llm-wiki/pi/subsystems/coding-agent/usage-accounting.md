@@ -33,10 +33,10 @@ related:
   - subsys.coding-agent.agent-session
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> 会话统计现在归集 assistant、tool result、compaction 和 branch summary 的 usage；交互式 `/session` UI 可按模型与“Tools/summaries”分桶展示成本。开启 cache miss notices 时，compaction / branch-summary 还会在 transcript 里显示 billed tokens 通知。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6621] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6630] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4053] [E: packages/coding-agent/CHANGELOG.md:487]
+> 会话统计现在归集 assistant、tool result、compaction 和 branch summary 的 usage；交互式 `/session` UI 可按模型与“Tools/summaries”分桶展示成本。开启 cache miss notices 时，compaction / branch-summary 还会在 transcript 里显示 billed tokens 通知。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6656] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6665] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4081] [E: packages/coding-agent/CHANGELOG.md:528]
 
 ## 归集模型
 
@@ -50,17 +50,17 @@ branch summarization 的 provider usage 或 extension-supplied usage 会进入�
 
 产品 `SessionManager.forkFrom()` 复制源会话全部 non-header entries，包括 `type: "usage"`；它不会在 fork 时丢弃 usage writes。[E: packages/coding-agent/src/core/session-manager.ts:1859] [E: packages/coding-agent/src/core/session-manager.ts:1860] [E: packages/coding-agent/src/core/session-manager.ts:1861]
 
-coding-agent 的 branch summary 输出 cap 现为 `Math.min(4096, model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY)`；CHANGELOG `#8845` 记的是 reasoning 吃掉旧 2048 cap 导致 summary 失败。[E: packages/coding-agent/src/core/compaction/branch-summarization.ts:345] [E: packages/coding-agent/test/branch-summarization.test.ts:64] [E: packages/coding-agent/CHANGELOG.md:465]
+coding-agent 的 branch summary 输出 cap 现为 `Math.min(4096, model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY)`；CHANGELOG `#8845` 记的是 reasoning 吃掉旧 2048 cap 导致 summary 失败。[E: packages/coding-agent/src/core/compaction/branch-summarization.ts:345] [E: packages/coding-agent/test/branch-summarization.test.ts:64] [E: packages/coding-agent/CHANGELOG.md:506]
 
 `getSessionStats()` 遍历 `sessionManager.getEntries()` 的完整集合，把 `usage` entries、summary entries、tool-result messages 与 assistant messages 的 usage 累加；因此 totals 反映整个会话实际记账，包括已从 active context 压缩掉或被 `context_edit` 省略的历史，而不是只统计当前 branch 投影。[E: packages/coding-agent/src/core/agent-session.ts:4134] [E: packages/coding-agent/src/core/agent-session.ts:4142] [E: packages/coding-agent/src/core/agent-session.ts:4143] [E: packages/coding-agent/src/core/agent-session.ts:4145] [E: packages/coding-agent/src/core/agent-session.ts:4155] [E: packages/coding-agent/src/core/agent-session.ts:4164] cache warming 成功后 `appendUsage("cache_warm", ...)` 写入的 `type:"usage"` entry 也走这条累加,不进入 LLM context。[E: packages/coding-agent/src/core/session-manager.ts:1244] [E: packages/coding-agent/src/core/cache-warmer.ts:342] [E: packages/coding-agent/src/core/usage-totals.ts:70]
 
 ## Transcript usage notices
 
-`showCacheMissNotices` 默认 false；为 true 时 interactive transcript 除 cache-miss 外还会渲染 compaction / branch-summary 的 billed usage。[E: packages/coding-agent/src/core/settings-manager.ts:147] [E: packages/coding-agent/src/core/settings-manager.ts:1050] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4054]
+`showCacheMissNotices` 默认 false；为 true 时 interactive transcript 除 cache-miss 外还会渲染 compaction / branch-summary 的 billed usage。[E: packages/coding-agent/src/core/settings-manager.ts:147] [E: packages/coding-agent/src/core/settings-manager.ts:1050] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4082]
 
-`CompactionCostNotice` 不是独立 session entry：replay 时若 `compaction` / `branch_summary` entry 带 `usage`，会在对应 summary message 后插入一条 notice；`compaction_end` 若 `event.result.usage` 存在也会当场追加。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:270] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4034] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3666] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4053]
+`CompactionCostNotice` 不是独立 session entry：replay 时若 `compaction` / `branch_summary` entry 带 `usage`，会在对应 summary message 后插入一条 notice；`compaction_end` 若 `event.result.usage` 存在也会当场追加。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:271] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4062] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3694] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4081]
 
-`addCompactionCostNotice` 用 `usage.input + output + cacheRead + cacheWrite` 显示 tokens，成本 ≥ $0.01 时附加美元；label 为 `Compaction` 或 `Branch summary`。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4057] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4059]
+`addCompactionCostNotice` 用 `usage.input + output + cacheRead + cacheWrite` 显示 tokens，成本 ≥ $0.01 时附加美元；label 为 `Compaction` 或 `Branch summary`。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4085] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4087]
 
 截断 summary 不会落盘，因此也不会带 usage notice；`getSummarizationFailure` 在 `stopReason === "length"` 时拒绝 persist。[E: packages/coding-agent/src/core/compaction/compaction.ts:585] [E: packages/coding-agent/src/core/compaction/compaction.ts:589] [I]
 

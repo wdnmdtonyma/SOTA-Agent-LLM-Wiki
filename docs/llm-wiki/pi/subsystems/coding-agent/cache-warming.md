@@ -33,7 +33,7 @@ related:
   - subsys.coding-agent.agent-session
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `CacheWarmer` 用成本阈值决定是否在 TTL 到期前重放上一轮 provider 请求（`maxTokens: 1`），以保住 prompt cache；模式分 `off` / `streaming` / `idle`，extension 可通过 `cache_warming_decision` 覆盖单次决策。
@@ -86,9 +86,9 @@ provider 如何给请求打 cache 标记属于 [subsys.ai.prompt-caching](../ai/
 
 ## `/session` 诊断
 
-`/session` 固定打出 `Cache Warming` 块：`Mode` 来自 `getCacheWarmingMode()`，`Status` 来自 `formatCacheWarmingStatus(session.cacheWarmingStatus)`；没有 warmer 时显示 `Inactive (cache warming unavailable)`。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6633] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6475] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6669] 若 `decision.economicsAvailable`，再打印 cache miss penalty 和 refresh cost。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6671] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6672] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6673]
+`/session` 固定打出 `Cache Warming` 块：`Mode` 来自 `getCacheWarmingMode()`，`Status` 来自 `formatCacheWarmingStatus(session.cacheWarmingStatus)`；没有 warmer 时显示 `Inactive (cache warming unavailable)`。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6668] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6510] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6704] 若 `decision.economicsAvailable`，再打印 cache miss penalty 和 refresh cost。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6706] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6707] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6708]
 
-`formatCacheWarmingStatus` 把 scheduled 状态写成 `Decision in …` 或 `Decision now`，refreshing 写成 `Warming cache (…)`，停下来写成 `Stopped (…)`；extension override 会标在 details 里。[E: packages/coding-agent/src/core/cache-warmer.ts:433] [E: packages/coding-agent/src/core/cache-warmer.ts:440] [E: packages/coding-agent/src/core/cache-warmer.ts:444] [E: packages/coding-agent/test/cache-warmer.test.ts:320] 成功的 usage 行是 `Cache warmed…: $…`，不进入 model context。[E: packages/coding-agent/src/core/cache-warmer.ts:449] [E: packages/coding-agent/src/core/cache-warmer.ts:452] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3401]
+`formatCacheWarmingStatus` 把 scheduled 状态写成 `Decision in …` 或 `Decision now`，refreshing 写成 `Warming cache (…)`，停下来写成 `Stopped (…)`；extension override 会标在 details 里。[E: packages/coding-agent/src/core/cache-warmer.ts:433] [E: packages/coding-agent/src/core/cache-warmer.ts:440] [E: packages/coding-agent/src/core/cache-warmer.ts:444] [E: packages/coding-agent/test/cache-warmer.test.ts:320] 成功的 usage 行是 `Cache warmed…: $…`，不进入 model context。[E: packages/coding-agent/src/core/cache-warmer.ts:449] [E: packages/coding-agent/src/core/cache-warmer.ts:452] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3428]
 
 ## 设计动机与权衡
 

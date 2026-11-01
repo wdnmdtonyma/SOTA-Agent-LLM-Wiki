@@ -55,10 +55,10 @@ related:
   - surface.sdk.remote-session
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
-> `subsys.coding-agent.experimental-cli` 描述 1.0.1 的 source-only experimental 面：`PI_EXPERIMENTAL=1` 下的 `server`/`client` parser 仍在 `src/cli/experimental/`，运行时、durable TUI、vacation planner 与 Session worker 都在 `src/experimental/**`，会话引擎是 `@earendil-works/pi-durable` 的 `Harness` + Node SQLite，不是发布 CLI。
+> `subsys.coding-agent.experimental-cli` 描述 1.0.3 的 source-only experimental 面：`PI_EXPERIMENTAL=1` 下的 `server`/`client` parser 仍在 `src/cli/experimental/`，运行时、durable TUI、vacation planner 与 Session worker 都在 `src/experimental/**`，会话引擎是 `@earendil-works/pi-durable` 的 `Harness` + Node SQLite，不是发布 CLI。
 
 ## 能回答的问题
 
@@ -77,7 +77,7 @@ generic `Command` 保存 name、option map、subcommand map、builder 与 action
 
 option scanner 支持 `--name=value` 或 `--name value`；`--` 自身和其后的 argv 都进入 `remainingArgs`。未注册 token 停止 option parsing。flag 不得带 `=` 值；缺值/空值报错；同一 option 重复出现且 `repeatable !== true` 报错 [E: packages/coding-agent/src/cli/experimental/command.ts:174] [E: packages/coding-agent/src/cli/experimental/command.ts:188] [E: packages/coding-agent/src/cli/experimental/command.ts:203] [E: packages/coding-agent/src/cli/experimental/command.ts:211]。
 
-1.0.1 里 parser 文件仍在 `packages/coding-agent/src/cli/experimental/`；dispatch、server/client runtime、durable TUI 与 vacation planner 都迁到 `packages/coding-agent/src/experimental/**`。两棵树都排除出 `tsconfig.build.json` 与 npm `files` [E: packages/coding-agent/tsconfig.build.json:19] [E: packages/coding-agent/package.json:31]。
+当前 1.0.3 里 parser 文件仍在 `packages/coding-agent/src/cli/experimental/`；dispatch、server/client runtime、durable TUI 与 vacation planner 都迁到 `packages/coding-agent/src/experimental/**`。两棵树都排除出 `tsconfig.build.json` 与 npm `files` [E: packages/coding-agent/tsconfig.build.json:19] [E: packages/coding-agent/package.json:31]。
 
 ## server / client invocation
 
@@ -93,7 +93,7 @@ option scanner 支持 `--name=value` 或 `--name value`；`--` 自身和其后�
 
 `runExperimentalCommand` 要求 `areExperimentalFeaturesEnabled()`（`PI_EXPERIMENTAL === "1"`）且 `args[0]` 是 `server` 或 `client`，然后 `cli.execute` [E: packages/coding-agent/src/core/experimental.ts:2] [E: packages/coding-agent/src/experimental/commands.ts:86] [E: packages/coding-agent/src/experimental/commands.ts:88]。根目录 `pi-test.sh` 用 Node type stripping 加 source-resolver 跑 `packages/coding-agent/src/experimental/cli.ts` [E: pi-test.sh:58] [E: pi-test.sh:59]。
 
-`tsconfig.build.json` 排除 `src/client`、`src/experimental`、`src/cli/experimental` [E: packages/coding-agent/tsconfig.build.json:19]。package `exports["./client"]` 与 `exports["./experimental/plugin"]` 只有 `source` 字段；`files` 排除对应 dist 目录 [E: packages/coding-agent/package.json:22] [E: packages/coding-agent/package.json:25] [E: packages/coding-agent/package.json:31] [E: packages/coding-agent/test/package-distribution.test.ts:28]。因此 1.0.1 的 experimental client / plugin / server-client 命令是 source-only，不是 shipped npm 公共 API。
+`tsconfig.build.json` 排除 `src/client`、`src/experimental`、`src/cli/experimental` [E: packages/coding-agent/tsconfig.build.json:19]。package `exports["./client"]` 与 `exports["./experimental/plugin"]` 只有 `source` 字段；`files` 排除对应 dist 目录 [E: packages/coding-agent/package.json:22] [E: packages/coding-agent/package.json:25] [E: packages/coding-agent/package.json:31] [E: packages/coding-agent/test/package-distribution.test.ts:28]。因此 1.0.3 的 experimental client / plugin / server-client 命令是 source-only，不是 shipped npm 公共 API。
 
 这些模块不得计入 `ref.coding-agent.cli-flags` 的 active `parseArgs()` catalog。
 
@@ -109,9 +109,9 @@ option scanner 支持 `--name=value` 或 `--name value`；`--` 自身和其后�
 
 ## Durable TUI prototype
 
-`packages/coding-agent/src/experimental/durable/` 是单进程 local coding agent：一个 process 同时持有 `ModelRuntime`、pi-durable `Harness`、Node SQLite 与 TUI。入口 `main.ts` 只认 `--continue`/`-c`，然后 `openDurable()` + `runDurableTui()` [E: packages/coding-agent/src/experimental/durable/main.ts:6] [E: packages/coding-agent/src/experimental/durable/main.ts:15] [E: packages/coding-agent/src/experimental/durable/main.ts:17]。
+`packages/coding-agent/src/experimental/durable/` 是单进程 local coding agent：一个 process 同时持有 `ModelRuntime`、pi-durable `Harness`、Node SQLite 与 TUI。入口 `main.ts` 只认 `--continue`/`-c`，然后 `openDurable()` + `runDurableTui()` [E: packages/coding-agent/src/experimental/durable/main.ts:9] [E: packages/coding-agent/src/experimental/durable/main.ts:15] [E: packages/coding-agent/src/experimental/durable/main.ts:17]。
 
-`selectSession()` 把会话放在 `~/.pi/agent/experimental/durable-sessions/<cwd-sha256-24>/<timestamp-uuid>/session.sqlite`；`--continue` 打开该 cwd 最新目录。crash 留下的 lock 10s 后 stale [E: packages/coding-agent/src/experimental/durable/sessions.ts:20] [E: packages/coding-agent/src/experimental/durable/sessions.ts:23] [E: packages/coding-agent/src/experimental/durable/sessions.ts:48]。
+`selectSession()` 把会话放在 `~/.pi/agent/experimental/durable-sessions/<cwd-sha256-24>/<timestamp-uuid>/session.sqlite`；`--continue` 打开该 cwd 最新目录。打开目录时 `lockfile.lock` 重试 12 次、每次间隔 1000ms [E: packages/coding-agent/src/experimental/durable/sessions.ts:21] [E: packages/coding-agent/src/experimental/durable/sessions.ts:22] [E: packages/coding-agent/src/experimental/durable/sessions.ts:23] [E: packages/coding-agent/src/experimental/durable/sessions.ts:24] [E: packages/coding-agent/src/experimental/durable/sessions.ts:30] [E: packages/coding-agent/src/experimental/durable/sessions.ts:38] [E: packages/coding-agent/src/experimental/durable/sessions.ts:40] [E: packages/coding-agent/src/experimental/durable/sessions.ts:48] [E: packages/coding-agent/src/experimental/durable/sessions.ts:50] [E: packages/coding-agent/src/experimental/durable/sessions.ts:55]。注释把 crash 留下的 lock 说成 10s 后 stale [I]。
 
 `openDurable()` 调 `Harness.open(await openNodeSqliteStorage(location.database), { models, registry, settings, env, onReport }, context)`，registry 安装 durable `CodingTools` 与 `Subagent`；TUI 只渲染 `DurableView`（`Conversation.viewState()` 的 structural mount），不持有 `Harness` 对象 [E: packages/coding-agent/src/experimental/durable/runtime.ts:16] [E: packages/coding-agent/src/experimental/durable/runtime.ts:52] [E: packages/coding-agent/src/experimental/durable/runtime.ts:138] [E: packages/coding-agent/src/experimental/durable/harness-setup.ts:11]。compaction / retry / steering / follow-up 经 `createHarnessSettings()` 每次从 pi `SettingsManager` 现读 [E: packages/coding-agent/src/experimental/durable/harness-setup.ts:25] [E: packages/coding-agent/src/experimental/durable/harness-setup.ts:36]。
 
@@ -119,7 +119,7 @@ option scanner 支持 `--name=value` 或 `--name value`；`--` 自身和其后�
 
 ## Vacation planner
 
-`packages/coding-agent/src/experimental/vacation/` 是 durable TUI 的拷贝，把 coding tools / coding prompt 换成 vacation planner。入口同样是 `openDurable()` + `runDurableTui()`，只认 `--continue`/`-c` [E: packages/coding-agent/src/experimental/vacation/main.ts:6] [E: packages/coding-agent/src/experimental/vacation/main.ts:15]。会话目录换成 `experimental/vacation-sessions/<cwd-hash>/.../session.sqlite` [E: packages/coding-agent/src/experimental/vacation/sessions.ts:20] [E: packages/coding-agent/src/experimental/vacation/sessions.ts:23]。
+`packages/coding-agent/src/experimental/vacation/` 是 durable TUI 的拷贝，把 coding tools / coding prompt 换成 vacation planner。入口同样是 `openDurable()` + `runDurableTui()`，只认 `--continue`/`-c` [E: packages/coding-agent/src/experimental/vacation/main.ts:9] [E: packages/coding-agent/src/experimental/vacation/main.ts:15] [E: packages/coding-agent/src/experimental/vacation/main.ts:17]。会话目录换成 `experimental/vacation-sessions/<cwd-hash>/.../session.sqlite` [E: packages/coding-agent/src/experimental/vacation/sessions.ts:22] [E: packages/coding-agent/src/experimental/vacation/sessions.ts:23] [E: packages/coding-agent/src/experimental/vacation/sessions.ts:24] [E: packages/coding-agent/src/experimental/vacation/sessions.ts:55]。
 
 `vacation.ts` 用 pi-durable 的 `defineTool` / `defineTask` / `defineExtension` 注册 canned `search`（weather/museums/trains，可并行、可 rerun）和 background `research` 子 agent [E: packages/coding-agent/src/experimental/vacation/vacation.ts:7] [E: packages/coding-agent/src/experimental/vacation/vacation.ts:35] [E: packages/coding-agent/src/experimental/vacation/harness-setup.ts:2] [E: packages/coding-agent/src/experimental/vacation/harness-setup.ts:7]。TUI 仍看起来像 coding agent，只因为复用了 interactive 组件；agent 本身是 durable `Harness`。
 

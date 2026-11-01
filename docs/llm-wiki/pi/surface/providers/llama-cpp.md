@@ -33,7 +33,7 @@ related:
  - ref.ai.wire-protocol-catalog
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.providers.llama-cpp` 描述 coding-agent 的内置 `llama.cpp` 扩展：它注册动态 `llama.cpp` provider 和交互式 `/llama` 命令，把 llama.cpp router 的模型目录、装载状态与 Hugging Face GGUF 搜索/下载接入 Pi。每个 selectable chat 模型同时合成一条同 id 的 `llama-cpp-classify` classifier。

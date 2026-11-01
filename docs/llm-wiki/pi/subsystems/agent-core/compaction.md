@@ -30,7 +30,7 @@ related:
   - subsys.durable.harness
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.agent-core.compaction` 是 **pi-coding-agent** 产品层当前分支上下文压缩：`packages/coding-agent/src/core/compaction/`。它用 token threshold 决定是否该压缩，经 `buildSessionProjection()` 选 cut point，调用模型生成 checkpoint summary，并把文件读写 metadata 附在压缩结果上。`pi-agent-core` 1.0 已删除 experimental harness compaction。`pi-durable` 另有 `CompactionTask`，不共用这些函数。

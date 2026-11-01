@@ -47,7 +47,7 @@ symbols:
   - createToolDefinition
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 related:
   - surface.tools.bash
   - surface.tools.powershell

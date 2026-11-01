@@ -14,7 +14,7 @@ related:
   - subsys.agent-core.tool-invocation
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `ref.agent.tool-execution-modes` 是 `ToolExecutionMode` 的逐实例目录:覆盖 `"sequential"` 与 `"parallel"` 两个 literal 值、全局 `AgentLoopConfig.toolExecution` 配置位、单个 `AgentTool.executionMode` override 位,以及 `Agent` 构造默认值和 loop 整批升级规则。

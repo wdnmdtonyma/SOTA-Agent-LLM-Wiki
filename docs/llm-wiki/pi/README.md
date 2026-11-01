@@ -66,7 +66,7 @@ _fill-prompts.md  并发填充的批次清单(给 codex 的分批令)
 
 ## 方法 & 状态
 
-逐节点循环:**影响重算 → 读源码更新 → 独立 L2 证伪 → 修复 → reconcile/lint**。当前 **195 个节点全部 verified 于 pi `4c6fb7cfe8`**。本轮从 `ff72faba28` 覆盖上游 **v0.99.0–v1.0.1 + Unreleased**（agent-core 瘦身为 loop、`pi-durable` Harness、新包 `pi-codemode`/`pi-mcp`、MCP/codemode 产品面、virtual models、TUI 默认 fullscreen）。审计见 `_UPDATE-SCOPE.md`。
+逐节点循环:**影响重算 → 读源码更新 → 独立 L2 证伪 → 修复 → reconcile/lint**。当前 **195 个节点全部 verified 于 pi `b9ab918c62`**。本轮从 `4c6fb7cfe8` 覆盖上游 **v1.0.2–v1.0.3 + Unreleased**（Azure provider 改名为 `azure` 并增加 Foundry Chat Completions、按 thinking level 的采样参数、取消中的 OAuth refresh 仍会落盘、codemode 图片落盘、durable 有界读 / watch / provider session）。审计见 `_UPDATE-SCOPE.md`。
 
 | Tier | 范围 | 节点数 | 状态 |
 |---|---|---|---|

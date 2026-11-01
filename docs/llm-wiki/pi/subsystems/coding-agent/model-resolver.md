@@ -7,6 +7,7 @@ pkg: coding-agent
 source:
   - packages/coding-agent/src/core/model-resolver.ts
   - packages/coding-agent/src/core/model-runtime.ts
+  - packages/ai/src/models.ts
   - packages/coding-agent/src/modes/interactive/model-search.ts
   - packages/ai/src/types.ts
   - packages/coding-agent/src/main.ts
@@ -23,7 +24,7 @@ related:
   - subsys.coding-agent.model-registry
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > 模型解析子系统把 CLI/model scope/settings/session fallback 等输入解析成 `Model<Api>` 与 `ThinkingLevel`, 并给交互式 model selector 提供可搜索文本。
@@ -77,7 +78,7 @@ CLI resolver 使用 strict colon fallback: `resolveCliModel()` 调 `parseModelPa
 6. `buildSessionOptions()` 优先解析 CLI `parsed.model`: `resolveCliModel()` 可接收 optional `cliProvider` 与 `cliThinking`, warning/error 被转成 startup diagnostics, 成功时写 `options.model`; `--model pattern:thinking` 只有在没有显式 `--thinking` 时写入 `options.thinkingLevel` [E: packages/coding-agent/src/main.ts:475] [E: packages/coding-agent/src/main.ts:476] [E: packages/coding-agent/src/main.ts:482] [E: packages/coding-agent/src/main.ts:485] [E: packages/coding-agent/src/main.ts:488] [E: packages/coding-agent/src/main.ts:492] [E: packages/coding-agent/src/main.ts:493]。
 7. 如果没有 CLI model 且有 scoped models 且 session 没有既有 messages, startup 会优先使用 saved default 中落在 scope 内的 model, 否则使用 scope 的第一个 model; scoped pattern 上的 thinking level 也只在没有 `--thinking` 时生效 [E: packages/coding-agent/src/main.ts:499] [E: packages/coding-agent/src/main.ts:499] [E: packages/coding-agent/src/main.ts:506] [E: packages/coding-agent/src/main.ts:513] [E: packages/coding-agent/src/main.ts:515] [E: packages/coding-agent/src/main.ts:522] [E: packages/coding-agent/src/main.ts:523]。
 8. `findInitialModel()` 的 fallback 顺序是: `cliProvider && cliModel` 时解析 CLI 并可 `process.exit(1)`, 非 continuing 时取第一个 scoped model, settings default provider/model, 然后读 `getAvailableSnapshot()`（**不等** in-flight refresh）里 known-provider default, 最后 first snapshot 条目或 undefined [E: packages/coding-agent/src/core/model-resolver.ts:649] [E: packages/coding-agent/src/core/model-resolver.ts:665] [E: packages/coding-agent/src/core/model-resolver.ts:676] [E: packages/coding-agent/src/core/model-resolver.ts:691] [E: packages/coding-agent/src/core/model-resolver.ts:695] [E: packages/coding-agent/src/core/model-resolver.ts:704] [E: packages/coding-agent/src/core/model-resolver.ts:708]。
-9. `restoreModelFromSession()` 不是 `findInitialModel()` 内部步骤；它单独用 `modelRuntime.getModel()` 和 `hasConfiguredAuth()` 验证 saved provider/modelId，失败时可回退到 current model 或 available models [E: packages/coding-agent/src/core/model-resolver.ts:714] [E: packages/coding-agent/src/core/model-resolver.ts:719] [E: packages/coding-agent/src/core/model-resolver.ts:721] [E: packages/coding-agent/src/core/model-resolver.ts:724] [E: packages/coding-agent/src/core/model-resolver.ts:726] [E: packages/coding-agent/src/core/model-resolver.ts:741] [E: packages/coding-agent/src/core/model-resolver.ts:734]。
+9. `restoreModelFromSession()` 不是 `findInitialModel()` 内部步骤；它单独用 `modelRuntime.getModel()` 和 `hasConfiguredAuth()` 验证 saved provider/modelId，失败时可回退到 current model 或 available models [E: packages/coding-agent/src/core/model-resolver.ts:714] [E: packages/coding-agent/src/core/model-resolver.ts:719] [E: packages/coding-agent/src/core/model-resolver.ts:721] [E: packages/coding-agent/src/core/model-resolver.ts:724] [E: packages/coding-agent/src/core/model-resolver.ts:726] [E: packages/coding-agent/src/core/model-resolver.ts:741] [E: packages/coding-agent/src/core/model-resolver.ts:734]。本文件不把旧 provider id `azure-openai-responses` 改写成 `azure`：`defaultModelPerProvider` 的键是 `azure`，`getModel(savedProvider, savedModelId)` 原样使用传入的 provider 字符串。`ModelRuntime.getModel` 再原样交给 `Models.getModel`，后者用这个 provider id 取 map；map 里没有该 id 时返回空列表，`getModel` 为 undefined，reason 为 `model no longer exists`。然后用 current model，或按 `defaultModelPerProvider` 在 available snapshot 里找，再不行用第一条 [E: packages/coding-agent/src/core/model-resolver.ts:25] [E: packages/coding-agent/src/core/model-resolver.ts:721] [E: packages/coding-agent/src/core/model-runtime.ts:446] [E: packages/ai/src/models.ts:431] [E: packages/ai/src/models.ts:432] [E: packages/ai/src/models.ts:478] [E: packages/coding-agent/src/core/model-resolver.ts:734] [E: packages/coding-agent/src/core/model-resolver.ts:741] [E: packages/coding-agent/src/core/model-resolver.ts:757] [E: packages/coding-agent/src/core/model-resolver.ts:768]。
 
 ## CLI provider/model 解析细节
 
@@ -91,11 +92,11 @@ CLI resolver 使用 strict colon fallback: `resolveCliModel()` 调 `parseModelPa
 
 ## 搜索文本与交互入口
 
-`getModelSearchText(item)` 返回 `${id} ${provider} ${provider}/${id} ${provider} ${id}${name}`, 所以 scoped model selector 支持先打 model id、provider、provider/id 或 display name; `ScopedModelsSelectorComponent.refresh()` 把这个函数交给 `fuzzyFilter()` [E: packages/coding-agent/src/modes/interactive/model-search.ts:7] [E: packages/coding-agent/src/modes/interactive/model-search.ts:10] [E: packages/coding-agent/src/modes/interactive/components/scoped-models-selector.ts:217] [E: packages/coding-agent/src/modes/interactive/components/scoped-models-selector.ts:220]。
+`getModelSearchText(item)` 返回 `${id} ${provider} ${provider}/${id} ${provider} ${id}${name}`, 所以 scoped model selector 支持先打 model id、provider、provider/id 或 display name; `ScopedModelsSelectorComponent.refresh()` 把这个函数交给 `fuzzyFilter()` [E: packages/coding-agent/src/modes/interactive/model-search.ts:7] [E: packages/coding-agent/src/modes/interactive/model-search.ts:10] [E: packages/coding-agent/src/modes/interactive/components/scoped-models-selector.ts:222] [E: packages/coding-agent/src/modes/interactive/components/scoped-models-selector.ts:220]。
 
-`getModelSelectorSearchText(item)` 返回 `${provider} ${provider}/${id} ${provider} ${id}${name}`, 刻意不把 bare model id 放在 leading position; 其排序动机来自函数前注释, 代码层面可见 `/model` selector 使用该 searchable text [E: packages/coding-agent/src/modes/interactive/model-search.ts:17] [E: packages/coding-agent/src/modes/interactive/model-search.ts:20] [E: packages/coding-agent/src/modes/interactive/components/model-selector.ts:279] [E: packages/coding-agent/src/modes/interactive/components/model-selector.ts:281] [I]。
+`getModelSelectorSearchText(item)` 返回 `${provider} ${provider}/${id} ${provider} ${id}${name}`, 刻意不把 bare model id 放在 leading position; 其排序动机来自函数前注释, 代码层面可见 `/model` selector 使用该 searchable text [E: packages/coding-agent/src/modes/interactive/model-search.ts:17] [E: packages/coding-agent/src/modes/interactive/model-search.ts:20] [E: packages/coding-agent/src/modes/interactive/components/model-selector.ts:283] [E: packages/coding-agent/src/modes/interactive/components/model-selector.ts:281] [I]。
 
-交互式 autocomplete 也使用 `getModelSearchText()` 过滤当前 session scope 或 available models, 并把候选 label 展示为 `provider/id`; 这条路径是输入框补全, 不是模型解析本身 [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:727] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:733] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:737] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:377] [I]。
+交互式 autocomplete 也使用 `getModelSearchText()` 过滤当前 session scope 或 available models, 并把候选 label 展示为 `provider/id`; 这条路径是输入框补全, 不是模型解析本身 [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:731] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:744] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:741] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:380] [I]。
 
 ## 设计动机与权衡
 
@@ -111,6 +112,7 @@ Scope resolution 只使用 `getAvailable()`（会等 refresh）, CLI resolution 
 - Scope glob pattern 的 invalid `:suffix` 不会 warning 成 invalid thinking level, 而是整个 suffix 留在 globPattern 里参与匹配; non-glob invalid suffix 才由 `parseModelPattern()` 产生 warning [E: packages/coding-agent/src/core/model-resolver.ts:298] [E: packages/coding-agent/src/core/model-resolver.ts:300] [E: packages/coding-agent/src/core/model-resolver.ts:302] [E: packages/coding-agent/src/core/model-resolver.ts:339] [E: packages/coding-agent/src/core/model-resolver.ts:341] [I]。
 - `parseModelPattern("")` 会进入 partial matching, 因为空字符串包含于所有 model id; 现有测试命名覆盖“empty pattern matches via partial matching”, 但断言只排除 `null`, 不能证明不会返回 `undefined`, 因此调用方不应把空 pattern 自动理解为 no-op [E: packages/coding-agent/src/core/model-resolver.ts:143] [E: packages/coding-agent/src/core/model-resolver.ts:145] [E: packages/coding-agent/src/core/model-resolver.ts:154] [E: packages/coding-agent/src/core/model-resolver.ts:159] [E: packages/coding-agent/test/model-resolver.test.ts:206] [E: packages/coding-agent/test/model-resolver.test.ts:209] [I]。
 - `defaultModelPerProvider` 是 hard-coded `Partial` map。测试抽查若干 provider 当前默认值，并对每个有 chat catalog 的 built-in 断言 default id 存在于 generated catalog；它仍不是运行时从 `models.generated.ts` 动态挑选“最新”模型 [E: packages/coding-agent/src/core/model-resolver.ts:20] [E: packages/coding-agent/test/model-resolver.test.ts:710] [E: packages/coding-agent/test/model-resolver.test.ts:723] [E: packages/coding-agent/test/model-resolver.test.ts:732] [I]。
+- 会话恢复不认旧 Azure provider id。`defaultModelPerProvider` 写的是 `azure: "gpt-5.4"`，`restoreModelFromSession` 不把 `savedProvider` 改写成 `azure`。provider map 没有传入的 id 时 `getModel` 为 undefined，走上面的通用回落 [E: packages/coding-agent/src/core/model-resolver.ts:25] [E: packages/coding-agent/src/core/model-resolver.ts:721] [E: packages/coding-agent/src/core/model-runtime.ts:446] [E: packages/ai/src/models.ts:431] [E: packages/ai/src/models.ts:432] [E: packages/coding-agent/src/core/model-resolver.ts:734]。
 
 ## 跨包边界
 
@@ -123,12 +125,13 @@ Scope resolution 只使用 `getAvailable()`（会等 refresh）, CLI resolution 
 ## Sources
 
 - packages/coding-agent/src/core/model-resolver.ts
+- packages/coding-agent/src/core/model-runtime.ts
+- packages/ai/src/models.ts
 - packages/coding-agent/src/modes/interactive/model-search.ts
 - packages/ai/src/types.ts
 - packages/coding-agent/src/main.ts
 - packages/coding-agent/src/core/sdk.ts
 - packages/coding-agent/src/cli/args.ts
-- packages/coding-agent/src/core/model-runtime.ts
 - packages/coding-agent/src/modes/interactive/interactive-mode.ts
 - packages/coding-agent/src/modes/interactive/components/scoped-models-selector.ts
 - packages/coding-agent/src/modes/interactive/components/model-selector.ts

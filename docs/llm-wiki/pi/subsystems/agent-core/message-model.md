@@ -18,7 +18,7 @@ related:
   - subsys.agent-core.turn-control
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `subsys.agent-core.message-model` 描述 `pi-agent-core` 在 `packages/agent/src/types.ts` 里的 transcript union 与公开状态：`AgentMessage`、`AgentState`、空的 `CustomAgentMessages` 扩展点，以及 `AgentContext.messages`。本节点不覆盖已删除的 `packages/agent/src/harness/messages.ts`。

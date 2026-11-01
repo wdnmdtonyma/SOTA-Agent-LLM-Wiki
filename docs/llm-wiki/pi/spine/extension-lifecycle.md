@@ -26,7 +26,7 @@ symbols: [builtInExtensions, discoverAndLoadExtensions, createExtensionRuntime, 
 related: [surface.extensions.api, surface.extensions.contribution-points, surface.extensions.events, subsys.coding-agent.extension-loader, subsys.coding-agent.extension-runner, ref.coding-agent.extension-events, surface.mcp.overview, surface.codemode.overview, subsys.coding-agent.mcp, subsys.coding-agent.codemode]
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `spine.extension-lifecycle` 说明 coding-agent 扩展从 `builtInExtensions` / 磁盘发现、shared `ExtensionRuntime`、factory 注册（含 `registerToolRenderer`）、replaceable 内置替换、`ExtensionRunner.bindCore`、`mcp_servers_change`，到 `AgentSession` / SDK / `pi-agent-core` loop hook 的端到端主线。`ExtensionAPI.on` 有 **41** 个 overload。

@@ -1,0 +1,3584 @@
+{
+  "base": "4c6fb7cfe8c538a668726f6f8b3554098c39faee",
+  "target": "b9ab918c626ad3dd5edb58de037540f9467def88",
+  "target_short": "b9ab918c62",
+  "grades": {
+    "A-BROKEN": 2,
+    "B-HEAVY": 0,
+    "C-DRIFT": 97,
+    "D-CLEAN": 96
+  },
+  "renamed": [],
+  "added_count": 16,
+  "deleted_count": 2,
+  "added": [
+    ".github/workflows/durable-env.yml",
+    "packages/ai/src/api/azure-openai-config.ts",
+    "packages/ai/src/providers/azure.models.ts",
+    "packages/ai/src/providers/azure.ts",
+    "packages/ai/test/azure-openai-completions.test.ts",
+    "packages/coding-agent/src/utils/output-files.ts",
+    "packages/durable/src/env/decode.ts",
+    "packages/durable/src/env/line-scan.ts",
+    "packages/durable/src/env/node-watch.ts",
+    "packages/durable/src/harness/provider.ts",
+    "packages/durable/src/testing/env-conformance.ts",
+    "packages/durable/test/env-line-scan.test.ts",
+    "packages/durable/test/env-node-conformance.test.ts",
+    "packages/durable/test/harness-output-skip.test.ts",
+    "packages/durable/test/provider-session-cache-e2e.test.ts",
+    "packages/durable/test/tools-read-differential.test.ts"
+  ],
+  "deleted": [
+    "packages/ai/src/providers/azure-openai-responses.models.ts",
+    "packages/ai/src/providers/azure-openai-responses.ts"
+  ],
+  "nodes": [
+    {
+      "id": "spine.overview",
+      "path": "spine/overview.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 144,
+      "add": 100,
+      "del": 44,
+      "n_hits": 19,
+      "missing": [],
+      "hit_sources": [
+        "packages/chord/package.json",
+        "packages/codemode/package.json",
+        "packages/mcp/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/coding-agent/package.json",
+        "packages/coding-agent/CHANGELOG.md",
+        "packages/agent/package.json",
+        "packages/agent/CHANGELOG.md",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/package.json",
+        "packages/client/package.json",
+        "packages/telemetry/package.json",
+        "packages/evals/package.json",
+        "packages/tui/package.json",
+        "packages/protocol/package.json",
+        "packages/server/package.json"
+      ],
+      "files": [
+        "packages/agent/CHANGELOG.md",
+        "packages/agent/package.json",
+        "packages/ai/package.json",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/chord/package.json",
+        "packages/client/package.json",
+        "packages/codemode/package.json",
+        "packages/coding-agent/CHANGELOG.md",
+        "packages/coding-agent/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/index.ts",
+        "packages/evals/package.json",
+        "packages/mcp/package.json",
+        "packages/protocol/package.json",
+        "packages/server/package.json",
+        "packages/telemetry/package.json",
+        "packages/tui/package.json"
+      ]
+    },
+    {
+      "id": "spine.layered-architecture",
+      "path": "spine/layered-architecture.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 95,
+      "add": 53,
+      "del": 42,
+      "n_hits": 16,
+      "missing": [],
+      "hit_sources": [
+        "packages/chord/package.json",
+        "packages/tui/package.json",
+        "packages/telemetry/package.json",
+        "packages/codemode/package.json",
+        "packages/mcp/package.json",
+        "packages/ai/package.json",
+        "packages/ai/src/models.ts",
+        "packages/durable/package.json",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/agent/package.json",
+        "packages/protocol/package.json",
+        "packages/client/package.json",
+        "packages/server/package.json",
+        "packages/coding-agent/package.json",
+        "packages/evals/package.json"
+      ],
+      "files": [
+        "packages/agent/package.json",
+        "packages/ai/package.json",
+        "packages/ai/src/models.ts",
+        "packages/chord/package.json",
+        "packages/client/package.json",
+        "packages/codemode/package.json",
+        "packages/coding-agent/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/index.ts",
+        "packages/evals/package.json",
+        "packages/mcp/package.json",
+        "packages/protocol/package.json",
+        "packages/server/package.json",
+        "packages/telemetry/package.json",
+        "packages/tui/package.json"
+      ]
+    },
+    {
+      "id": "spine.process-lifecycle",
+      "path": "spine/process-lifecycle.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "spine.agent-loop",
+      "path": "spine/agent-loop.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 8,
+      "add": 6,
+      "del": 2,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/agent/package.json",
+        "packages/agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/agent/CHANGELOG.md",
+        "packages/agent/package.json"
+      ]
+    },
+    {
+      "id": "spine.tool-call-anatomy",
+      "path": "spine/tool-call-anatomy.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 25,
+      "add": 12,
+      "del": 13,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts"
+      ]
+    },
+    {
+      "id": "spine.provider-stream",
+      "path": "spine/provider-stream.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 81,
+      "add": 59,
+      "del": 22,
+      "n_hits": 6,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/simple-options.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "spine.session-state-model",
+      "path": "spine/session-state-model.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 90,
+      "add": 74,
+      "del": 16,
+      "n_hits": 8,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/package.json",
+        "packages/coding-agent/CHANGELOG.md",
+        "packages/durable/package.json",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/harness/agent.ts",
+        "packages/agent/package.json",
+        "packages/agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/agent/CHANGELOG.md",
+        "packages/agent/package.json",
+        "packages/coding-agent/CHANGELOG.md",
+        "packages/coding-agent/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/harness/agent.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/index.ts"
+      ]
+    },
+    {
+      "id": "spine.compaction-flow",
+      "path": "spine/compaction-flow.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 2,
+      "add": 2,
+      "del": 0,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/durable/src/harness/compaction.ts"
+      ],
+      "files": [
+        "packages/durable/src/harness/compaction.ts"
+      ]
+    },
+    {
+      "id": "spine.extension-lifecycle",
+      "path": "spine/extension-lifecycle.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "spine.trace-interactive-turn",
+      "path": "spine/trace-interactive-turn.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "spine.trace-rpc-prompt",
+      "path": "spine/trace-rpc-prompt.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "spine.trace-extension-tool",
+      "path": "spine/trace-extension-tool.md",
+      "kind": "flow",
+      "tier": "T0",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.bash",
+      "path": "surface/tools/bash.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 3,
+      "del": 7,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/bash-executor.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/core/bash-executor.ts"
+      ]
+    },
+    {
+      "id": "surface.tools.read",
+      "path": "surface/tools/read.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.edit",
+      "path": "surface/tools/edit.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.write",
+      "path": "surface/tools/write.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.grep",
+      "path": "surface/tools/grep.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 51,
+      "add": 45,
+      "del": 6,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/config.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts"
+      ]
+    },
+    {
+      "id": "surface.tools.find",
+      "path": "surface/tools/find.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.ls",
+      "path": "surface/tools/ls.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.cli.overview",
+      "path": "surface/cli/overview.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.modes.interactive",
+      "path": "surface/modes/interactive.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 47,
+      "add": 41,
+      "del": 6,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/src/core/model-resolver.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.modes.rpc",
+      "path": "surface/modes/rpc.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.modes.rpc-protocol",
+      "path": "surface/modes/rpc-protocol.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.modes.print",
+      "path": "surface/modes/print.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.config.settings",
+      "path": "surface/config/settings.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 154,
+      "add": 139,
+      "del": 15,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/core/provider-composer.ts",
+        "packages/coding-agent/test/model-registry.test.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/core/provider-composer.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-registry.test.ts"
+      ]
+    },
+    {
+      "id": "surface.config.resolution",
+      "path": "surface/config/resolution.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.config.keybindings",
+      "path": "surface/config/keybindings.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 112,
+      "add": 93,
+      "del": 19,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/docs/keybindings.md",
+        "packages/tui/src/keybindings.ts",
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/docs/keybindings.md",
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/tui/src/keybindings.ts"
+      ]
+    },
+    {
+      "id": "surface.providers.overview",
+      "path": "surface/providers/overview.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 43,
+      "add": 24,
+      "del": 19,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/env-api-keys.ts",
+        "packages/coding-agent/src/core/model-resolver.ts"
+      ],
+      "files": [
+        "packages/ai/src/env-api-keys.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/coding-agent/src/core/model-resolver.ts"
+      ]
+    },
+    {
+      "id": "surface.providers.auth",
+      "path": "surface/providers/auth.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 199,
+      "add": 149,
+      "del": 50,
+      "n_hits": 9,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/test/model-registry.test.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/auth/resolve.ts",
+        "packages/ai/src/env-api-keys.ts",
+        "packages/ai/src/providers/all.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/auth/resolve.ts",
+        "packages/ai/src/env-api-keys.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-registry.test.ts"
+      ]
+    },
+    {
+      "id": "surface.providers.custom-provider",
+      "path": "surface/providers/custom-provider.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 57,
+      "add": 46,
+      "del": 11,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/docs/models.md",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/models.ts"
+      ],
+      "files": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/docs/models.md"
+      ]
+    },
+    {
+      "id": "surface.extensions.api",
+      "path": "surface/extensions/api.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.extensions.contribution-points",
+      "path": "surface/extensions/contribution-points.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.extensions.context-ui",
+      "path": "surface/extensions/context-ui.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.extensions.events",
+      "path": "surface/extensions/events.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.skills.system",
+      "path": "surface/skills/system.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.prompt-templates.system",
+      "path": "surface/prompts/system.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.slash-commands.overview",
+      "path": "surface/commands/overview.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.sdk.embedding",
+      "path": "surface/sdk/embedding.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 20,
+      "add": 10,
+      "del": 10,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/coding-agent/package.json"
+      ]
+    },
+    {
+      "id": "surface.sessions.management",
+      "path": "surface/sessions/management.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 41,
+      "add": 41,
+      "del": 0,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/coding-agent/CHANGELOG.md"
+      ]
+    },
+    {
+      "id": "surface.trust.model",
+      "path": "surface/trust/model.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.misc.images",
+      "path": "surface/misc/images.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 142,
+      "add": 116,
+      "del": 26,
+      "n_hits": 6,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/scripts/generate-models.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "surface.misc.containerization",
+      "path": "surface/misc/containerization.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.misc.security",
+      "path": "surface/misc/security.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 102,
+      "add": 68,
+      "del": 34,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/auth/resolve.ts",
+        "packages/ai/src/models.ts"
+      ],
+      "files": [
+        "packages/ai/src/auth/resolve.ts",
+        "packages/ai/src/models.ts"
+      ]
+    },
+    {
+      "id": "surface.misc.packages",
+      "path": "surface/misc/packages.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.provider-registry",
+      "path": "subsystems/ai/provider-registry.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 25,
+      "add": 15,
+      "del": 10,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/models.ts"
+      ],
+      "files": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.wire-protocol-dispatch",
+      "path": "subsystems/ai/wire-protocol-dispatch.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 59,
+      "add": 40,
+      "del": 19,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.anthropic-messages",
+      "path": "subsystems/ai/anthropic-messages.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 55,
+      "add": 46,
+      "del": 9,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts",
+        "packages/ai/scripts/generate-models.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.openai-responses",
+      "path": "subsystems/ai/openai-responses.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 110,
+      "add": 86,
+      "del": 24,
+      "n_hits": 6,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/test/openai-responses-namespace.test.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/test/openai-responses-namespace.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.openai-completions",
+      "path": "subsystems/ai/openai-completions.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 42,
+      "add": 35,
+      "del": 7,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.openai-codex-responses",
+      "path": "subsystems/ai/openai-codex-responses.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 42,
+      "add": 33,
+      "del": 9,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.azure-openai-responses",
+      "path": "subsystems/ai/azure-openai-responses.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 128,
+      "add": 13,
+      "del": 115,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/api/azure-openai-responses.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/azure-openai-responses.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.bedrock-converse",
+      "path": "subsystems/ai/bedrock-converse.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.google-generative-ai",
+      "path": "subsystems/ai/google-generative-ai.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.google-vertex",
+      "path": "subsystems/ai/google-vertex.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.mistral-conversations",
+      "path": "subsystems/ai/mistral-conversations.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.message-transform",
+      "path": "subsystems/ai/message-transform.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.event-stream",
+      "path": "subsystems/ai/event-stream.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.auth-resolution",
+      "path": "subsystems/ai/auth-resolution.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 81,
+      "add": 55,
+      "del": 26,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/auth/resolve.ts"
+      ],
+      "files": [
+        "packages/ai/src/auth/resolve.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.credential-store",
+      "path": "subsystems/ai/credential-store.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.oauth-flow",
+      "path": "subsystems/ai/oauth-flow.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 4,
+      "add": 2,
+      "del": 2,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/package.json"
+      ],
+      "files": [
+        "packages/ai/package.json"
+      ]
+    },
+    {
+      "id": "subsys.ai.env-api-keys",
+      "path": "subsystems/ai/env-api-keys.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 2,
+      "add": 1,
+      "del": 1,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/env-api-keys.ts"
+      ],
+      "files": [
+        "packages/ai/src/env-api-keys.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.model-discovery",
+      "path": "subsystems/ai/model-discovery.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 98,
+      "add": 70,
+      "del": 28,
+      "n_hits": 6,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/package.json"
+      ],
+      "files": [
+        "packages/ai/package.json",
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.prompt-caching",
+      "path": "subsystems/ai/prompt-caching.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.lazy-loading",
+      "path": "subsystems/ai/lazy-loading.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.image-generation",
+      "path": "subsystems/ai/image-generation.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 35,
+      "add": 22,
+      "del": 13,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/providers/all.ts"
+      ],
+      "files": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.session-resources",
+      "path": "subsystems/ai/session-resources.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.compat-legacy",
+      "path": "subsystems/ai/compat-legacy.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.turn-control",
+      "path": "subsystems/agent-core/turn-control.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.message-queue",
+      "path": "subsystems/agent-core/message-queue.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.tool-invocation",
+      "path": "subsystems/agent-core/tool-invocation.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.hooks",
+      "path": "subsystems/agent-core/hooks.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.message-model",
+      "path": "subsystems/agent-core/message-model.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.compaction",
+      "path": "subsystems/agent-core/compaction.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.branch-summary",
+      "path": "subsystems/agent-core/branch-summary.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.agent-core.transport-proxy",
+      "path": "subsystems/agent-core/transport-proxy.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.agent-session",
+      "path": "subsystems/coding-agent/agent-session.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 41,
+      "add": 41,
+      "del": 0,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/coding-agent/CHANGELOG.md"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.session-runtime",
+      "path": "subsystems/coding-agent/session-runtime.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.session-services",
+      "path": "subsystems/coding-agent/session-services.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.system-prompt",
+      "path": "subsystems/coding-agent/system-prompt.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.model-registry",
+      "path": "subsystems/coding-agent/model-registry.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 83,
+      "add": 69,
+      "del": 14,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/core/provider-composer.ts",
+        "packages/coding-agent/test/model-registry.test.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts"
+      ],
+      "files": [
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/core/provider-composer.ts",
+        "packages/coding-agent/test/model-registry.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.model-resolver",
+      "path": "subsystems/coding-agent/model-resolver.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 63,
+      "add": 51,
+      "del": 12,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-resolver.test.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-resolver.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.bash-executor",
+      "path": "subsystems/coding-agent/bash-executor.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 3,
+      "del": 7,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/bash-executor.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/core/bash-executor.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.output-truncation",
+      "path": "subsystems/coding-agent/output-truncation.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 26,
+      "add": 8,
+      "del": 18,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/tools/output-accumulator.ts",
+        "packages/coding-agent/src/core/bash-executor.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/core/bash-executor.ts",
+        "packages/coding-agent/src/core/tools/output-accumulator.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.file-mutation-queue",
+      "path": "subsystems/coding-agent/file-mutation-queue.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 41,
+      "add": 41,
+      "del": 0,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/coding-agent/CHANGELOG.md"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.edit-engine",
+      "path": "subsystems/coding-agent/edit-engine.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.path-resolution",
+      "path": "subsystems/coding-agent/path-resolution.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.tool-wrapper",
+      "path": "subsystems/coding-agent/tool-wrapper.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.extension-loader",
+      "path": "subsystems/coding-agent/extension-loader.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 33,
+      "add": 28,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "scripts/build-coding-agent-bundle.mjs"
+      ],
+      "files": [
+        "scripts/build-coding-agent-bundle.mjs"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.extension-runner",
+      "path": "subsystems/coding-agent/extension-runner.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.extension-wrapper",
+      "path": "subsystems/coding-agent/extension-wrapper.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.settings-manager",
+      "path": "subsystems/coding-agent/settings-manager.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 96,
+      "add": 85,
+      "del": 11,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.config-resolution",
+      "path": "subsystems/coding-agent/config-resolution.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 51,
+      "add": 45,
+      "del": 6,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/config.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.resource-loader",
+      "path": "subsystems/coding-agent/resource-loader.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.session-manager",
+      "path": "subsystems/coding-agent/session-manager.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 41,
+      "add": 41,
+      "del": 0,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/coding-agent/CHANGELOG.md"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.auth-storage",
+      "path": "subsystems/coding-agent/auth-storage.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.trust-manager",
+      "path": "subsystems/coding-agent/trust-manager.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.keybindings",
+      "path": "subsystems/coding-agent/keybindings.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.event-bus",
+      "path": "subsystems/coding-agent/event-bus.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.footer-data-provider",
+      "path": "subsystems/coding-agent/footer-data-provider.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.html-export",
+      "path": "subsystems/coding-agent/html-export.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.migrations",
+      "path": "subsystems/coding-agent/migrations.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.http-dispatcher",
+      "path": "subsystems/coding-agent/http-dispatcher.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.package-manager",
+      "path": "subsystems/coding-agent/package-manager.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.telemetry",
+      "path": "subsystems/coding-agent/telemetry.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.coding-agent.theme-controller",
+      "path": "subsystems/coding-agent/theme-controller.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 46,
+      "add": 41,
+      "del": 5,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/theme/theme.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/src/modes/interactive/theme/theme.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.interactive-orchestration",
+      "path": "subsystems/coding-agent/interactive-orchestration.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.tui.runtime",
+      "path": "subsystems/tui/runtime.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.diff-engine",
+      "path": "subsystems/tui/diff-engine.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.component-model",
+      "path": "subsystems/tui/component-model.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.overlay",
+      "path": "subsystems/tui/overlay.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.cursor-positioning",
+      "path": "subsystems/tui/cursor-positioning.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.key-pipeline",
+      "path": "subsystems/tui/key-pipeline.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.key-parsing",
+      "path": "subsystems/tui/key-parsing.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.keybinding-matching",
+      "path": "subsystems/tui/keybinding-matching.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 8,
+      "add": 4,
+      "del": 4,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/tui/src/keybindings.ts"
+      ],
+      "files": [
+        "packages/tui/src/keybindings.ts"
+      ]
+    },
+    {
+      "id": "subsys.tui.editor-component",
+      "path": "subsystems/tui/editor-component.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 8,
+      "add": 4,
+      "del": 4,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/tui/src/keybindings.ts"
+      ],
+      "files": [
+        "packages/tui/src/keybindings.ts"
+      ]
+    },
+    {
+      "id": "subsys.tui.editor-mechanics",
+      "path": "subsystems/tui/editor-mechanics.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.stdin-buffer",
+      "path": "subsystems/tui/stdin-buffer.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.terminal-capabilities",
+      "path": "subsystems/tui/terminal-capabilities.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.native-modifiers",
+      "path": "subsystems/tui/native-modifiers.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.autocomplete",
+      "path": "subsystems/tui/autocomplete.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.fuzzy-match",
+      "path": "subsystems/tui/fuzzy-match.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.text-utilities",
+      "path": "subsystems/tui/text-utilities.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.terminal-colors",
+      "path": "subsystems/tui/terminal-colors.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.tui.terminal-image",
+      "path": "subsystems/tui/terminal-image.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "ref.ai.provider-catalog",
+      "path": "reference/provider-catalog.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "A-BROKEN",
+      "churn": 104,
+      "add": 74,
+      "del": 30,
+      "n_hits": 8,
+      "missing": [
+        "packages/ai/src/providers/azure-openai-responses.ts"
+      ],
+      "hit_sources": [
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/env-api-keys.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-resolver.test.ts"
+      ],
+      "files": [
+        "packages/ai/src/env-api-keys.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/test/model-resolver.test.ts"
+      ]
+    },
+    {
+      "id": "ref.ai.model-catalog",
+      "path": "reference/model-catalog.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "A-BROKEN",
+      "churn": 71,
+      "add": 54,
+      "del": 17,
+      "n_hits": 4,
+      "missing": [
+        "packages/ai/src/providers/azure-openai-responses.models.ts"
+      ],
+      "hit_sources": [
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts"
+      ]
+    },
+    {
+      "id": "ref.ai.wire-protocol-catalog",
+      "path": "reference/wire-protocol-catalog.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 7,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "ref.ai.auth-types",
+      "path": "reference/auth-types.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.ai.core-types",
+      "path": "reference/core-types.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 7,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "ref.ai.image-models",
+      "path": "reference/image-models.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 73,
+      "add": 55,
+      "del": 18,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/types.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/scripts/generate-models.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "ref.agent.message-types",
+      "path": "reference/message-types.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.agent.agent-events",
+      "path": "reference/agent-events.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.agent.thinking-levels",
+      "path": "reference/thinking-levels.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.agent.queue-modes",
+      "path": "reference/queue-modes.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.agent.tool-execution-modes",
+      "path": "reference/tool-execution-modes.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.agent.compaction-config",
+      "path": "reference/compaction-config.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.config-keys",
+      "path": "reference/config-keys.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 64,
+      "add": 56,
+      "del": 8,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/core/model-config.ts",
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "ref.coding-agent.slash-commands",
+      "path": "reference/slash-commands.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "ref.coding-agent.default-keybindings",
+      "path": "reference/default-keybindings.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 61,
+      "add": 48,
+      "del": 13,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/docs/keybindings.md",
+        "packages/tui/src/keybindings.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/docs/keybindings.md",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/tui/src/keybindings.ts"
+      ]
+    },
+    {
+      "id": "ref.coding-agent.extension-events",
+      "path": "reference/extension-events.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.contribution-points",
+      "path": "reference/contribution-points.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.env-vars",
+      "path": "reference/env-vars.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 209,
+      "add": 79,
+      "del": 130,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/env-api-keys.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/coding-agent/src/config.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/env-api-keys.ts",
+        "packages/coding-agent/src/config.ts"
+      ]
+    },
+    {
+      "id": "ref.coding-agent.session-format",
+      "path": "reference/session-format.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.rpc-methods",
+      "path": "reference/rpc-methods.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 21,
+      "add": 13,
+      "del": 8,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/models.ts"
+      ],
+      "files": [
+        "packages/ai/src/models.ts"
+      ]
+    },
+    {
+      "id": "ref.coding-agent.cli-flags",
+      "path": "reference/cli-flags.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.session-events",
+      "path": "reference/session-events.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.coding-agent.json-events",
+      "path": "reference/json-events.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 55,
+      "add": 47,
+      "del": 8,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "ref.tui.key-codes",
+      "path": "reference/key-codes.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.tui.keybinding-actions",
+      "path": "reference/keybinding-actions.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 8,
+      "add": 4,
+      "del": 4,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/tui/src/keybindings.ts"
+      ],
+      "files": [
+        "packages/tui/src/keybindings.ts"
+      ]
+    },
+    {
+      "id": "ref.tui.component-types",
+      "path": "reference/component-types.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.package-index",
+      "path": "reference/package-index.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 120,
+      "add": 75,
+      "del": 45,
+      "n_hits": 22,
+      "missing": [],
+      "hit_sources": [
+        "scripts/build-coding-agent-bundle.mjs",
+        "packages/chord/package.json",
+        "packages/tui/package.json",
+        "packages/telemetry/package.json",
+        "packages/codemode/package.json",
+        "packages/mcp/package.json",
+        "packages/ai/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/index.ts",
+        "packages/agent/package.json",
+        "packages/agent/CHANGELOG.md",
+        "packages/protocol/package.json",
+        "packages/client/package.json",
+        "packages/server/package.json",
+        "packages/coding-agent/package.json",
+        "packages/evals/package.json",
+        "packages/coding-agent/examples/extensions/with-deps/package.json",
+        "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
+        "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
+        "packages/coding-agent/examples/extensions/sandbox/package.json",
+        "packages/coding-agent/examples/extensions/gondolin/package.json",
+        "packages/coding-agent/install-lock/package.json"
+      ],
+      "files": [
+        "packages/agent/CHANGELOG.md",
+        "packages/agent/package.json",
+        "packages/ai/package.json",
+        "packages/chord/package.json",
+        "packages/client/package.json",
+        "packages/codemode/package.json",
+        "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
+        "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
+        "packages/coding-agent/examples/extensions/gondolin/package.json",
+        "packages/coding-agent/examples/extensions/sandbox/package.json",
+        "packages/coding-agent/examples/extensions/with-deps/package.json",
+        "packages/coding-agent/install-lock/package.json",
+        "packages/coding-agent/package.json",
+        "packages/durable/package.json",
+        "packages/durable/src/index.ts",
+        "packages/evals/package.json",
+        "packages/mcp/package.json",
+        "packages/protocol/package.json",
+        "packages/server/package.json",
+        "packages/telemetry/package.json",
+        "packages/tui/package.json",
+        "scripts/build-coding-agent-bundle.mjs"
+      ]
+    },
+    {
+      "id": "ref.glossary",
+      "path": "reference/glossary.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.uncertainty",
+      "path": "reference/uncertainty.md",
+      "kind": "reference",
+      "tier": "T3",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "ref.tools-catalog",
+      "path": "reference/tools-catalog.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 8,
+      "add": 4,
+      "del": 4,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/durable/package.json"
+      ],
+      "files": [
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/durable/package.json"
+      ]
+    },
+    {
+      "id": "ref.interactive.components",
+      "path": "reference/components.md",
+      "kind": "catalog",
+      "tier": "T3",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.model-catalog-publication",
+      "path": "subsystems/ai/model-catalog-publication.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 63,
+      "add": 48,
+      "del": 15,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/package.json",
+        "packages/ai/src/models.generated.ts"
+      ],
+      "files": [
+        "packages/ai/package.json",
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.generated.ts"
+      ]
+    },
+    {
+      "id": "surface.providers.llama-cpp",
+      "path": "surface/providers/llama-cpp.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 7,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.pi-messages",
+      "path": "subsystems/ai/pi-messages.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 10,
+      "add": 7,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.constrained-sampling",
+      "path": "subsystems/ai/constrained-sampling.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 166,
+      "add": 40,
+      "del": 126,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.ai.provider-retry",
+      "path": "subsystems/ai/provider-retry.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 174,
+      "add": 50,
+      "del": 124,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/api/simple-options.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts"
+      ],
+      "files": [
+        "packages/ai/src/api/azure-openai-responses.ts",
+        "packages/ai/src/api/openai-completions.ts",
+        "packages/ai/src/api/openai-responses.ts",
+        "packages/ai/src/api/simple-options.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.usage-accounting",
+      "path": "subsystems/coding-agent/usage-accounting.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 86,
+      "add": 81,
+      "del": 5,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/coding-agent/CHANGELOG.md"
+      ],
+      "files": [
+        "packages/coding-agent/CHANGELOG.md",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.evals.pi-harness",
+      "path": "subsystems/evals/pi-harness.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 6,
+      "add": 3,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/evals/package.json"
+      ],
+      "files": [
+        "packages/evals/package.json"
+      ]
+    },
+    {
+      "id": "surface.sdk.remote-session",
+      "path": "surface/sdk/remote-session.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 20,
+      "add": 10,
+      "del": 10,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/coding-agent/package.json"
+      ]
+    },
+    {
+      "id": "subsys.client.remote-session-client",
+      "path": "subsystems/client/remote-session-client.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 6,
+      "add": 3,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/client/package.json"
+      ],
+      "files": [
+        "packages/client/package.json"
+      ]
+    },
+    {
+      "id": "subsys.client.session-leases",
+      "path": "subsystems/client/session-leases.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.client.unix-transport",
+      "path": "subsystems/client/unix-transport.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 6,
+      "add": 3,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/client/package.json"
+      ],
+      "files": [
+        "packages/client/package.json"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.experimental-cli",
+      "path": "subsystems/coding-agent/experimental-cli.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 20,
+      "add": 10,
+      "del": 10,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/coding-agent/package.json"
+      ]
+    },
+    {
+      "id": "subsys.evals.comparative-harness",
+      "path": "subsystems/evals/comparative-harness.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.protocol.cbor-framing",
+      "path": "subsystems/protocol/cbor-framing.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.protocol.wire-protocol",
+      "path": "subsystems/protocol/wire-protocol.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 4,
+      "add": 2,
+      "del": 2,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/protocol/package.json"
+      ],
+      "files": [
+        "packages/protocol/package.json"
+      ]
+    },
+    {
+      "id": "subsys.server.live-sessions",
+      "path": "subsystems/server/live-sessions.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.server.protocol-adapters",
+      "path": "subsystems/server/protocol-adapters.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.server.session-server",
+      "path": "subsystems/server/session-server.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 6,
+      "add": 3,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/server/package.json"
+      ],
+      "files": [
+        "packages/server/package.json"
+      ]
+    },
+    {
+      "id": "subsys.server.unix-transport",
+      "path": "subsystems/server/unix-transport.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 6,
+      "add": 3,
+      "del": 3,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/server/package.json"
+      ],
+      "files": [
+        "packages/server/package.json"
+      ]
+    },
+    {
+      "id": "subsys.tui.alternate-screen",
+      "path": "subsystems/tui/alternate-screen.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 75,
+      "add": 61,
+      "del": 14,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/tui/test/tui-alt-screen.test.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/tui/test/tui-alt-screen.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.tui.layout",
+      "path": "subsystems/tui/layout.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.ai.cloudflare-gateway-binding",
+      "path": "subsystems/ai/cloudflare-gateway-binding.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 39,
+      "del": 6,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/scripts/generate-models.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts"
+      ]
+    },
+    {
+      "id": "subsys.telemetry.contracts",
+      "path": "subsystems/telemetry/contracts.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 2,
+      "add": 1,
+      "del": 1,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/telemetry/package.json"
+      ],
+      "files": [
+        "packages/telemetry/package.json"
+      ]
+    },
+    {
+      "id": "subsys.tui.alt-screen-search",
+      "path": "subsystems/tui/alt-screen-search.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 38,
+      "add": 25,
+      "del": 13,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/tui/src/keybindings.ts",
+        "packages/tui/test/tui-alt-screen.test.ts"
+      ],
+      "files": [
+        "packages/tui/src/keybindings.ts",
+        "packages/tui/test/tui-alt-screen.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.tui.latex",
+      "path": "subsystems/tui/latex.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "surface.tools.powershell",
+      "path": "surface/tools/powershell.md",
+      "kind": "tool",
+      "tier": "T1",
+      "grade": "D-CLEAN",
+      "churn": 0,
+      "add": 0,
+      "del": 0,
+      "n_hits": 0,
+      "missing": [],
+      "hit_sources": [],
+      "files": []
+    },
+    {
+      "id": "subsys.chord.delta",
+      "path": "subsystems/chord/delta.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 2,
+      "add": 1,
+      "del": 1,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/chord/package.json"
+      ],
+      "files": [
+        "packages/chord/package.json"
+      ]
+    },
+    {
+      "id": "subsys.chord.runtime",
+      "path": "subsystems/chord/runtime.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 2,
+      "add": 1,
+      "del": 1,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/chord/package.json"
+      ],
+      "files": [
+        "packages/chord/package.json"
+      ]
+    },
+    {
+      "id": "subsys.ai.classifiers",
+      "path": "subsystems/ai/classifiers.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 94,
+      "add": 68,
+      "del": 26,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/ai/src/types.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/scripts/generate-models.ts"
+      ],
+      "files": [
+        "packages/ai/scripts/generate-models.ts",
+        "packages/ai/src/models.generated.ts",
+        "packages/ai/src/models.ts",
+        "packages/ai/src/providers/all.ts",
+        "packages/ai/src/types.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.cache-warming",
+      "path": "subsystems/coding-agent/cache-warming.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 45,
+      "add": 40,
+      "del": 5,
+      "n_hits": 1,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.durable.runtime",
+      "path": "subsystems/durable/runtime.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 525,
+      "add": 483,
+      "del": 42,
+      "n_hits": 5,
+      "missing": [],
+      "hit_sources": [
+        "packages/durable/package.json",
+        "packages/durable/README.md",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts"
+      ],
+      "files": [
+        "packages/durable/README.md",
+        "packages/durable/package.json",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts",
+        "packages/durable/src/index.ts"
+      ]
+    },
+    {
+      "id": "subsys.durable.storage",
+      "path": "subsystems/durable/storage.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 569,
+      "add": 524,
+      "del": 45,
+      "n_hits": 7,
+      "missing": [],
+      "hit_sources": [
+        "packages/durable/package.json",
+        "packages/durable/README.md",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts",
+        "packages/durable/src/testing/index.ts",
+        "packages/durable/src/testing/runner.ts",
+        "packages/durable/src/testing/types.ts"
+      ],
+      "files": [
+        "packages/durable/README.md",
+        "packages/durable/package.json",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts",
+        "packages/durable/src/testing/index.ts",
+        "packages/durable/src/testing/runner.ts",
+        "packages/durable/src/testing/types.ts"
+      ]
+    },
+    {
+      "id": "surface.codemode.overview",
+      "path": "surface/codemode/overview.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 79,
+      "add": 58,
+      "del": 21,
+      "n_hits": 4,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/codemode/execute.ts",
+        "packages/coding-agent/docs/codemode.md",
+        "packages/coding-agent/src/extensions/mcp/tools.ts"
+      ],
+      "files": [
+        "packages/coding-agent/docs/codemode.md",
+        "packages/coding-agent/src/extensions/codemode/execute.ts",
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts"
+      ]
+    },
+    {
+      "id": "surface.mcp.overview",
+      "path": "surface/mcp/overview.md",
+      "kind": "surface",
+      "tier": "T1",
+      "grade": "C-DRIFT",
+      "churn": 64,
+      "add": 49,
+      "del": 15,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/coding-agent/src/config.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts"
+      ]
+    },
+    {
+      "id": "subsys.codemode.runtime",
+      "path": "subsystems/codemode/runtime.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 22,
+      "add": 11,
+      "del": 11,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/codemode/package.json",
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/codemode/package.json",
+        "packages/coding-agent/package.json"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.codemode",
+      "path": "subsystems/coding-agent/codemode.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 187,
+      "add": 151,
+      "del": 36,
+      "n_hits": 6,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/codemode/execute.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/test/suite/agent-session-codemode.test.ts",
+        "packages/coding-agent/test/suite/agent-session-mcp.test.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/config.ts",
+        "packages/coding-agent/src/extensions/codemode/execute.ts",
+        "packages/coding-agent/src/extensions/codemode/tool.ts",
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/coding-agent/test/suite/agent-session-codemode.test.ts",
+        "packages/coding-agent/test/suite/agent-session-mcp.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.mcp",
+      "path": "subsystems/coding-agent/mcp.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 31,
+      "add": 18,
+      "del": 13,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/coding-agent/test/suite/agent-session-mcp.test.ts"
+      ],
+      "files": [
+        "packages/coding-agent/src/extensions/mcp/tools.ts",
+        "packages/coding-agent/test/suite/agent-session-mcp.test.ts"
+      ]
+    },
+    {
+      "id": "subsys.coding-agent.virtual-models",
+      "path": "subsystems/coding-agent/virtual-models.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 57,
+      "add": 48,
+      "del": 9,
+      "n_hits": 3,
+      "missing": [],
+      "hit_sources": [
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts",
+        "packages/ai/src/types.ts"
+      ],
+      "files": [
+        "packages/ai/src/types.ts",
+        "packages/coding-agent/src/core/model-resolver.ts",
+        "packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+      ]
+    },
+    {
+      "id": "subsys.durable.harness",
+      "path": "subsystems/durable/harness.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 973,
+      "add": 828,
+      "del": 145,
+      "n_hits": 19,
+      "missing": [],
+      "hit_sources": [
+        "packages/durable/package.json",
+        "packages/durable/README.md",
+        "packages/durable/CHANGELOG.md",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/harness/types.ts",
+        "packages/durable/src/harness/agent.ts",
+        "packages/durable/src/harness/generation.ts",
+        "packages/durable/src/harness/tool.ts",
+        "packages/durable/src/harness/compaction.ts",
+        "packages/durable/src/harness/view.ts",
+        "packages/durable/src/tools/bash.ts",
+        "packages/durable/src/tools/read.ts",
+        "packages/durable/src/tools/image.ts",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts",
+        "packages/agent/package.json",
+        "packages/agent/CHANGELOG.md",
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/agent/CHANGELOG.md",
+        "packages/agent/package.json",
+        "packages/coding-agent/package.json",
+        "packages/durable/CHANGELOG.md",
+        "packages/durable/README.md",
+        "packages/durable/package.json",
+        "packages/durable/src/env/index.ts",
+        "packages/durable/src/env/node.ts",
+        "packages/durable/src/harness/agent.ts",
+        "packages/durable/src/harness/compaction.ts",
+        "packages/durable/src/harness/generation.ts",
+        "packages/durable/src/harness/harness.ts",
+        "packages/durable/src/harness/tool.ts",
+        "packages/durable/src/harness/types.ts",
+        "packages/durable/src/harness/view.ts",
+        "packages/durable/src/index.ts",
+        "packages/durable/src/tools/bash.ts",
+        "packages/durable/src/tools/image.ts",
+        "packages/durable/src/tools/read.ts"
+      ]
+    },
+    {
+      "id": "subsys.mcp.client",
+      "path": "subsystems/mcp/client.md",
+      "kind": "subsystem",
+      "tier": "T2",
+      "grade": "C-DRIFT",
+      "churn": 22,
+      "add": 11,
+      "del": 11,
+      "n_hits": 2,
+      "missing": [],
+      "hit_sources": [
+        "packages/mcp/package.json",
+        "packages/coding-agent/package.json"
+      ],
+      "files": [
+        "packages/coding-agent/package.json",
+        "packages/mcp/package.json"
+      ]
+    }
+  ]
+}

@@ -49,7 +49,7 @@ related:
  - ref.ai.model-catalog
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `surface.misc.images` 描述 pi-coding-agent 的图像可见面：CLI `@file`、剪贴板与 tool result 把本地图片变成 user/tool `ImageContent`；`inputLimits.images.resize` 决定写入 history 前怎么压图；TUI 在终端能力允许时渲染 Kitty/iTerm2。输入图像与生成图像都走统一 `Models`，但生成调用本身属于 [subsys.ai.image-generation](../../subsystems/ai/image-generation.md)。
@@ -68,7 +68,7 @@ updated: 4c6fb7cfe8
 
 `renderImage(base64Data, imageDimensions, options)` 是 TUI 终端图像渲染入口：读 `getCapabilities().images`，没有 image protocol 时返回 `null` [E: packages/tui/src/terminal-image.ts:664] [E: packages/tui/src/terminal-image.ts:669] [E: packages/tui/src/terminal-image.ts:671]。
 
-`Models.generateImages()` 是生成图像的 runtime 入口，与输入图像共用 `ImageContent` / `ImageModel` 类型，但不走 CLI `@file` 装配 [E: packages/ai/src/models.ts:341] [E: packages/ai/src/types.ts:411]。本节点不展开 OpenRouter wire；生成管线见 [subsys.ai.image-generation](../../subsystems/ai/image-generation.md)，模型结构见 [ref.ai.image-models](../../reference/image-models.md) [I]。
+`Models.generateImages()` 是生成图像的 runtime 入口，与输入图像共用 `ImageContent` / `ImageModel` 类型，但不走 CLI `@file` 装配 [E: packages/ai/src/models.ts:346] [E: packages/ai/src/types.ts:413]。本节点不展开 OpenRouter wire；生成管线见 [subsys.ai.image-generation](../../subsystems/ai/image-generation.md)，模型结构见 [ref.ai.image-models](../../reference/image-models.md) [I]。
 
 ## 2 CLI `@file` 图像输入
 
@@ -78,7 +78,7 @@ updated: 4c6fb7cfe8
 
 `processFileArguments()` 对每个 file arg 用 `resolveReadPath` + `resolve()` 得绝对路径，不存在则 `process.exit(1)`，空文件跳过 [E: packages/coding-agent/src/cli/file-processor.ts:32] [E: packages/coding-agent/src/cli/file-processor.ts:38] [E: packages/coding-agent/src/cli/file-processor.ts:39] [E: packages/coding-agent/src/cli/file-processor.ts:44]。`detectSupportedImageMimeTypeFromFile()` 命中则 `processImage()` 生成 `{ type: "image", mimeType, data }`；否则按 UTF-8 读进 `<file>` block [E: packages/coding-agent/src/cli/file-processor.ts:49] [E: packages/coding-agent/src/cli/file-processor.ts:54] [E: packages/coding-agent/src/cli/file-processor.ts:61] [E: packages/coding-agent/src/cli/file-processor.ts:77]。图片仍写一个 text reference：有 processing hints 就放进 `<file>`，否则空 tag [E: packages/coding-agent/src/cli/file-processor.ts:69] [E: packages/coding-agent/src/cli/file-processor.ts:72]。
 
-interactive startup 调 `session.prompt(initialMessage, { images: initialImages })`，print 模式同样 [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:1221] [E: packages/coding-agent/src/modes/print-mode.ts:132]。`AgentSession` 在构造 user message 前走 `_normalizePromptImages()`，再把 text part 与 images 放进同一个 user content array [E: packages/coding-agent/src/core/agent-session.ts:2029] [E: packages/coding-agent/src/core/agent-session.ts:2033] [E: packages/coding-agent/src/core/agent-session.ts:2034]。
+interactive startup 调 `session.prompt(initialMessage, { images: initialImages })`，print 模式同样 [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:1225] [E: packages/coding-agent/src/modes/print-mode.ts:132]。`AgentSession` 在构造 user message 前走 `_normalizePromptImages()`，再把 text part 与 images 放进同一个 user content array [E: packages/coding-agent/src/core/agent-session.ts:2029] [E: packages/coding-agent/src/core/agent-session.ts:2033] [E: packages/coding-agent/src/core/agent-session.ts:2034]。
 
 ## 3 支持格式、转换与 `inputLimits.images.resize`
 
@@ -86,7 +86,7 @@ MIME sniff 读文件前 4100 bytes，识别 JPEG、非 animated PNG、GIF、WEBP
 
 `processImage()` 默认 `autoResizeImages = true` [E: packages/coding-agent/src/utils/image-process.ts:77]。PNG/JPEG/GIF/WEBP 保持 normalized mime；其它已 sniff 格式尝试转 PNG，失败则 `[Image omitted: could not be converted to a supported inline image format.]` [E: packages/coding-agent/src/utils/image-process.ts:33] [E: packages/coding-agent/src/utils/image-process.ts:35] [E: packages/coding-agent/src/utils/image-process.ts:43] [E: packages/coding-agent/src/utils/image-process.ts:55] [E: packages/coding-agent/src/utils/image-process.ts:80] [E: packages/coding-agent/src/utils/image-process.ts:82]。auto resize 开启时把 `options.resizeOptions` 传给 `resizeImage()` [E: packages/coding-agent/src/utils/image-process.ts:86] [E: packages/coding-agent/src/utils/image-process.ts:87]。
 
-`ModelImageResizeOptions` 字段是 `maxWidth` / `maxHeight` / `maxBytes`（base64 payload）/ `jpegQuality` [E: packages/ai/src/types.ts:1073] [E: packages/ai/src/types.ts:1074] [E: packages/ai/src/types.ts:1075] [E: packages/ai/src/types.ts:1077] [E: packages/ai/src/types.ts:1078]。coding-agent in-process 默认 2000×2000、4.5 MiB、jpeg 80 [E: packages/coding-agent/src/utils/image-resize-core.ts:24] [E: packages/coding-agent/src/utils/image-resize-core.ts:25] [E: packages/coding-agent/src/utils/image-resize-core.ts:26] [E: packages/coding-agent/src/utils/image-resize-core.ts:27] [E: packages/coding-agent/src/utils/image-resize-core.ts:28]。生成器 `DEFAULT_IMAGE_RESIZE` 用同一组数字写进 catalog `inputLimits.images.resize`；provider 可收紧，未知 provider 仍保留这组 cache-safe 默认 [E: packages/ai/scripts/generate-models.ts:415] [E: packages/ai/scripts/generate-models.ts:416] [E: packages/ai/scripts/generate-models.ts:417] [E: packages/ai/scripts/generate-models.ts:418] [E: packages/ai/scripts/generate-models.ts:419] [E: packages/ai/scripts/generate-models.ts:1008]。`models.json` 的 `ModelInputLimitsSchema` 同样暴露 `images.resize` [E: packages/coding-agent/src/core/model-config.ts:143] [E: packages/coding-agent/src/core/model-config.ts:151] [E: packages/coding-agent/src/core/model-config.ts:153]。
+`ModelImageResizeOptions` 字段是 `maxWidth` / `maxHeight` / `maxBytes`（base64 payload）/ `jpegQuality` [E: packages/ai/src/types.ts:1075] [E: packages/ai/src/types.ts:1076] [E: packages/ai/src/types.ts:1077] [E: packages/ai/src/types.ts:1079] [E: packages/ai/src/types.ts:1080]。coding-agent in-process 默认 2000×2000、4.5 MiB、jpeg 80 [E: packages/coding-agent/src/utils/image-resize-core.ts:24] [E: packages/coding-agent/src/utils/image-resize-core.ts:25] [E: packages/coding-agent/src/utils/image-resize-core.ts:26] [E: packages/coding-agent/src/utils/image-resize-core.ts:27] [E: packages/coding-agent/src/utils/image-resize-core.ts:28]。生成器 `DEFAULT_IMAGE_RESIZE` 用同一组数字写进 catalog `inputLimits.images.resize`；provider 可收紧，未知 provider 仍保留这组 cache-safe 默认 [E: packages/ai/scripts/generate-models.ts:424] [E: packages/ai/scripts/generate-models.ts:425] [E: packages/ai/scripts/generate-models.ts:426] [E: packages/ai/scripts/generate-models.ts:427] [E: packages/ai/scripts/generate-models.ts:428] [E: packages/ai/scripts/generate-models.ts:1017]。`models.json` 的 `ModelInputLimitsSchema` 同样暴露 `images.resize` [E: packages/coding-agent/src/core/model-config.ts:154] [E: packages/coding-agent/src/core/model-config.ts:162] [E: packages/coding-agent/src/core/model-config.ts:164]。
 
 写入 history 的三条路径都把 `this.model?.inputLimits?.images?.resize`（或 read tool 的 fallback）传给 `processImage`：
 
@@ -122,9 +122,9 @@ native X11（`linux-platform-x11.c`）先 intern `TARGETS`，再把 owner 广告
 
 ## 7 统一 Models：输入图像 vs 生成图像
 
-输入图像是 user/tool `ImageContent`，由有 `input` 含 `"image"` 的 **chat** 模型消费。生成图像是 `type: "image"` 的 `ImageModel`，走 `Models.generateImages()` / `ModelRuntime.generateImages()` [E: packages/ai/src/types.ts:1146] [E: packages/ai/src/models.ts:341]。二者共享 `openrouter` provider 与同一套 credential：OpenRouter 把 `OPENROUTER_IMAGE_MODELS` 和 chat catalog 放进同一个 `createProvider({ models, images: { "openrouter-images": openrouterImagesApi() } })` [E: packages/ai/src/providers/openrouter.ts:23] [E: packages/ai/src/providers/openrouter.ts:25] [E: packages/ai/src/providers/openrouter.ts:32]。
+输入图像是 user/tool `ImageContent`，由有 `input` 含 `"image"` 的 **chat** 模型消费。生成图像是 `type: "image"` 的 `ImageModel`，走 `Models.generateImages()` / `ModelRuntime.generateImages()` [E: packages/ai/src/types.ts:1150] [E: packages/ai/src/models.ts:346]。二者共享 `openrouter` provider 与同一套 credential：OpenRouter 把 `OPENROUTER_IMAGE_MODELS` 和 chat catalog 放进同一个 `createProvider({ models, images: { "openrouter-images": openrouterImagesApi() } })` [E: packages/ai/src/providers/openrouter.ts:23] [E: packages/ai/src/providers/openrouter.ts:25] [E: packages/ai/src/providers/openrouter.ts:32]。
 
-未限定 type 的读取仍 chat-only。`getBuiltinModels` / `Models.getModel` / 模型选择器看到的是 chat 行；图像行要用 `getBuiltinImageModel` / `getModelsOfType("image")` [E: packages/ai/src/providers/all.ts:104] [E: packages/ai/src/models.ts:472] [E: packages/ai/test/images-models.test.ts:374] [E: packages/ai/test/images-models.test.ts:380]。同一 upstream id 可分行，例如 `google/gemini-3-pro-image` 的 chat `api` 是 `openai-completions`，image `api` 是 `openrouter-images` [E: packages/ai/test/images-models.test.ts:400] [E: packages/ai/test/images-models.test.ts:403]。
+未限定 type 的读取仍 chat-only。`getBuiltinModels` / `Models.getModel` / 模型选择器看到的是 chat 行；图像行要用 `getBuiltinImageModel` / `getModelsOfType("image")` [E: packages/ai/src/providers/all.ts:104] [E: packages/ai/src/models.ts:477] [E: packages/ai/test/images-models.test.ts:374] [E: packages/ai/test/images-models.test.ts:380]。同一 upstream id 可分行，例如 `google/gemini-3-pro-image` 的 chat `api` 是 `openai-completions`，image `api` 是 `openrouter-images` [E: packages/ai/test/images-models.test.ts:400] [E: packages/ai/test/images-models.test.ts:403]。
 
 已删除、不要再 cite：`ImagesModels`、`builtinImagesProviders`、`packages/ai/src/images-models.ts`、`image-models.generated.ts`、`providers/openrouter-images.ts` [I]。逐模型 catalog 归 [ref.ai.image-models](../../reference/image-models.md)；哪些 chat 模型声明 `input` 含 image 归 [ref.ai.model-catalog](../../reference/model-catalog.md) [I]。
 

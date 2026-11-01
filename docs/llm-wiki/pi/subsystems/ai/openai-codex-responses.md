@@ -11,6 +11,9 @@ source:
  - packages/ai/src/utils/transcript.ts
  - packages/ai/src/api/simple-options.ts
  - packages/ai/src/types.ts
+ - packages/ai/src/models.ts
+ - packages/ai/src/api/azure-openai-responses.ts
+ - packages/ai/src/api/openai-completions.ts
 symbols:
  - stream
  - OpenAICodexResponsesOptions
@@ -20,7 +23,7 @@ related:
  - subsys.ai.session-resources
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `openai-codex-responses.ts` 是 `pi-ai` 调 ChatGPT Codex Responses backend 的 wire 协议入口: 它把统一 `TranscriptContext`/`StreamOptions` 转成 Codex request, 优先走 WebSocket streaming, 必要时降级 SSE, 再复用 OpenAI Responses shared normalizer 输出 `AssistantMessageEventStream`。已删除的 `deferred-tools.ts` 不再参与本 adapter。
@@ -30,7 +33,7 @@ updated: 4c6fb7cfe8
 - `openai-codex-responses` 的 `stream()` 如何从统一 provider stream 进入 ChatGPT Codex backend?
 - Codex 如何从 `TranscriptContext` 读 system prompt 与 tools?
 - `supportsToolSearch` 怎样把 later tools 编成 `tool_search_*` prefix deferral?
-- `samplingParams` 在 Codex direct stream/complete 是否写入 body?
+- `samplingParams` 与 `samplingParamsByThinkingLevel` 在 Codex direct stream/complete 与 `streamSimple` 是否写入 body?
 - Codex request body 和 headers 与普通 OpenAI Responses 有哪些差异?
 - WebSocket、WebSocket cached context、SSE fallback 的控制流在哪里?
 - Codex wire event 如何转换成普通 Responses stream event, 再转换成 `thinking_*`、`text_*`、`toolcall_*`?
@@ -64,7 +67,11 @@ immediate tools 仍进入 request `tools`。[E: packages/ai/src/api/openai-codex
 
 ## `samplingParams` 不写入 Codex body
 
-`OpenAICodexResponsesOptions` 继承 `StreamOptions.samplingParams`,`streamSimple` 也经 `buildBaseOptions` 把该字段拷进 options。但 `buildRequestBody()` **没有** `Object.assign(body, model.samplingParams, options?.samplingParams)`。因此 Codex 的 direct `stream` / `complete` 与 `streamSimple` 都不会把 samplingParams merge 进 ChatGPT Codex JSON body;这与 OpenAI Responses / Completions / Azure Responses 不同。[E: packages/ai/src/api/openai-codex-responses.ts:79] [E: packages/ai/src/api/openai-codex-responses.ts:511] [E: packages/ai/src/api/simple-options.ts:29] [E: packages/ai/src/api/openai-responses.ts:382] [U]
+`OpenAICodexResponsesOptions` 继承 `StreamOptions`，所以 options 上可以带 `samplingParams`。`streamSimple` 仍调用 `buildBaseOptions`，该函数会按 `model.samplingParams`、`samplingParamsByThinkingLevel` 的有效 level、request `samplingParams` 合并，并把结果放进 options。[E: packages/ai/src/api/openai-codex-responses.ts:79] [E: packages/ai/src/api/openai-codex-responses.ts:511] [E: packages/ai/src/api/simple-options.ts:32] [E: packages/ai/src/api/simple-options.ts:42]
+
+`buildRequestBody` 从固定字段组装 `body`，再按 options 写入 `temperature`、`service_tier`、`tools`、`reasoning`，然后 `return body`。函数体内没有 `resolveSamplingParams`，也没有把 `samplingParams` 或 `samplingParamsByThinkingLevel` 赋给 body。因此 Codex 的 direct `stream` / `complete` 与 `streamSimple` 都不会把 thinking-level sampling 发到 ChatGPT Codex JSON body。`Models.complete` 只是 `stream().result()`，走的仍是这个 body。[E: packages/ai/src/api/openai-codex-responses.ts:553] [E: packages/ai/src/api/openai-codex-responses.ts:566] [E: packages/ai/src/api/openai-codex-responses.ts:582] [E: packages/ai/src/api/openai-codex-responses.ts:599] [E: packages/ai/src/models.ts:897]
+
+OpenAI Responses、Completions、Azure Responses 的 `buildParams` 会 `resolveSamplingParams` 再 `Object.assign`。Codex 这条路径不这么做。[E: packages/ai/src/api/openai-responses.ts:385] [E: packages/ai/src/api/openai-completions.ts:1006] [E: packages/ai/src/api/azure-openai-responses.ts:245]
 
 ## Off reasoning
 
@@ -79,7 +86,7 @@ immediate tools 仍进入 request `tools`。[E: packages/ai/src/api/openai-codex
 1. `stream@packages/ai/src/api/openai-codex-responses.ts:237` 初始化输出对象后调用 `buildRequestBody()`, 允许 `options.onPayload` inspect/replace body, 用 `sessionId` 或 random request id 生成 WebSocket request id, 并序列化 body。[E: packages/ai/src/api/openai-codex-responses.ts:246] [E: packages/ai/src/api/openai-codex-responses.ts:277] [E: packages/ai/src/api/openai-codex-responses.ts:278] [E: packages/ai/src/api/openai-codex-responses.ts:291]
 2. 当 `transport !== "sse"` 且本 session 未被标记 WebSocket fallback active, `stream()` 调 `processWebSocketStream()`; WebSocket 成功完成后 push `done` 并 `stream.end()`, 不再进入 SSE path。[E: packages/ai/src/api/openai-codex-responses.ts:294] [E: packages/ai/src/api/openai-codex-responses.ts:301]
 3. WebSocket failure 在首个 message stream event 之前可降级到 SSE; 如果已经开始 emit WebSocket events, 或错误是非 connection-limit 的 Codex API/protocol error, 则抛出错误。
-4. SSE path 会先尝试把 request body 做 zstd 压缩并设置 `content-encoding: zstd`,不可用时回退 JSON 字符串;随后 POST `resolveCodexUrl(model.baseUrl)`, custom fetch 只注入这条 SSE path;公开 contract 明确 fetch 不影响 WebSocket transport。[E: packages/ai/src/types.ts:142]
+4. SSE path 会先尝试把 request body 做 zstd 压缩并设置 `content-encoding: zstd`,不可用时回退 JSON 字符串;随后 POST `resolveCodexUrl(model.baseUrl)`, custom fetch 只注入这条 SSE path;公开 contract 明确 fetch 不影响 WebSocket transport。[E: packages/ai/src/types.ts:144]
 5. `processStream()` 把 SSE bytes 交给 `parseSSE()`, 再交给 `mapCodexEvents(..., onProviderStreamEvent)`, 最后交给 `processResponsesStream()`。[E: packages/ai/src/api/openai-codex-responses.ts:668] [E: packages/ai/src/api/openai-codex-responses.ts:669]
 6. `processWebSocketStream()` 先 `acquireWebSocket()`, 再 `socket.send(JSON.stringify({ type: "response.create", ...requestBody }))`, 然后把 `parseWebSocket()` + `mapCodexEvents(..., onProviderStreamEvent)` 交给 `processResponsesStream()`。[E: packages/ai/src/api/openai-codex-responses.ts:1542] [E: packages/ai/src/api/openai-codex-responses.ts:1543] [E: packages/ai/src/api/openai-codex-responses.ts:1549]
 7. `mapCodexEvents()` 在 yield 之前 `await onProviderStreamEvent?.(event, model)`; 把 Codex terminal variants `response.done`、`response.completed`、`response.incomplete` 统一 yield 为 `response.completed`。[E: packages/ai/src/api/openai-codex-responses.ts:751]
@@ -96,7 +103,7 @@ WebSocket cached continuation 保持 `store: false` 的 base body, 并通过 con
 
 普通 OpenAI Responses 的 request builder 调用默认 `convertResponsesMessages()` 时可把 system prompt 放进 Responses `input` 的 developer/system role; Codex request builder 调 `convertResponsesMessages(..., { includeSystemPrompt: false })`, 再把 system prompt 放到 top-level `instructions`。[E: packages/ai/src/api/openai-codex-responses.ts:542] [E: packages/ai/src/api/openai-codex-responses.ts:543] [E: packages/ai/src/api/openai-codex-responses.ts:553]
 
-普通 OpenAI Responses 的 `buildParams` 末尾 merge `samplingParams`; Codex `buildRequestBody` 不 merge。[E: packages/ai/src/api/openai-responses.ts:382] [I]
+普通 OpenAI Responses 的 `buildParams` 末尾 `resolveSamplingParams` 再 `Object.assign`；Codex `buildRequestBody` 在 `return body` 前不读取 `samplingParams`。[E: packages/ai/src/api/openai-responses.ts:385] [E: packages/ai/src/api/openai-codex-responses.ts:599]
 
 Codex headers are ChatGPT-specific: base headers extract account id from JWT, set `chatgpt-account-id`, `originator: pi`, and user agent; SSE adds `OpenAI-Beta: responses=experimental`, while WebSocket uses `responses_websockets` beta 和 per-request `session-id`/`x-client-request-id`。[E: packages/ai/src/api/openai-codex-responses.ts:1654] [E: packages/ai/src/api/openai-codex-responses.ts:1655] [E: packages/ai/src/api/openai-codex-responses.ts:1656] [E: packages/ai/src/api/openai-codex-responses.ts:1669] [E: packages/ai/src/api/openai-codex-responses.ts:1694] [E: packages/ai/src/api/openai-codex-responses.ts:1695]
 
@@ -121,6 +128,9 @@ Codex headers are ChatGPT-specific: base headers extract account id from JWT, se
 - packages/ai/src/utils/transcript.ts
 - packages/ai/src/api/simple-options.ts
 - packages/ai/src/types.ts
+- packages/ai/src/models.ts
+- packages/ai/src/api/azure-openai-responses.ts
+- packages/ai/src/api/openai-completions.ts
 
 ## 相关
 

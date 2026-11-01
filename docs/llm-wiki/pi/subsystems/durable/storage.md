@@ -58,7 +58,7 @@ related:
   - subsys.chord.runtime
 evidence: explicit
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 > `@earendil-works/pi-durable` 的 `Storage` 有三份 shipped 实现：detached `MemoryStorage`、portable `JsonlStorage`（`fsync` 默认 `false`）、portable `SqliteStorage`（**异步** `SqliteDatabase` facade；Node 适配 WAL + `synchronous = NORMAL`）。JSONL / SQLite 的 Node 绑定走子路径 `storage/jsonl/node` 与 `storage/sqlite/node`。这套 backend **不是** coding-agent `SessionManager` JSONL。
@@ -103,29 +103,29 @@ package exports 把存储拆成显式 subpath：
 - `packages/durable/src/storage/sqlite/database.ts`：**异步** `SqliteDatabase` / `SqliteExecutor` facade。[E: packages/durable/src/storage/sqlite/database.ts:11] [E: packages/durable/src/storage/sqlite/database.ts:35]
 - `packages/durable/src/storage/sqlite/storage.ts`：`SqliteStorage.open()` / `commit()`。[E: packages/durable/src/storage/sqlite/storage.ts:144] [E: packages/durable/src/storage/sqlite/storage.ts:162]
 - `packages/durable/src/storage/sqlite/node.ts`：WAL / `synchronous = NORMAL` / checkpoint。[E: packages/durable/src/storage/sqlite/node.ts:190] [E: packages/durable/src/storage/sqlite/node.ts:191] [E: packages/durable/src/storage/sqlite/node.ts:167]
-- `packages/durable/src/testing/index.ts`：`registerStorageConformance`、`createStorageConformance`、benchmark exports。[E: packages/durable/src/testing/index.ts:2] [E: packages/durable/src/testing/index.ts:15]
+- `packages/durable/src/testing/index.ts`：`registerStorageConformance`、`createStorageConformance`、benchmark exports。[E: packages/durable/src/testing/index.ts:3] [E: packages/durable/src/testing/index.ts:17] [E: packages/durable/src/testing/index.ts:12]
 
 ## 数据模型
 
 ### branded ID 铸造
 
-三份 backend 的 `mintId<I extends Id<string>>()` 都返回 `idFromNumber<I>(…)`，不直接把裸 `number` 交给 Session。[E: packages/durable/src/storage/memory.ts:397] [E: packages/durable/src/storage/memory.ts:400] [E: packages/durable/src/storage/sqlite/storage.ts:218] [E: packages/durable/src/storage/sqlite/storage.ts:221] JSONL 转调内部 `MemoryStorage.mintId`。[E: packages/durable/src/storage/jsonl/storage.ts:307] `prepareCommit` / SQLite `commit` 用 `seqFromNumber` 给 commit 序号打 `Seq` brand。[E: packages/durable/src/storage/memory.ts:244] [E: packages/durable/src/storage/sqlite/storage.ts:204] JSONL recover 也会对 sidecar 文件名里的数字 `idFromNumber<TaskId>` / `DocumentId`。[E: packages/durable/src/storage/jsonl/storage.ts:734] [E: packages/durable/src/storage/jsonl/storage.ts:737]
+三份 backend 的 `mintId<I extends Id<string>>()` 都返回 `idFromNumber<I>(…)`，不直接把裸 `number` 交给 Session。[E: packages/durable/src/storage/memory.ts:410] [E: packages/durable/src/storage/memory.ts:413] [E: packages/durable/src/storage/sqlite/storage.ts:187] [E: packages/durable/src/storage/sqlite/storage.ts:190] JSONL 转调内部 `MemoryStorage.mintId`。[E: packages/durable/src/storage/jsonl/storage.ts:309] `prepareCommit` / SQLite `commit` 用 `seqFromNumber` 给 commit 序号打 `Seq` brand。[E: packages/durable/src/storage/memory.ts:250] [E: packages/durable/src/storage/sqlite/storage.ts:171] JSONL recover 也会对 sidecar 文件名里的数字 `idFromNumber<TaskId>` / `DocumentId`。[E: packages/durable/src/storage/jsonl/storage.ts:739] [E: packages/durable/src/storage/jsonl/storage.ts:742]
 
 ### `MemoryStorage`
 
 完全在进程内实现 `Storage`。读写都 `clone()`，以匹配序列化 backend 的所有权边界，而不是做额外 validation。[E: packages/durable/src/storage/memory.ts:219] `nextId` 从 `2` 起（ID `1` 留给 `ROOT_CONVERSATION_ID`），`nextSeq` 从 `1` 起。[E: packages/durable/src/storage/memory.ts:241] [E: packages/durable/src/storage/memory.ts:242]
 
-`prepareCommit(writes)` 先 clone/freeze、校验 global ID 与 document actions，再返回 `{ seq, writes, apply() }`；`apply()` 才改 observable state。[E: packages/durable/src/storage/memory.ts:250] 普通 `commit()` 就是 `prepareCommit(writes).apply()`。[E: packages/durable/src/storage/memory.ts:245] JSONL 复用这条 prepare 路径，先把 marker 写到磁盘再 `apply()`。
+`prepareCommit(writes)` 先 clone/freeze、校验 global ID 与 document actions，再返回 `{ seq, writes, apply() }`；`apply()` 才改 observable state。[E: packages/durable/src/storage/memory.ts:250] 普通 `commit()` 就是 `prepareCommit(writes).apply()`。[E: packages/durable/src/storage/memory.ts:246] JSONL 复用这条 prepare 路径，先把 marker 写到磁盘再 `apply()`。
 
 ### `JsonlStorage`
 
-portable JSONL：持有一份内部 `MemoryStorage`，目录里写 `main.jsonl` 与 `doc-<id>.jsonl` / `task-<id>.jsonl` sidecar。[E: packages/durable/src/storage/jsonl/storage.ts:29] [E: packages/durable/src/storage/jsonl/storage.ts:100] [E: packages/durable/src/storage/jsonl/storage.ts:246] 打开时需要 `FileSystem` capability（`@earendil-works/pi-durable/env`），`open()` 递归建目录、recover 已有 marker。[E: packages/durable/src/env/index.ts:96] [E: packages/durable/src/storage/jsonl/storage.ts:260] [E: packages/durable/src/storage/jsonl/storage.ts:273]
+portable JSONL：持有一份内部 `MemoryStorage`，目录里写 `main.jsonl` 与 `doc-<id>.jsonl` / `task-<id>.jsonl` sidecar。[E: packages/durable/src/storage/jsonl/storage.ts:29] [E: packages/durable/src/storage/jsonl/storage.ts:100] [E: packages/durable/src/storage/jsonl/storage.ts:246] 打开时需要 `FileSystem` capability（`@earendil-works/pi-durable/env`），`open()` 递归建目录、recover 已有 marker。[E: packages/durable/src/env/index.ts:171] [E: packages/durable/src/storage/jsonl/storage.ts:260] [E: packages/durable/src/storage/jsonl/storage.ts:273]
 
 `JsonlStorageOptions.fsync` 默认 `false`：constructor 写 `this.fsync = options.fsync ?? false`。[E: packages/durable/src/storage/jsonl/storage.ts:78] [E: packages/durable/src/storage/jsonl/storage.ts:256] `fsync: true` 时，先 `flushFile` 每个受影响 sidecar，再 append `main.jsonl` 的 commit marker。[E: packages/durable/src/storage/jsonl/storage.ts:294] [E: packages/durable/src/storage/jsonl/storage.ts:300] reclaim 前也会 `flushFile(mainPath)`，临时 sidecar 在 rename 前 flush。[E: packages/durable/src/storage/jsonl/storage.ts:509] [E: packages/durable/src/storage/jsonl/storage.ts:527]
 
 `openNodeJsonlStorage(directory, context, options?)` 用 `NodeExecutionEnv` 调 `JsonlStorage.open`。[E: packages/durable/src/storage/jsonl/node.ts:6] [E: packages/durable/src/storage/jsonl/node.ts:11] **第二个**参数是 Chord `Context`（典型调用传 `BACKGROUND_CONTEXT`）；第三个才是 `JsonlStorageOptions`。[E: packages/durable/src/storage/jsonl/node.ts:8] [E: packages/durable/src/storage/jsonl/node.ts:9]
 
-源码不实现跨进程 file lock。JSONL 与 SQLite 都要求 **一个** owner 串行化对该目录 / 文件的 writes；`mintId()` 是实例内存计数器，跨进程 ID allocation 不支持。[E: packages/durable/README.md:527] [E: packages/durable/src/storage/memory.ts:410] SQLite Node adapter 只对 competing file lock 设了 `busyTimeoutMs`（默认 5_000 ms），那不是 ID 分配协议。[E: packages/durable/src/storage/sqlite/node.ts:13] [E: packages/durable/src/storage/sqlite/node.ts:17]
+源码不实现跨进程 file lock。JSONL 与 SQLite 都要求 **一个** owner 串行化对该目录 / 文件的 writes；`mintId()` 是实例内存计数器，跨进程 ID allocation 不支持。[E: packages/durable/README.md:543] [E: packages/durable/src/storage/memory.ts:410] SQLite Node adapter 只对 competing file lock 设了 `busyTimeoutMs`（默认 5_000 ms），那不是 ID 分配协议。[E: packages/durable/src/storage/sqlite/node.ts:13] [E: packages/durable/src/storage/sqlite/node.ts:17]
 
 ### 异步 `SqliteDatabase`
 
@@ -133,7 +133,7 @@ portable 核心吃 **异步** `SqliteDatabase` facade：`exec` / `run` / `get` /
 
 `transaction(callback)` 把 callback 接到 transaction handle；callback 内的工作必须用该 handle，handle 在 callback settle 后失效。[E: packages/durable/src/storage/sqlite/database.ts:36] Node adapter 用 `SerialOperationQueue` 排队无关操作与其它 transaction，直到当前事务结束——因此在 callback 里再调 `database.transaction()` / `close()` 会等待自己，永不 settle。[E: packages/durable/src/storage/sqlite/node.ts:27] [E: packages/durable/src/storage/sqlite/node.ts:140] callback reject 时 Node adapter 先 `ROLLBACK` 再以同一 error reject；rollback 失败则 `AggregateError`。[E: packages/durable/src/storage/sqlite/node.ts:152] [E: packages/durable/src/storage/sqlite/node.ts:154]
 
-设计目标是 Node、Bun、Cloudflare Durable Object SQLite：异步 facade 让 adapter 可以在 harness runtime 之外执行 SQL。[E: packages/durable/src/storage/sqlite/database.ts:36] [E: packages/durable/README.md:527]
+设计目标是 Node、Bun、Cloudflare Durable Object SQLite：异步 facade 让 adapter 可以在 harness runtime 之外执行 SQL。[E: packages/durable/src/storage/sqlite/database.ts:36] [E: packages/durable/README.md:543]
 
 `SqliteStorage.open(db)` 先 `applySqliteMigrations(db)`，再读 `durable_metadata`。[E: packages/durable/src/storage/sqlite/storage.ts:144] [E: packages/durable/src/storage/sqlite/storage.ts:146] 初始 schema 插入 `next_id = '2'`、`next_seq = 1`；`CURRENT_SQLITE_SCHEMA_VERSION` 来自 `SQLITE_MIGRATIONS` 最后一项（现在是 version 1）。[E: packages/durable/src/storage/sqlite/migrations.ts:15] [E: packages/durable/src/storage/sqlite/migrations.ts:88] [E: packages/durable/src/storage/sqlite/migrations.ts:90]
 
@@ -151,7 +151,7 @@ portable 核心吃 **异步** `SqliteDatabase` facade：`exec` / `run` / `get` /
 
 `NodeSqliteDatabase.close()` 先 `PRAGMA wal_checkpoint(TRUNCATE)` 再 `database.close()`。[E: packages/durable/src/storage/sqlite/node.ts:167] [E: packages/durable/src/storage/sqlite/node.ts:169] `openNodeSqliteStorage(path, options?)` 是 `SqliteStorage.open(await openNodeSqliteDatabase(...))`，**不**接收 `Context`。[E: packages/durable/src/storage/sqlite/node.ts:205] [E: packages/durable/src/storage/sqlite/node.ts:209]
 
-`synchronous = NORMAL` 下，已 acknowledge 的 commit 能挺过进程崩溃；掉电 / host failure 仍可能丢掉最新 commits。这是 adapter 选择，不是 `Storage` 契约保证。[E: packages/durable/README.md:524]
+`synchronous = NORMAL` 下，已 acknowledge 的 commit 能挺过进程崩溃；掉电 / host failure 仍可能丢掉最新 commits。这是 adapter 选择，不是 `Storage` 契约保证。[E: packages/durable/README.md:540]
 
 ## 控制流
 
@@ -164,7 +164,7 @@ portable 核心吃 **异步** `SqliteDatabase` facade：`exec` / `run` / `get` /
 
 ## 设计动机与权衡
 
-JSONL 把大 payload（live task、document content）放到 sidecar，`main.jsonl` 只留 commit marker 与 ordinal，recover 时以 marker 为准确认 sidecar 记录。[E: packages/durable/src/storage/jsonl/storage.ts:42] `fsync` 默认关闭，避免每个 commit 都 flush；需要 marker 前 sidecar 持久化时再打开。[E: packages/durable/src/storage/jsonl/storage.ts:256] [E: packages/durable/README.md:525]
+JSONL 把大 payload（live task、document content）放到 sidecar，`main.jsonl` 只留 commit marker 与 ordinal，recover 时以 marker 为准确认 sidecar 记录。[E: packages/durable/src/storage/jsonl/storage.ts:42] `fsync` 默认关闭，避免每个 commit 都 flush；需要 marker 前 sidecar 持久化时再打开。[E: packages/durable/src/storage/jsonl/storage.ts:256] [E: packages/durable/README.md:541]
 
 SQLite 核心保持 **async** facade，这样 Bun / DO 可以不引入 Node `node:sqlite`，也可以把 SQL 执行放到 runtime 之外。[E: packages/durable/src/storage/sqlite/database.ts:36] Node 适配显式选 WAL + `NORMAL`：承认掉电窗口，换取默认吞吐。[E: packages/durable/src/storage/sqlite/node.ts:190] [E: packages/durable/src/storage/sqlite/node.ts:191]
 
@@ -173,7 +173,7 @@ SQLite 核心保持 **async** facade，这样 Bun / DO 可以不引入 Node `nod
 ## gotcha
 
 - JSONL append sidecar 或 main marker 失败会 `poison`：之后必须 reopen，错误类型 `JsonlStoragePoisonedError`。[E: packages/durable/src/storage/jsonl/storage.ts:88] [E: packages/durable/src/storage/jsonl/storage.ts:836]
-- `mintId()` 在 Memory / SQLite 上都是实例字段 `nextId++`，commit 时才把看到的最大 ID 写回。两个进程打开同一文件会分配冲突。[E: packages/durable/src/storage/memory.ts:410] [E: packages/durable/src/storage/sqlite/storage.ts:187]
+- `mintId()` 在 Memory / SQLite 上都是实例字段 `nextId++`，commit 时才把看到的最大 ID 写回。两个进程打开同一文件会分配冲突。[E: packages/durable/src/storage/memory.ts:413] [E: packages/durable/src/storage/sqlite/storage.ts:190]
 - Node SQLite transaction callback **就是** async：`await callback(new NodeSqliteTransaction(...))`。不要再写成“callback 必须同步 / thenable 抛 TypeError”——那是旧同步 facade。[E: packages/durable/src/storage/sqlite/node.ts:145] [E: packages/durable/src/storage/sqlite/database.ts:36]
 - 不要把本包的 `openNodeJsonlStorage("./session")` 目录当成 `~/.pi/agent/sessions/*.jsonl`。产品会话文件仍由 coding-agent `SessionManager` 管理。[E: packages/coding-agent/src/core/session-manager.ts:41]
 - 不要把 durable SQLite 表（`durable_metadata` / `conversations` / `entries` / `documents`）写成其它包的 session schema。[E: packages/durable/src/storage/sqlite/migrations.ts:10]
@@ -182,9 +182,9 @@ SQLite 核心保持 **async** facade，这样 Bun / DO 可以不引入 Node `nod
 
 `@earendil-works/pi-durable/testing` 导出：
 
-- `registerStorageConformance(runner, name, withStorage)`：接受 Vitest/Jest 风格 `{ describe, expect, it }`，内部 `createExpectAssertions` + `createStorageConformance`。[E: packages/durable/src/testing/runner.ts:12] [E: packages/durable/src/testing/index.ts:2]
-- `createStorageConformance({ assertions, withStorage })`：runner-independent cases。`withStorage` 必须恰好 `await use(storage)` 一次。[E: packages/durable/src/testing/storage-conformance.ts:91] [E: packages/durable/src/testing/types.ts:12]
-- `seedStorageBenchmark` / `seedStorageWriteBenchmark` / `STORAGE_READ_BENCHMARKS` / `STORAGE_WRITE_BENCHMARKS` / `STORAGE_MEMORY_SCALES`。[E: packages/durable/src/testing/index.ts:11] [E: packages/durable/src/testing/storage-benchmark.ts:88] [E: packages/durable/src/testing/storage-benchmark.ts:284] [E: packages/durable/src/testing/storage-benchmark.ts:409]
+- `registerStorageConformance(runner, name, withStorage)`：接受 Vitest/Jest 风格 `{ describe, expect, it }`，内部 `createExpectAssertions` + `createStorageConformance`。[E: packages/durable/src/testing/runner.ts:13] [E: packages/durable/src/testing/index.ts:3]
+- `createStorageConformance({ assertions, withStorage })`：runner-independent cases。`withStorage` 必须恰好 `await use(storage)` 一次。[E: packages/durable/src/testing/storage-conformance.ts:91] [E: packages/durable/src/testing/types.ts:13]
+- `seedStorageBenchmark` / `seedStorageWriteBenchmark` / `STORAGE_READ_BENCHMARKS` / `STORAGE_WRITE_BENCHMARKS` / `STORAGE_MEMORY_SCALES`。[E: packages/durable/src/testing/index.ts:12] [E: packages/durable/src/testing/storage-benchmark.ts:88] [E: packages/durable/src/testing/storage-benchmark.ts:284] [E: packages/durable/src/testing/storage-benchmark.ts:409]
 
 内置适配器用同一套 cases 注册：
 

@@ -9,7 +9,7 @@ symbols: []
 related: []
 evidence: unknown
 status: verified
-updated: 4c6fb7cfe8
+updated: b9ab918c62
 ---
 
 # 不确定项日志([U] 汇总)
@@ -2223,6 +2223,41 @@ Source at `packages/coding-agent/src/core/extensions/types.ts` `on()` overloads 
 project_trust, resources_discover, session_start, session_info_changed, session_before_switch, session_before_fork, session_before_compact, session_compact, session_compact_failed, session_shutdown, session_before_tree, session_tree, context, before_provider_request, before_provider_headers, after_provider_response, before_agent_start, agent_start, agent_end, agent_settled, ui_prompt_start, ui_prompt_end, turn_start, turn_end, message_start, message_update, message_end, tool_execution_start, tool_execution_update, tool_execution_end, model_select, thinking_level_select, tool_call, tool_result, user_bash, input.
 
 Catalog title and enumeration follow source (36). Did not drop events to match the lead count.
+
+## update-b9ab918c62-azure
+
+# uncertainty-update-b9ab918c62-azure
+
+Node: `subsys.ai.azure-openai-responses`
+
+- [U] 本 checkout 没有 `packages/ai/src/providers/data/azure.json`。`pi/.gitignore` 忽略 `packages/ai/src/providers/data/`。`AZURE_MODELS` 在运行时从这份未入库 JSON 摊平，本节点没有重读生成后的逐模型行。`azure/deepseek-v4-pro` 的 `api`、`provider`、`baseUrl`、cost、compat，以及 `applyThinkingLevelMetadata` 在 `thinkingLevelMap === undefined` 时套用 `AZURE_DEEPSEEK_V4_THINKING_LEVEL_MAP` 的规则，以 `packages/ai/scripts/generate-models.ts` 为准。若生成过程中 `applyModelsDevReasoningOptionMetadata` 先写入 thinking map，Azure 专用 map 不会再套；本文件的 `recordModelsDevReasoningOptions` 调用没有把 provider 写成 `"azure"` 或 `"deepseek"`。
+
+## update-b9ab918c62-durable
+
+# uncertainty-update-b9ab918c62-durable
+
+本批：`subsys.durable.runtime`、`subsys.durable.harness`、`subsys.durable.storage`。`updated: b9ab918c62`，`status: draft`。
+
+未安装上游 `node_modules`，没有跑 `packages/durable` 的 vitest、env conformance 或 storage conformance，不宣称这些测试在本机通过。[U]
+
+## [I]
+
+- `FileWatcher` / `WatchChange` 的可靠性说明（`native` 大约两秒内上报、`paths` 可多余但健康时不漏、`polling` 可能错过两次快照之间被撤销的变更、返回 watcher 时覆盖已建立）写在 `packages/durable/src/env/index.ts` 的接口注释里。节点里标了 [I]；模式选择、500 ms macOS rescan、`overflow` / `error` 交付用代码行 [E]。
+- Windows `openBinaryReader` 的 `noFollow` 先 `lstat` 再打开。源码注释写明这次检查不是 race-free。
+- `Seq` “严格递增、允许 gap”来自 `types.ts` 上 `Seq` 的类型注释。
+- `@earendil-works/pi-durable/testing` 现在还导出 `createEnvConformance` / `registerEnvConformance`（`packages/durable/src/testing/index.ts` 第 2–3 行）。storage 节点只重落了漂移行号，没有把 env conformance 写进去。
+
+## [U]
+
+- 自定义 `ExecutionEnv` 若实现 `ShellExecOptions.window`，省略量是否满足 `OutputBuffer` 对 `skipped` 的约定（略过部分比窗口至少多一个字节或一行），本 filler 未跑 `createEnvConformance`。`NodeExecutionEnv.exec` 的 `onOutput` 第三参只带 `{ stream }`。
+
+## update-b9ab918c62-providers
+
+# uncertainty-update-b9ab918c62-providers
+
+- `packages/ai/src/providers/data/azure.json` 不在当前树里。catalog 里 Azure 模型如何分成 `azure-openai-responses` 与 `openai-completions`，依据是 `scripts/generate-models.ts` 的复制逻辑，不是读已生成的 json。
+- `azureStreams()` / `lazyStream` / `resolveAzureBaseUrl` 只包住 `openai-completions`。`azure-openai-responses` 直接走 `azureOpenAIResponsesApi()`，endpoint 解析在 `api/azure-openai-responses.ts` 的异步函数里，这四页没有把那条也写成 `lazyStream`。
+- coding-agent CHANGELOG 1.0.3 写旧 Azure 会话恢复后 prompt cache 不复用。`model-resolver.ts` 只证明 `restoreModelFromSession` 不把 `azure-openai-responses` 改写成 `azure`，provider map 没有该 id 时走通用模型回落。cache 是否复用没有对应源码行，所以没写进节点。
 
 ## update-bbb61e34aa-jsonl-storage
 
