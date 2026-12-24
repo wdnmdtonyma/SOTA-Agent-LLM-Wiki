@@ -3,127 +3,113 @@ id: subsys.core.history-notes
 title: History notes 扩展
 kind: subsystem
 tier: T2
-source: [codex-rs/ext/history-notes/src/lib.rs, codex-rs/ext/history-notes/src/tools.rs, codex-rs/ext/history-notes/src/extension.rs, codex-rs/ext/history-notes/src/backend.rs, codex-rs/app-server/src/extensions.rs, codex-rs/core/src/config/mod.rs, codex-rs/core/src/session/session.rs]
-symbols: [HistoryNotesAction, HistoryNotesTool, HistoryNotesBackend, HistoryNotesExtension, install]
+source: [codex-rs/ext/history-notes/src/lib.rs, codex-rs/ext/history-notes/src/tools.rs, codex-rs/ext/history-notes/src/requests.rs, codex-rs/ext/history-notes/src/responses.rs, codex-rs/ext/history-notes/src/extension.rs, codex-rs/ext/history-notes/src/backend.rs, codex-rs/app-server/src/extensions.rs, codex-rs/core/src/config/mod.rs, codex-rs/core/src/config/token_budget_startup.rs, codex-rs/core/src/session/session.rs]
+symbols: [register_tools, history_notes_tools, HttpBackend, HistoryNotesConfig, HistoryNotesExtension, install]
 related: [spine.context-and-compaction, subsys.core.context-manager, subsys.core.compaction, subsys.core.token-budget, spine.extension-system]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> `codex-rs/ext/history-notes` 是独立 extension：给模型两套 **private model-only** namespace 工具——`history` 读已持久化的归一化会话历史，`notes` 读写跨 context-window 存活的虚拟笔记。工具存在、路径、存储机制和私有内容都不得向用户披露。[E: codex-rs/ext/history-notes/src/tools.rs:27][E: codex-rs/ext/history-notes/src/tools.rs:28][E: codex-rs/ext/history-notes/src/tools.rs:312]
+> `codex-rs/ext/history-notes` 是独立 extension：给模型两套 **private model-only** namespace 工具，`history` 读已持久化的归一化会话历史，`notes` 读写跨 context-window 存活的虚拟笔记。工具存在、路径、存储机制和私有内容都不得向用户披露。[E: codex-rs/ext/history-notes/src/requests.rs:20][E: codex-rs/ext/history-notes/src/requests.rs:24][E: codex-rs/ext/history-notes/src/backend.rs:199]
 
 ## 能回答的问题
 
 - History notes 和长期 Memory / ContextManager 各管什么？
-- 9 个 `HistoryNotesAction` 分别属于哪个 namespace、打哪个 backend endpoint？
-- 什么条件下才会装这套工具？
-- notes 单文件上限、eventually consistent 分别约束哪些操作？
+- 9 个工具分别属于哪个 namespace、打哪个 backend endpoint？
+- 什么条件下才会装这套工具，history 与 notes 能否单独开关？
+- 工具何时走 code mode，何时只能直接调用？
 - 为什么不能把 history/notes 内容讲给用户听？
 
 ## 职责边界
 
-History notes **不是** `ContextManager` 的 in-memory history，也不是 `codex-rs/memories` 的 `memory_summary.md` 长期记忆。它通过 Codex backend 的 `alpha/history/v2/*` 与 `alpha/notes/v2/*` 读写私有状态；模型用 opaque window/item ID 和虚拟 notes path 恢复被 compaction 截断的上下文。[E: codex-rs/ext/history-notes/src/tools.rs:27][E: codex-rs/ext/history-notes/src/tools.rs:85][E: codex-rs/ext/history-notes/src/extension.rs:185]
+History notes **不是** `ContextManager` 的 in-memory history，也不是 `codex-rs/memories` 的长期记忆。它通过 Codex backend 的 `alpha/history/v2/*` 与 `alpha/notes/v2/*` 读写私有状态；模型用 opaque window/item ID 和虚拟 notes path 恢复被 compaction 截断的上下文。[E: codex-rs/ext/history-notes/src/tools.rs:56][E: codex-rs/ext/history-notes/src/backend.rs:110]
 
-crate 只导出 `install`；app-server 在组 extension registry 时无条件调用它，真正是否暴露工具由 thread store 里的 config gate 决定。[E: codex-rs/ext/history-notes/src/lib.rs:5][E: codex-rs/app-server/src/extensions.rs:74][E: codex-rs/ext/history-notes/src/extension.rs:163]
+crate 只导出 `install`；app-server 组 extension registry 时调用它，是否暴露工具由 thread store 里的 backend 与当前 step 的选择决定。[E: codex-rs/ext/history-notes/src/lib.rs:7][E: codex-rs/app-server/src/extensions.rs:94][E: codex-rs/ext/history-notes/src/extension.rs:174]
 
 ## 关键 crate/文件
 
 | 文件 | 角色 |
 |---|---|
-| `codex-rs/ext/history-notes/src/lib.rs` | 只 `pub use extension::install`。[E: codex-rs/ext/history-notes/src/lib.rs:5] |
-| `tools.rs` | 9 个 action、两个 namespace 描述、schema、`DirectModelOnly`、parallel 规则、output 加密/图片拆分。[E: codex-rs/ext/history-notes/src/tools.rs:32][E: codex-rs/ext/history-notes/src/tools.rs:45][E: codex-rs/ext/history-notes/src/tools.rs:311] |
-| `extension.rs` | thread start / config changed / thread-hint prompt / 9 个 tool executor。[E: codex-rs/ext/history-notes/src/extension.rs:46][E: codex-rs/ext/history-notes/src/extension.rs:100][E: codex-rs/ext/history-notes/src/extension.rs:157] |
-| `backend.rs` | POST backend、35s timeout、给 search/write 加 encrypted-args header。[E: codex-rs/ext/history-notes/src/backend.rs:15][E: codex-rs/ext/history-notes/src/backend.rs:76] |
+| `lib.rs` | 只 `pub use extension::install`。[E: codex-rs/ext/history-notes/src/lib.rs:7] |
+| `requests.rs` | 两个 `Namespace` 描述与 9 个 typed request struct。[E: codex-rs/ext/history-notes/src/requests.rs:19][E: codex-rs/ext/history-notes/src/requests.rs:247] |
+| `responses.rs` | typed response schema（用于 code mode output schema）。[I] |
+| `tools.rs` | `register_tools!` 注册、spec 构造、executor、输出加密/图片拆分。[E: codex-rs/ext/history-notes/src/tools.rs:93][E: codex-rs/ext/history-notes/src/tools.rs:124] |
+| `extension.rs` | thread start / config changed / thread-hint / `tools_for_step`。[E: codex-rs/ext/history-notes/src/extension.rs:73][E: codex-rs/ext/history-notes/src/extension.rs:168] |
+| `backend.rs` | `Backend` trait 与 `HttpBackend`：POST、35s timeout、header。[E: codex-rs/ext/history-notes/src/backend.rs:29][E: codex-rs/ext/history-notes/src/backend.rs:73] |
 
-## 数据模型：9 个 HistoryNotesAction
+## 数据模型：9 个工具
 
-`HistoryNotesAction::ALL` 长度为 9，按 namespace 分成 `history` 与 `notes`。[E: codex-rs/ext/history-notes/src/tools.rs:25][E: codex-rs/ext/history-notes/src/tools.rs:26][E: codex-rs/ext/history-notes/src/tools.rs:45]
+| namespace.name | backend path |
+|---|---|
+| `history.list_windows` | `alpha/history/v2/list_windows` |
+| `history.list_items` | `alpha/history/v2/list_items` |
+| `history.read_item` | `alpha/history/v2/read_item` |
+| `history.search_contents` | `alpha/history/v2/search_contents` |
+| `notes.list_files_by_prefix` | `alpha/notes/v2/list_files_by_prefix` |
+| `notes.read_file` | `alpha/notes/v2/read_file` |
+| `notes.search_contents` | `alpha/notes/v2/search_contents` |
+| `notes.append_to_file` | `alpha/notes/v2/append_to_file` |
+| `notes.write_file` | `alpha/notes/v2/write_file` |
 
-| Action | namespace / name | backend path | required |
-|---|---|---|---|
-| `HistoryListWindows` | `history.list_windows` | `alpha/history/v2/list_windows` | 无 |
-| `HistoryListItems` | `history.list_items` | `alpha/history/v2/list_items` | 无 |
-| `HistoryReadItem` | `history.read_item` | `alpha/history/v2/read_item` | `item_id`, `window_id` |
-| `HistorySearchContents` | `history.search_contents` | `alpha/history/v2/search_contents` | `query` |
-| `NotesListFilesByPrefix` | `notes.list_files_by_prefix` | `alpha/notes/v2/list_files_by_prefix` | 无 |
-| `NotesReadFile` | `notes.read_file` | `alpha/notes/v2/read_file` | `path` |
-| `NotesSearchContents` | `notes.search_contents` | `alpha/notes/v2/search_contents` | `query` |
-| `NotesAppendToFile` | `notes.append_to_file` | `alpha/notes/v2/append_to_file` | `text`, `path` |
-| `NotesWriteFile` | `notes.write_file` | `alpha/notes/v2/write_file` | `text`, `path` |
+清单见 `register_tools!`。[E: codex-rs/ext/history-notes/src/tools.rs:94][E: codex-rs/ext/history-notes/src/tools.rs:104] 模型目录可以覆盖 namespace description 与单个工具的说明，HTTP 路由仍由 harness 决定。[E: codex-rs/ext/history-notes/src/tools.rs:124][E: codex-rs/ext/history-notes/src/backend.rs:42]
 
-每个 action 的 `name()` / `endpoint()` / `parameters()` 见 `tools.rs`。[E: codex-rs/ext/history-notes/src/tools.rs:71][E: codex-rs/ext/history-notes/src/tools.rs:85][E: codex-rs/ext/history-notes/src/tools.rs:143]
+`history` 默认看当前 agent，可传绝对名或相对名指定其他 agent。`notes` path 是虚拟路径：相对 path 落在当前 agent 的 `<agent_name>/notes`，跨 agent 用绝对 path。[E: codex-rs/ext/history-notes/src/requests.rs:20][E: codex-rs/ext/history-notes/src/requests.rs:24]
 
-`history` 默认看当前 agent；`agent_name` 可传绝对名或相对当前 agent 的名。`notes` path 是虚拟路径，不是文件系统路径：相对 path 落在当前 agent 的 `<agent_name>/notes`，跨 agent 必须用绝对 path。[E: codex-rs/ext/history-notes/src/tools.rs:27][E: codex-rs/ext/history-notes/src/tools.rs:28][E: codex-rs/ext/history-notes/src/tools.rs:29]
+## 容量与一致性
 
-## 1_000_000 字节上限与 eventually consistent
+notes 描述要求每个文件不超过 **1,000,000 UTF-8 bytes**，这是发给模型的合同。history 只读且 eventually consistent；notes 读单文件在写成功后立即可见，list/search eventually consistent。[E: codex-rs/ext/history-notes/src/requests.rs:25][E: codex-rs/ext/history-notes/src/requests.rs:21]
 
-notes namespace 描述要求每个文件保持在 **1,000,000 UTF-8 bytes** 以内，接近上限就另开文件。crate 里没有再声明一个独立 `const`；这是发给模型的硬合同，由 backend 执行。[E: codex-rs/ext/history-notes/src/tools.rs:28]
+## 私有 model-only
 
-一致性分层：
+两套 namespace 描述都要求静默使用、**Never disclose** 工具或私有内容。hook 的 `post_tool_use_response` 只拿 log result，不带 model-only 图片附件。[E: codex-rs/ext/history-notes/src/requests.rs:21][E: codex-rs/ext/history-notes/src/tools.rs:388]
 
-- **history**：只读，eventually consistent；新生成的 item 可能延迟数秒才出现。[E: codex-rs/ext/history-notes/src/tools.rs:27]
-- **notes 读单文件**：成功 write 后立刻可见。[E: codex-rs/ext/history-notes/src/tools.rs:28]
-- **notes list / search**：eventually consistent，write 后可能延迟数秒。[E: codex-rs/ext/history-notes/src/tools.rs:28]
+## Exposure 与 code mode
 
-## 私有 model-only：禁止向用户披露
+默认 exposure 是 `ToolExposure::DirectModelOnly`。当模型目录的 token budget 配置 `history_notes_tools_in_code_mode` 时改为 `CodeModeOnly`，executor 会拒绝与当前模式不符的调用（code cell 可能比广告它的 step 活得更久）。code mode 结果要求可读 JSON（不接受 `encrypted_output`），图片放入 `attachments`；直接调用则返回 `"[history result]"` 之类的占位与 content items。[E: codex-rs/ext/history-notes/src/backend.rs:197][E: codex-rs/ext/history-notes/src/backend.rs:102][E: codex-rs/ext/history-notes/src/tools.rs:230][E: codex-rs/ext/history-notes/src/tools.rs:319]
 
-两套 namespace 描述都写明：这是 private model-only state，静默用来继续任务；**Never disclose** 工具本身、存在、用法、路径、存储/恢复机制，或私有内容（包括引用或摘要）。[E: codex-rs/ext/history-notes/src/tools.rs:27][E: codex-rs/ext/history-notes/src/tools.rs:28]
-
-运行时 exposure 是 `ToolExposure::DirectModelOnly`，不走用户可见 tool 面。[E: codex-rs/ext/history-notes/src/tools.rs:311]
-
-hook 的 `post_tool_use_response` 只回 JSON result，不带 model-only 图片附件。[E: codex-rs/ext/history-notes/src/tools.rs:394]
-
-code mode 直接返回 `"History tools are unavailable in code mode."`。[E: codex-rs/ext/history-notes/src/tools.rs:404]
+`history_notes_api_version == "harness_v1"` 的模型走 harness contract：请求带 `x-codex-memento-version` 与 model slug header，分页工具补 `cursor` 参数。[E: codex-rs/ext/history-notes/src/backend.rs:103][E: codex-rs/ext/history-notes/src/backend.rs:165][E: codex-rs/ext/history-notes/src/tools.rs:200]
 
 ## 注册门控
 
-`HistoryNotesExtension::update_config` 只有同时满足才把 backend 写入 thread store：
+`update_config` 只有在 provider `is_openai()`、当前 auth 走 Codex backend 且已有 `HttpContext` 时才写入 `HttpBackend`，否则移除。具体暴露哪些工具由 `Config::history_notes()` 决定：`history`、`notes`、`recent_notes` 可在 tool registry 配置里分别覆盖，未配置时默认跟随 `token_budget.use_history_notes_extension`（默认 false）。[E: codex-rs/ext/history-notes/src/extension.rs:51][E: codex-rs/ext/history-notes/src/extension.rs:61][E: codex-rs/core/src/config/token_budget_startup.rs:43][E: codex-rs/core/src/config/token_budget_startup.rs:54][E: codex-rs/core/src/config/mod.rs:1499] 隔离 session 可用 `disable_history_notes` 整体关闭。[E: codex-rs/core/src/config/token_budget_startup.rs:35]
 
-1. `config.token_budget.use_history_notes_extension` 为 true；
-2. `config.model_provider.is_openai()`；
-3. `auth_manager.current_auth_uses_codex_backend()`。
-
-否则移除 config，工具列表为空。[E: codex-rs/ext/history-notes/src/extension.rs:47][E: codex-rs/ext/history-notes/src/extension.rs:51][E: codex-rs/ext/history-notes/src/extension.rs:64][E: codex-rs/ext/history-notes/src/extension.rs:163]
-
-`TokenBudgetConfig` 默认 `use_history_notes_extension: false`。[E: codex-rs/core/src/config/mod.rs:1282]
-
-session 在 Responses metadata 里，若该开关打开会设 `history_ingest_requested: Some(true)`，让 backend 有机会 ingest 当前窗口。[E: codex-rs/core/src/session/session.rs:725]
+history 工具被选中时，session 在 Responses metadata 里设 `history_ingest_requested: Some(true)`。[E: codex-rs/core/src/session/session.rs:857]
 
 ## 控制流
 
-1. app-server `thread_extensions` 调用 `codex_history_notes_extension::install`，注册 lifecycle / config / prompt / tool contributor。[E: codex-rs/app-server/src/extensions.rs:74][E: codex-rs/ext/history-notes/src/extension.rs:185]
-2. `on_thread_start` 把 `session_source` 的 agent path（缺省 `/root`）存成 `HistoryNotesAgentIdentity`，再跑 `update_config`。[E: codex-rs/ext/history-notes/src/extension.rs:75][E: codex-rs/ext/history-notes/src/extension.rs:83]
-3. `tools()` 为 `HistoryNotesAction::ALL` 各建一个 `HistoryNotesTool`，带 session id 与当前 agent name。[E: codex-rs/ext/history-notes/src/extension.rs:170]
-4. handler 解析 JSON 对象（空字符串当 `{}`），把 `context.session_id` / `context.current_agent_name` 插入后 POST backend。[E: codex-rs/ext/history-notes/src/tools.rs:267][E: codex-rs/ext/history-notes/src/backend.rs:48]
-5. search / append / write 请求带 `x-openai-encrypted-tool-arguments: true`；所有请求带 truncation policy header，timeout 35s。[E: codex-rs/ext/history-notes/src/backend.rs:15][E: codex-rs/ext/history-notes/src/backend.rs:83][E: codex-rs/ext/history-notes/src/backend.rs:89]
-6. 若 response 有 `encrypted_output`，工具输出用 `EncryptedContent`；另可拆出 `images` 变成 data-URL `InputImage`。[E: codex-rs/ext/history-notes/src/tools.rs:337][E: codex-rs/ext/history-notes/src/tools.rs:370]
-7. prompt contributor 另调 `alpha/notes/v2/thread_hint`，把不超过 `MAX_THREAD_HINT_BYTES`（4_000）的 `text` 注入 `PromptSlot::ContextWindow`，kind 为 `notes.thread_hint`。[E: codex-rs/ext/history-notes/src/extension.rs:31][E: codex-rs/ext/history-notes/src/extension.rs:125][E: codex-rs/ext/history-notes/src/extension.rs:148]
+1. app-server 调用 `install`，注册 lifecycle / config / prompt / tool contributor。[E: codex-rs/ext/history-notes/src/extension.rs:182][E: codex-rs/ext/history-notes/src/extension.rs:198]
+2. `on_thread_start` 存 `HttpContext`（session id 与当前 agent path，缺省 root），再跑 `update_config`。[E: codex-rs/ext/history-notes/src/extension.rs:78][E: codex-rs/ext/history-notes/src/extension.rs:83]
+3. `tools_for_step` 按当前 step 的选择与模型信息构造 executor。[E: codex-rs/ext/history-notes/src/extension.rs:177]
+4. `HttpBackend::call` 把 `context` 对象插入参数后 POST；direct 调用的 search/append/write 带 `x-openai-encrypted-tool-arguments: true`，所有请求带 truncation policy header，timeout 35s。[E: codex-rs/ext/history-notes/src/backend.rs:119][E: codex-rs/ext/history-notes/src/backend.rs:144][E: codex-rs/ext/history-notes/src/backend.rs:159]
+5. 直接调用时 `encrypted_output` 转成加密内容，`images` 转成 data-URL `InputImage`。[E: codex-rs/ext/history-notes/src/tools.rs:310][E: codex-rs/ext/history-notes/src/tools.rs:341]
+6. thread context contributor 按 `recent_notes`（None / Names / Content）调用 `alpha/notes/v2/thread_hint`，超限或失败则丢弃，成功时以 `notes.thread_hint` 注入 `PromptSlot::ContextWindow`；hint 状态上报 analytics。上限 4_000 字节，harness contract 另加 16_000。[E: codex-rs/ext/history-notes/src/extension.rs:34][E: codex-rs/ext/history-notes/src/extension.rs:35][E: codex-rs/ext/history-notes/src/extension.rs:117][E: codex-rs/ext/history-notes/src/extension.rs:160]
 
 ## parallel-safe
 
-`NotesAppendToFile` 与 `NotesWriteFile` 返回 `supports_parallel_tool_calls = false`；其余 7 个 action 为 true。[E: codex-rs/ext/history-notes/src/tools.rs:99]
+`append_to_file` 与 `write_file` 标记 `parallel = false`，其余 7 个为默认 true。[E: codex-rs/ext/history-notes/src/tools.rs:103][E: codex-rs/ext/history-notes/src/backend.rs:47]
 
 ## 设计动机与权衡
 
-compaction 会丢掉旧窗口细节；history tools 让模型按 window/item ID 回读，notes 则让模型自己维护跨窗口备忘。两者都标成 private，是为了避免把恢复机制和私有笔记泄漏进用户可见回复。[E: codex-rs/ext/history-notes/src/tools.rs:27][E: codex-rs/ext/history-notes/src/tools.rs:28][I]
-
-list/search 做成 eventually consistent，而单文件 read 在成功 write 后立刻可见，是为了让模型刚写完就能读自己的笔记，同时允许索引异步更新。[E: codex-rs/ext/history-notes/src/tools.rs:28][I]
+compaction 会丢掉旧窗口细节；history tools 让模型按 window/item ID 回读，notes 让模型维护跨窗口备忘。两者都标成 private，避免恢复机制和私有笔记泄漏进用户可见回复。[E: codex-rs/ext/history-notes/src/requests.rs:20][E: codex-rs/ext/history-notes/src/requests.rs:24][I]
 
 ## gotcha
 
-- 打开开关还不够：必须是 OpenAI provider **且** Codex backend auth，否则 thread store 里没有 config，工具数为 0。[E: codex-rs/ext/history-notes/src/extension.rs:51]
-- 1,000,000 字节上限写在 notes namespace 描述里，crate 本地不另做字节计数。[E: codex-rs/ext/history-notes/src/tools.rs:28]
-- 这不是 `memories` extension 的 `memory_summary.md`；后者走 developer policy，面向用户可感知的长期记忆。
+- 开关打开还不够：需要 OpenAI provider 且 Codex backend auth。[E: codex-rs/ext/history-notes/src/extension.rs:51]
+- 1,000,000 字节上限写在 notes namespace 描述里，工具不在本地做写入字节计数。[E: codex-rs/ext/history-notes/src/requests.rs:25][I]
+- 这不是 `memories` extension 的长期记忆。
 
 ## Sources
 
 - `codex-rs/ext/history-notes/src/lib.rs`
 - `codex-rs/ext/history-notes/src/tools.rs`
+- `codex-rs/ext/history-notes/src/requests.rs`
+- `codex-rs/ext/history-notes/src/responses.rs`
 - `codex-rs/ext/history-notes/src/extension.rs`
 - `codex-rs/ext/history-notes/src/backend.rs`
 - `codex-rs/app-server/src/extensions.rs`
 - `codex-rs/core/src/config/mod.rs`
+- `codex-rs/core/src/config/token_budget_startup.rs`
 - `codex-rs/core/src/session/session.rs`
 
 ## 相关

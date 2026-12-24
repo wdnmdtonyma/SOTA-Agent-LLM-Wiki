@@ -8,10 +8,10 @@ symbols: [create_update_plan_tool, PlanHandler, PlanToolOutput, parse_update_pla
 related: [spine.tool-call-anatomy, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> `update_plan` 是 Codex 的本地 checklist/TODO 状态更新 function tool。它让模型提交结构化 plan，handler 把参数转成 `EventMsg::PlanUpdate(args)` 发给客户端，并向模型返回固定的 `Plan updated` 成功文本。它**不是默认始终开启**：只有 `config.update_plan_enabled` 为 true 时才注册。[E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan.rs:95][E: codex-rs/core/src/tools/spec_plan.rs:1153][E: codex-rs/core/src/config/mod.rs:2705]
+> `update_plan` 是 Codex 的本地 checklist/TODO 状态更新 function tool。它让模型提交结构化 plan，handler 把参数转成 `EventMsg::PlanUpdate(args)` 发给客户端，并向模型返回固定的 `Plan updated` 成功文本。它**不是默认始终开启**：只有 `config.update_plan_enabled` 为 true 时才注册。[E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan.rs:94][E: codex-rs/core/src/tools/spec_plan.rs:1656][E: codex-rs/core/src/config/mod.rs:3108]
 
 ## 能回答的问题
 
@@ -25,18 +25,18 @@ updated: 1cc7e23612
 
 | 项 | 值 |
 |---|---|
-| wire name | `PlanHandler::tool_name()` 返回 plain `update_plan`；spec 的 `ResponsesApiTool.name` 也是 `update_plan`。[E: codex-rs/core/src/tools/handlers/plan.rs:49][E: codex-rs/core/src/tools/handlers/plan.rs:50][E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan_spec.rs:43] |
-| concrete handler | `PlanHandler` 实现 `ToolExecutor<ToolInvocation>`，`spec()` 调用 `create_update_plan_tool()`。[E: codex-rs/core/src/tools/handlers/plan.rs:18][E: codex-rs/core/src/tools/handlers/plan.rs:48][E: codex-rs/core/src/tools/handlers/plan.rs:53][E: codex-rs/core/src/tools/handlers/plan.rs:54] |
+| wire name | `PlanHandler::tool_name()` 返回 plain `update_plan`；spec 的 `ResponsesApiTool.name` 也是 `update_plan`。[E: codex-rs/core/src/tools/handlers/plan.rs:50][E: codex-rs/core/src/tools/handlers/plan.rs:51][E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan_spec.rs:43] |
+| concrete handler | `PlanHandler` 实现 `ToolExecutor<ToolInvocation>`，`spec()` 调用 `create_update_plan_tool()`。[E: codex-rs/core/src/tools/handlers/plan.rs:19][E: codex-rs/core/src/tools/handlers/plan.rs:49][E: codex-rs/core/src/tools/handlers/plan.rs:54][E: codex-rs/core/src/tools/handlers/plan.rs:55] |
 | ToolSpec | `create_update_plan_tool` 返回 `ToolSpec::Function(ResponsesApiTool { ... })`，`strict: false`，`output_schema` 为 `None`。[E: codex-rs/core/src/tools/handlers/plan_spec.rs:7][E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan_spec.rs:49][E: codex-rs/core/src/tools/handlers/plan_spec.rs:56] |
-| handler exposure | `ToolExecutor` 的默认 `exposure()` 返回 Direct；`PlanHandler` 未见覆盖该方法，因此实际走默认 Direct。[E: codex-rs/tools/src/tool_executor.rs:113][E: codex-rs/tools/src/tool_executor.rs:114][I] |
+| handler exposure | `ToolExecutor` 的默认 `exposure()` 返回 Direct；`PlanHandler` 未见覆盖该方法，因此实际走默认 Direct。[E: codex-rs/tools/src/tool_executor.rs:126][E: codex-rs/tools/src/tool_executor.rs:127][I] |
 
 ## 2 用途定位
 
 工具描述说明它用于更新 task plan，可带可选 explanation，并要求最多一个 step 处于 `in_progress`。[E: codex-rs/core/src/tools/handlers/plan_spec.rs:44][E: codex-rs/core/src/tools/handlers/plan_spec.rs:45][E: codex-rs/core/src/tools/handlers/plan_spec.rs:46]
 
-执行层不会把 plan 内容拼进工具输出；`PlanHandler` 解析 arguments 后调用 `session.send_event(turn.as_ref(), EventMsg::PlanUpdate(args)).await`，通过 `EventMsg::PlanUpdate` 暴露给 event surface。[E: codex-rs/core/src/tools/handlers/plan.rs:93][E: codex-rs/core/src/tools/handlers/plan.rs:95][E: codex-rs/protocol/src/protocol.rs:1526]
+执行层不会把 plan 内容拼进工具输出；`PlanHandler` 解析 arguments 后调用 `session.send_event(turn.as_ref(), EventMsg::PlanUpdate(args)).await`，通过 `EventMsg::PlanUpdate` 暴露给 event surface。[E: codex-rs/core/src/tools/handlers/plan.rs:92][E: codex-rs/core/src/tools/handlers/plan.rs:94][E: codex-rs/protocol/src/protocol.rs:1735]
 
-当前源码中，“最多一个 `in_progress`”只出现在工具描述；handler 路径显示它做 JSON 反序列化并发送 event，未见额外 runtime 校验该约束。[E: codex-rs/core/src/tools/handlers/plan.rs:93][E: codex-rs/core/src/tools/handlers/plan.rs:95][I]
+当前源码中，“最多一个 `in_progress`”只出现在工具描述；handler 路径显示它做 JSON 反序列化并发送 event，未见额外 runtime 校验该约束。[E: codex-rs/core/src/tools/handlers/plan.rs:92][E: codex-rs/core/src/tools/handlers/plan.rs:94][I]
 
 ## 3 输入 schema 表
 
@@ -53,29 +53,29 @@ tool schema 的 plan item object 和顶层 parameters object 都关闭 additiona
 
 ## 4 输出
 
-`PlanToolOutput` 的 log preview 是 `Plan updated`，success 为 true；response item 是 `FunctionCallOutput`，正文同样是 `Plan updated`，`success` 设为 `Some(true)`。[E: codex-rs/core/src/tools/handlers/plan.rs:20][E: codex-rs/core/src/tools/handlers/plan.rs:22][E: codex-rs/core/src/tools/handlers/plan.rs:24][E: codex-rs/core/src/tools/handlers/plan.rs:26][E: codex-rs/core/src/tools/handlers/plan.rs:34][E: codex-rs/core/src/tools/handlers/plan.rs:35]
+`PlanToolOutput` 的 log preview 是 `Plan updated`，success 为 true；response item 是 `FunctionCallOutput`，正文同样是 `Plan updated`，`success` 设为 `Some(true)`。[E: codex-rs/core/src/tools/handlers/plan.rs:21][E: codex-rs/core/src/tools/handlers/plan.rs:23][E: codex-rs/core/src/tools/handlers/plan.rs:25][E: codex-rs/core/src/tools/handlers/plan.rs:27][E: codex-rs/core/src/tools/handlers/plan.rs:35][E: codex-rs/core/src/tools/handlers/plan.rs:36]
 
-code-mode nested result 返回空 JSON object。[E: codex-rs/core/src/tools/handlers/plan.rs:43][E: codex-rs/core/src/tools/handlers/plan.rs:44]
+code-mode nested result 返回空 JSON object。[E: codex-rs/core/src/tools/handlers/plan.rs:44][E: codex-rs/core/src/tools/handlers/plan.rs:45]
 
 ## 5 注册与门控
 
-`build_tool_router` 经 `add_core_tool_sources` 调用 `add_core_utility_tools`。`add_core_tool_sources` 不再为 Guardian reviewer 提前返回；`PlanHandler` 只受 `update_plan_enabled` 门控。[E: codex-rs/core/src/tools/spec_plan.rs:296][E: codex-rs/core/src/tools/spec_plan.rs:1016][E: codex-rs/core/src/tools/spec_plan.rs:1034]
+`build_tool_router` 经 `add_core_tool_sources` 调用 `add_core_utility_tools`。`add_core_tool_sources` 不再为 Guardian reviewer 提前返回；`PlanHandler` 只受 `update_plan_enabled` 门控。[E: codex-rs/core/src/tools/spec_plan.rs:237][E: codex-rs/core/src/tools/spec_plan.rs:1467][E: codex-rs/core/src/tools/spec_plan.rs:1495]
 
-只有 resolved `config.update_plan_enabled` 为 true 时才向 registry 注册 `PlanHandler`。`resolve_update_plan_enabled` 用 `is_some_and(|config| config.enabled)`：`tools.update_plan` 未配置时默认 **false**。这是 opt-in config gate，不是 feature flag。[E: codex-rs/core/src/tools/spec_plan.rs:1153][E: codex-rs/core/src/config/mod.rs:2705][E: codex-rs/core/src/config/mod.rs:2710][E: codex-rs/core/src/tools/spec_plan_tests.rs:936]
+只有 resolved `config.update_plan_enabled` 为 true 时才向 registry 注册 `PlanHandler`。`resolve_update_plan_enabled` 用 `is_some_and(|config| config.enabled)`：`tools.update_plan` 未配置时默认 **false**。这是 opt-in config gate，不是 feature flag。[E: codex-rs/core/src/tools/spec_plan.rs:1656][E: codex-rs/core/src/config/mod.rs:3108][E: codex-rs/core/src/config/mod.rs:3113][E: codex-rs/core/src/tools/spec_plan_tests.rs:1009]
 
-runtime gate 在 handler 内：当当前 `turn.mode()` 是 `ModeKind::Plan` 时，handler 返回错误 `update_plan is a TODO/checklist tool and is not allowed in Plan mode`。[E: codex-rs/core/src/tools/handlers/plan.rs:87][E: codex-rs/core/src/tools/handlers/plan.rs:88][E: codex-rs/core/src/tools/handlers/plan.rs:89]
+runtime gate 在 handler 内：当当前 `turn.mode()` 是 `ModeKind::Plan` 时，handler 返回错误 `update_plan is a TODO/checklist tool and is not allowed in Plan mode`。[E: codex-rs/core/src/tools/handlers/plan.rs:86][E: codex-rs/core/src/tools/handlers/plan.rs:87][E: codex-rs/core/src/tools/handlers/plan.rs:88]
 
 ## 6 parallel support
 
-`ToolExecutor` 的默认 `supports_parallel_tool_calls()` 返回 `false`；`PlanHandler` 未见覆盖该方法，因此实际走默认 false。[E: codex-rs/tools/src/tool_executor.rs:122][E: codex-rs/tools/src/tool_executor.rs:123][I]
+`ToolExecutor` 的默认 `supports_parallel_tool_calls()` 返回 `false`；`PlanHandler` 未见覆盖该方法，因此实际走默认 false。[E: codex-rs/tools/src/tool_executor.rs:135][E: codex-rs/tools/src/tool_executor.rs:136][I]
 
 ## 7 handler 走读
 
-1. handler 只接受 `ToolPayload::Function { arguments }`；其它 payload 返回 `update_plan handler received unsupported payload`。[E: codex-rs/core/src/tools/handlers/plan.rs:78][E: codex-rs/core/src/tools/handlers/plan.rs:82]
-2. Plan mode 被拒绝后，handler 通过 `parse_update_plan_arguments` 反序列化 `UpdatePlanArgs`。[E: codex-rs/core/src/tools/handlers/plan.rs:87][E: codex-rs/core/src/tools/handlers/plan.rs:93][E: codex-rs/core/src/tools/handlers/plan.rs:108]
-3. 成功解析后发送 `EventMsg::PlanUpdate(args)`，再返回 `PlanToolOutput`。[E: codex-rs/core/src/tools/handlers/plan.rs:95][E: codex-rs/core/src/tools/handlers/plan.rs:98]
+1. handler 只接受 `ToolPayload::Function { arguments }`；其它 payload 返回 `update_plan handler received unsupported payload`。[E: codex-rs/core/src/tools/handlers/plan.rs:77][E: codex-rs/core/src/tools/handlers/plan.rs:81]
+2. Plan mode 被拒绝后，handler 通过 `parse_update_plan_arguments` 反序列化 `UpdatePlanArgs`。[E: codex-rs/core/src/tools/handlers/plan.rs:86][E: codex-rs/core/src/tools/handlers/plan.rs:92][E: codex-rs/core/src/tools/handlers/plan.rs:107]
+3. 成功解析后发送 `EventMsg::PlanUpdate(args)`，再返回 `PlanToolOutput`。[E: codex-rs/core/src/tools/handlers/plan.rs:94][E: codex-rs/core/src/tools/handlers/plan.rs:97]
 
-`CoreToolRuntime::is_builtin_control_tool()` 返回 `true`。[E: codex-rs/core/src/tools/handlers/plan.rs:103]
+`CoreToolRuntime::is_builtin_control_tool()` 返回 `true`。[E: codex-rs/core/src/tools/handlers/plan.rs:102]
 
 ## Sources
 

@@ -3,15 +3,15 @@ id: sdk.ts-overview
 title: TypeScript SDK 总览
 kind: sdk
 tier: T1
-source: [sdk/typescript/src/codex.ts, sdk/typescript/src/thread.ts, sdk/typescript/src/exec.ts, sdk/typescript/src/codexOptions.ts, sdk/typescript/src/threadOptions.ts, sdk/typescript/src/turnOptions.ts]
-symbols: [typescript::Codex, typescript::Thread, Turn, RunResult, StreamedTurn, typescript::UserInput, Input, CodexOptions, ThreadOptions, CodexExec]
+source: [sdk/typescript/src/codex.ts, sdk/typescript/src/thread.ts, sdk/typescript/src/cli.ts, sdk/typescript/src/appServer.ts, sdk/typescript/src/appServerOptions.ts, sdk/typescript/src/appServerAuth.ts, sdk/typescript/src/appServerResume.ts, sdk/typescript/src/appServerGoals.ts, sdk/typescript/src/codexOptions.ts, sdk/typescript/src/threadOptions.ts, sdk/typescript/src/turnOptions.ts, sdk/typescript/src/functionTools.ts]
+symbols: [typescript::Codex, typescript::Thread, Turn, RunResult, StreamedTurn, typescript::UserInput, Input, CodexOptions, ThreadOptions, CodexCli, runAppServerTurn, FunctionTool]
 related: [sdk.ts-events-items, sdk.ts-structured-output, sdk.sdk-architecture]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> TypeScript SDK 是围绕 `Codex`、`Thread` 和 `CodexExec` 的 thin wrapper：它启动或恢复 conversation thread，把 input 转成 prompt/images，再通过 Codex CLI `exec --experimental-json` 流式读取 JSONL events。[E: sdk/typescript/src/codex.ts:11][E: sdk/typescript/src/codex.ts:25][E: sdk/typescript/src/codex.ts:36][E: sdk/typescript/src/thread.ts:77][E: sdk/typescript/src/thread.ts:78][E: sdk/typescript/src/exec.ts:91][E: sdk/typescript/src/exec.ts:92][E: sdk/typescript/src/exec.ts:237]
+> TypeScript SDK 是 `Codex` / `Thread` 之下的一层 app-server 客户端：每个 turn 由 `CodexCli` 启动一个独立的 `codex app-server --listen stdio://` 进程，经 stdio 交换 JSON-RPC，再把通知适配成 `ThreadEvent` 流。旧的 `codex exec --experimental-json` 传输（`exec.ts` / `CodexExec`）已移除。[E: sdk/typescript/src/codex.ts:12][E: sdk/typescript/src/codex.ts:15][E: sdk/typescript/src/thread.ts:71][E: sdk/typescript/src/cli.ts:31][E: sdk/typescript/src/cli.ts:90][E: sdk/typescript/src/cli.ts:93][E: sdk/typescript/src/cli.ts:94][E: sdk/typescript/src/cli.ts:95][E: sdk/typescript/src/appServer.ts:77][E: sdk/typescript/src/appServer.ts:77]
 
 ## 能回答的问题
 
@@ -19,48 +19,64 @@ updated: 1cc7e23612
 - `startThread()` 和 `resumeThread()` 如何创建 `Thread`？
 - `Thread.runStreamed()` 和 `Thread.run()` 的差异是什么？
 - `CodexOptions`、`ThreadOptions`、`TurnOptions` 暴露哪些字段？
-- TS SDK 如何把结构化 input 变成 CLI prompt 和 image flags？
+- 一个 turn 的 app-server 握手顺序是什么？
 
 ## Public classes
 
-`Codex` constructor 接收 `CodexOptions`，从中取 `codexPathOverride`、`env`、`config`、`configOverrides` 创建 `CodexExec`；`startThread()` 返回没有 id 的新 `Thread`，`resumeThread(id)` 返回带已有 id 的 `Thread`。[E: sdk/typescript/src/codex.ts:15][E: sdk/typescript/src/codex.ts:16][E: sdk/typescript/src/codex.ts:17][E: sdk/typescript/src/codex.ts:25][E: sdk/typescript/src/codex.ts:26][E: sdk/typescript/src/codex.ts:36][E: sdk/typescript/src/codex.ts:37]
+`Codex` constructor 用 `CodexOptions` 创建 `CodexCli`；`startThread()` 返回没有 id 的 `Thread`，`resumeThread(id)` 返回带 id 的 `Thread`，两者都不立即启动进程。[E: sdk/typescript/src/codex.ts:14][E: sdk/typescript/src/codex.ts:15][E: sdk/typescript/src/codex.ts:22][E: sdk/typescript/src/codex.ts:23][E: sdk/typescript/src/codex.ts:33][E: sdk/typescript/src/codex.ts:34]
 
-`Thread` 保存 `_exec`、SDK options、thread options 和 nullable `_id`；`id` getter 在 first `thread.started` event 前可为 null，收到 `thread.started` 后 SDK 把 event 的 `thread_id` 写回 `_id`。[E: sdk/typescript/src/thread.ts:42][E: sdk/typescript/src/thread.ts:44][E: sdk/typescript/src/thread.ts:48][E: sdk/typescript/src/thread.ts:59][E: sdk/typescript/src/thread.ts:61][E: sdk/typescript/src/thread.ts:105][E: sdk/typescript/src/thread.ts:106]
+`Thread` 保存 `_cli`、`_id`、已注册的 tool catalog 和 thread options；`id` 在收到 `thread.started` 后写入。[E: sdk/typescript/src/thread.ts:41][E: sdk/typescript/src/thread.ts:42][E: sdk/typescript/src/thread.ts:43][E: sdk/typescript/src/thread.ts:44][E: sdk/typescript/src/thread.ts:45][E: sdk/typescript/src/thread.ts:48][E: sdk/typescript/src/thread.ts:80][E: sdk/typescript/src/thread.ts:83][E: sdk/typescript/src/thread.ts:84]
 
-`Turn`/`RunResult` 是 completed turn shape，包含 completed `items`、`finalResponse` 和 nullable `usage`；`StreamedTurn`/`RunStreamedResult` 暴露 `events: AsyncGenerator<ThreadEvent>`。[E: sdk/typescript/src/thread.ts:10][E: sdk/typescript/src/thread.ts:11][E: sdk/typescript/src/thread.ts:12][E: sdk/typescript/src/thread.ts:13][E: sdk/typescript/src/thread.ts:17][E: sdk/typescript/src/thread.ts:20][E: sdk/typescript/src/thread.ts:21][E: sdk/typescript/src/thread.ts:25]
+`Turn` / `RunResult` 含 `items`、`finalResponse`、nullable `usage`；`StreamedTurn` 暴露 `events: AsyncGenerator<ThreadEvent>`。[E: sdk/typescript/src/thread.ts:10][E: sdk/typescript/src/thread.ts:11][E: sdk/typescript/src/thread.ts:12][E: sdk/typescript/src/thread.ts:13][E: sdk/typescript/src/thread.ts:17][E: sdk/typescript/src/thread.ts:20][E: sdk/typescript/src/thread.ts:21]
 
-## Options schema
+## Options
 
-`CodexOptions` 包含 `codexPathOverride`、`baseUrl`、`apiKey`、`config`、`configOverrides` 和 `env`。`config` 是 structured JSON object，SDK flatten 成 dotted `--config key=value`；`configOverrides` 是 raw `string[]`，按原样追加 `--config`，插在 structured flatten 之后、SDK-managed/thread-specific overrides 之前。[E: sdk/typescript/src/codexOptions.ts:5][E: sdk/typescript/src/codexOptions.ts:16][E: sdk/typescript/src/codexOptions.ts:21][E: sdk/typescript/src/codex.ts:16][E: sdk/typescript/src/exec.ts:94][E: sdk/typescript/src/exec.ts:100][E: sdk/typescript/src/exec.ts:261][E: sdk/typescript/src/exec.ts:267]
+`CodexOptions` 含 `codexPathOverride`、`baseUrl`、`apiKey`、`config`、`configOverrides`、`env`；提供 `env` 时不再继承 `process.env`。[E: sdk/typescript/src/codexOptions.ts:5][E: sdk/typescript/src/codexOptions.ts:6][E: sdk/typescript/src/codexOptions.ts:7][E: sdk/typescript/src/codexOptions.ts:8][E: sdk/typescript/src/codexOptions.ts:16][E: sdk/typescript/src/codexOptions.ts:21][E: sdk/typescript/src/codexOptions.ts:26][E: sdk/typescript/src/cli.ts:62] `--config` 的顺序是 structured `config` flatten、raw `configOverrides`、`openai_base_url`、然后是 thread 级 config；使用 API key 时再追加 `cli_auth_credentials_store="ephemeral"`。[E: sdk/typescript/src/cli.ts:55][E: sdk/typescript/src/cli.ts:56][E: sdk/typescript/src/cli.ts:57][E: sdk/typescript/src/cli.ts:58][E: sdk/typescript/src/cli.ts:59][E: sdk/typescript/src/cli.ts:96][E: sdk/typescript/src/cli.ts:97]
 
-`ThreadOptions` 暴露 model、sandbox mode、working directory、skip git repo check、reasoning effort、network access、web search mode/legacy flag、approval policy 和 additional directories；`TurnOptions` 只有 per-turn `outputSchema` 和 `AbortSignal`。[E: sdk/typescript/src/threadOptions.ts:18][E: sdk/typescript/src/threadOptions.ts:21][E: sdk/typescript/src/threadOptions.ts:22][E: sdk/typescript/src/threadOptions.ts:23][E: sdk/typescript/src/threadOptions.ts:24][E: sdk/typescript/src/threadOptions.ts:25][E: sdk/typescript/src/threadOptions.ts:26][E: sdk/typescript/src/threadOptions.ts:27][E: sdk/typescript/src/threadOptions.ts:28][E: sdk/typescript/src/threadOptions.ts:29][E: sdk/typescript/src/turnOptions.ts:3][E: sdk/typescript/src/turnOptions.ts:5]
+API key 来自 `apiKey` 或 `CODEX_API_KEY`：SDK 强制 `cli_auth_credentials_store="ephemeral"`，确认有效配置确为 ephemeral 后才调 `account/login/start`。[E: sdk/typescript/src/appServerAuth.ts:5][E: sdk/typescript/src/appServerAuth.ts:7][E: sdk/typescript/src/appServerAuth.ts:11][E: sdk/typescript/src/appServerAuth.ts:21][E: sdk/typescript/src/appServerAuth.ts:25]
+
+`ThreadOptions` 暴露 `model`、`threadSource`、`sandboxMode`、`workingDirectory`、`skipGitRepoCheck`、`modelReasoningEffort`（含 `max`、`ultra`、`persistent`）、`networkAccessEnabled`、`webSearchMode` / `webSearchEnabled`、`approvalPolicy`、`additionalDirectories`。[E: sdk/typescript/src/threadOptions.ts:11][E: sdk/typescript/src/threadOptions.ts:12][E: sdk/typescript/src/threadOptions.ts:13][E: sdk/typescript/src/threadOptions.ts:17][E: sdk/typescript/src/threadOptions.ts:18][E: sdk/typescript/src/threadOptions.ts:20][E: sdk/typescript/src/threadOptions.ts:21][E: sdk/typescript/src/threadOptions.ts:22][E: sdk/typescript/src/threadOptions.ts:23][E: sdk/typescript/src/threadOptions.ts:24][E: sdk/typescript/src/threadOptions.ts:25][E: sdk/typescript/src/threadOptions.ts:26][E: sdk/typescript/src/threadOptions.ts:27][E: sdk/typescript/src/threadOptions.ts:28][E: sdk/typescript/src/threadOptions.ts:29] `TurnOptions` 暴露 `cyberAccessProgram`、`outputSchema`、实验性 `tools` 和 `signal`。[E: sdk/typescript/src/turnOptions.ts:10][E: sdk/typescript/src/turnOptions.ts:12][E: sdk/typescript/src/turnOptions.ts:17][E: sdk/typescript/src/turnOptions.ts:19]
 
 ## Run control flow
 
-`runStreamed()` 返回 `runStreamedInternal()` 生成的 async generator；内部先创建 output schema temp file，再把 input normalize 成 prompt/images，随后调用 `CodexExec.run()`。[E: sdk/typescript/src/thread.ts:66][E: sdk/typescript/src/thread.ts:67][E: sdk/typescript/src/thread.ts:74][E: sdk/typescript/src/thread.ts:76][E: sdk/typescript/src/thread.ts:77]
+`runStreamed()` 返回 `runStreamedInternal()` 的 generator；后者组装 `TurnTools` 并委托给 `runAppServerTurn()`。[E: sdk/typescript/src/thread.ts:60][E: sdk/typescript/src/thread.ts:61][E: sdk/typescript/src/thread.ts:70][E: sdk/typescript/src/thread.ts:71] 一个 turn 的流程：
 
-`CodexExec.run()` command args 从 `["exec", "--experimental-json"]` 开始；SDK 先 append structured `config` flatten，再 append raw `configOverrides`，随后才是 `openai_base_url`、`--model`、`--sandbox`、`--cd`、`--add-dir`、`--skip-git-repo-check`、`--output-schema`、`resume <threadId>` 和 `--image`。[E: sdk/typescript/src/exec.ts:92][E: sdk/typescript/src/exec.ts:94][E: sdk/typescript/src/exec.ts:100][E: sdk/typescript/src/exec.ts:106][E: sdk/typescript/src/exec.ts:113][E: sdk/typescript/src/exec.ts:121][E: sdk/typescript/src/exec.ts:125][E: sdk/typescript/src/exec.ts:135][E: sdk/typescript/src/exec.ts:139][E: sdk/typescript/src/exec.ts:166][E: sdk/typescript/src/exec.ts:170]
+1. `appServerOptions()` 校验 schema、解析 cwd、做 git repo 检查并生成参数；不在 repo 内且未设 `skipGitRepoCheck` 时报错。[E: sdk/typescript/src/appServer.ts:87][E: sdk/typescript/src/appServerOptions.ts:33][E: sdk/typescript/src/appServerOptions.ts:36][E: sdk/typescript/src/appServerOptions.ts:37][E: sdk/typescript/src/appServerOptions.ts:125]
+2. spawn app-server 后发 `initialize`（`experimentalApi: true`）和 `initialized`。[E: sdk/typescript/src/appServer.ts:94][E: sdk/typescript/src/appServer.ts:195][E: sdk/typescript/src/appServer.ts:197][E: sdk/typescript/src/appServer.ts:201]
+3. resume 时先解析 thread id（非 UUID 值按 title 经 `thread/list` 查找，歧义即报错），再发 `thread/resume`；否则发 `thread/start`，携带 `dynamicTools`；按 title 查找无匹配时也走 `thread/start`。有 API key，或 resume 时带显式覆盖项时，`thread/start` / `thread/resume` 之前还会先调 `config/read`（API key 情况下再登录）。[E: sdk/typescript/src/appServer.ts:205][E: sdk/typescript/src/appServer.ts:212][E: sdk/typescript/src/appServer.ts:216][E: sdk/typescript/src/appServerResume.ts:72][E: sdk/typescript/src/appServer.ts:202][E: sdk/typescript/src/appServer.ts:232][E: sdk/typescript/src/appServer.ts:237][E: sdk/typescript/src/appServer.ts:242][E: sdk/typescript/src/appServerResume.ts:17][E: sdk/typescript/src/appServerResume.ts:23][E: sdk/typescript/src/appServerResume.ts:47][E: sdk/typescript/src/appServerResume.ts:75]
+4. 收到 thread 响应后发 `turn/start`，并 yield `thread.started`。[E: sdk/typescript/src/appServer.ts:255][E: sdk/typescript/src/appServer.ts:265][E: sdk/typescript/src/appServer.ts:268]
+5. 通知经 `AppServerEvents` 适配；`turn.failed` 在事件交付后以 error 结束，`interrupted` 抛 `Turn interrupted`。[E: sdk/typescript/src/appServer.ts:380][E: sdk/typescript/src/appServer.ts:383][E: sdk/typescript/src/appServer.ts:387]
 
-`CodexExec.run()` spawn CLI process 后把 prompt 写入 stdin，按 stdout line 逐行 yield JSONL string；如果进程 exit code 非 0 或被 signal 终止，SDK 把 stderr 拼进 thrown `Error`。[E: sdk/typescript/src/exec.ts:196][E: sdk/typescript/src/exec.ts:208][E: sdk/typescript/src/exec.ts:237][E: sdk/typescript/src/exec.ts:244][E: sdk/typescript/src/exec.ts:247]
+SDK 是非交互的：MCP elicitation 一律回 `cancel`，其他非 `item/tool/call` 的 server request 回 `-32601`，因此无法批准 approval。[E: sdk/typescript/src/appServer.ts:323][E: sdk/typescript/src/appServer.ts:335][E: sdk/typescript/src/appServer.ts:342] 自定义 rules 解析失败时拒绝运行 turn。[E: sdk/typescript/src/appServer.ts:352][E: sdk/typescript/src/appServer.ts:353][E: sdk/typescript/src/appServer.ts:355]
 
-`Thread.run()` 消费同一个 internal stream：遇到 `item.completed` 时收集 item，并把 agent_message item text 作为 final response；遇到 `turn.completed` 时记录 usage；遇到 `turn.failed` 时抛出 error。[E: sdk/typescript/src/thread.ts:118][E: sdk/typescript/src/thread.ts:125][E: sdk/typescript/src/thread.ts:127][E: sdk/typescript/src/thread.ts:129][E: sdk/typescript/src/thread.ts:130][E: sdk/typescript/src/thread.ts:132][E: sdk/typescript/src/thread.ts:138]
+取消（`AbortSignal` 或丢弃 iterator）时发 `turn/interrupt`、关闭 stdin，2 秒后仍存活则 SIGKILL。[E: sdk/typescript/src/appServer.ts:155][E: sdk/typescript/src/appServer.ts:170][E: sdk/typescript/src/appServer.ts:186][E: sdk/typescript/src/appServer.ts:187][E: sdk/typescript/src/appServer.ts:428] 存在 active goal 时，SDK 在同一进程上继续跟随后续 goal turn（设了 `outputSchema` 或处于 plan mode 时不跟随），最多等 30 秒。[E: sdk/typescript/src/appServer.ts:260][E: sdk/typescript/src/appServer.ts:262][E: sdk/typescript/src/appServerGoals.ts:72][E: sdk/typescript/src/appServerGoals.ts:73][E: sdk/typescript/src/appServerGoals.ts:76]
 
-## Input model
+`Thread.run()` 消费同一流：`turn.started` 清空 final response，收集 `item.completed`，最后一个 `agent_message` 为 `finalResponse`，多个 `turn.completed` 的 usage 累加。[E: sdk/typescript/src/thread.ts:96][E: sdk/typescript/src/thread.ts:97][E: sdk/typescript/src/thread.ts:98][E: sdk/typescript/src/thread.ts:99][E: sdk/typescript/src/thread.ts:101][E: sdk/typescript/src/thread.ts:103][E: sdk/typescript/src/thread.ts:104][E: sdk/typescript/src/thread.ts:108]
 
-TS SDK 的 `UserInput` 目前支持 `text` 和 `local_image` 两种 item；`Input` 可以是 string 或 `UserInput[]`。[E: sdk/typescript/src/thread.ts:28][E: sdk/typescript/src/thread.ts:30][E: sdk/typescript/src/thread.ts:34][E: sdk/typescript/src/thread.ts:38] `normalizeInput()` 把 string 直接当 prompt，把 text items 用两个换行拼接成 prompt，把 local images 收集为 `images` 数组交给 CLI `--image`。[E: sdk/typescript/src/thread.ts:76][E: sdk/typescript/src/thread.ts:144][E: sdk/typescript/src/thread.ts:145][E: sdk/typescript/src/thread.ts:151][E: sdk/typescript/src/thread.ts:153][E: sdk/typescript/src/thread.ts:157][E: sdk/typescript/src/exec.ts:170]
+## Input 与 function tools
+
+`UserInput` 支持 `text` 和 `local_image`；`Input` 为 string 或数组。[E: sdk/typescript/src/thread.ts:28][E: sdk/typescript/src/thread.ts:30][E: sdk/typescript/src/thread.ts:34][E: sdk/typescript/src/thread.ts:38] 图片以 `localImage` 项排在前面，所有文本段以空行拼成一个 `text` 项；空 prompt 报错。[E: sdk/typescript/src/appServerOptions.ts:71][E: sdk/typescript/src/appServerOptions.ts:75][E: sdk/typescript/src/appServerOptions.ts:76][E: sdk/typescript/src/appServerOptions.ts:77]
+
+`FunctionTool`（`name`、`description`、`inputSchema`、`execute`）在宿主进程内执行。新建 thread 的首个 turn 定义 tool schema，同一 `Thread` 对象的后续 turn 传入不一致的定义会报错（`resumeThread()` 得到的对象没有已登记 schema，SDK 不做此校验）；host 异常只向模型返回 `Tool failed`。[E: sdk/typescript/src/functionTools.ts:5][E: sdk/typescript/src/functionTools.ts:6][E: sdk/typescript/src/functionTools.ts:7][E: sdk/typescript/src/functionTools.ts:9][E: sdk/typescript/src/functionTools.ts:11][E: sdk/typescript/src/functionTools.ts:38][E: sdk/typescript/src/functionTools.ts:40][E: sdk/typescript/src/functionTools.ts:57][E: sdk/typescript/src/functionTools.ts:61][E: sdk/typescript/src/thread.ts:80][E: sdk/typescript/src/thread.ts:83][E: sdk/typescript/src/appServer.ts:304]
 
 ## 设计动机
 
-TS SDK 的设计更像“typed programmatic facade over `codex exec`”，而不是 app-server RPC client：它把用户关心的 thread/run/stream API 保持很小，把复杂行为交给 CLI exec JSON event stream。[I] 这种设计让 Node SDK 可以复用已有 CLI distribution 和 platform binary resolver，同时避免维护第二套 app-server JSON-RPC transport。[I]
+从 `exec` JSONL 切到 app-server 协议后，SDK 能使用 dynamic tools、`turn/interrupt` 等双向能力，同时保持原有 `ThreadEvent` 形状以兼容调用方。[I]
 
 ## Sources
 
 - `sdk/typescript/src/codex.ts`
 - `sdk/typescript/src/thread.ts`
-- `sdk/typescript/src/exec.ts`
+- `sdk/typescript/src/cli.ts`
+- `sdk/typescript/src/appServer.ts`
+- `sdk/typescript/src/appServerOptions.ts`
+- `sdk/typescript/src/appServerAuth.ts`
+- `sdk/typescript/src/appServerResume.ts`
+- `sdk/typescript/src/appServerGoals.ts`
 - `sdk/typescript/src/codexOptions.ts`
 - `sdk/typescript/src/threadOptions.ts`
 - `sdk/typescript/src/turnOptions.ts`
+- `sdk/typescript/src/functionTools.ts`
 
 ## 相关
 

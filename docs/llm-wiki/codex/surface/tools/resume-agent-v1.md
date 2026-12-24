@@ -3,12 +3,12 @@ id: tool.resume-agent-v1
 title: resume_agent (V1) 工具
 kind: tool
 tier: T1
-source: [codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/multi_agents_spec.rs, codex-rs/core/src/tools/handlers/multi_agents.rs, codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs, codex-rs/core/src/agent/control/resume.rs, codex-rs/core/src/agent/control/spawn.rs, codex-rs/tools/src/tool_executor.rs]
-symbols: [create_resume_agent_tool, ResumeAgentHandler, multi_agents::resume_agent::Handler, AgentControl::resume_agent_from_rollout]
+source: [codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/multi_agents_spec.rs, codex-rs/core/src/tools/handlers/multi_agents.rs, codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs, codex-rs/core/src/agent/control/resume.rs, codex-rs/core/src/agent/control/spawn.rs, codex-rs/tools/src/tool_executor.rs, codex-rs/core/src/agent/control/runtime_context.rs]
+symbols: [create_resume_agent_tool, ResumeAgentHandler, multi_agents::resume_agent::Handler, LocalAgentControl::resume_agent, resume_agent_tree_from_rollout]
 related: [tool.spawn-agent-v1, tool.close-agent-v1, tool.send-input-v1]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
 > `resume_agent` V1 是 `multi_agent_v1` namespace 下的恢复工具；它按 agent id 尝试从 recorded rollout 重新加载当前 not-live/missing 的 agent，并返回恢复后的 status。
@@ -17,34 +17,35 @@ updated: 1cc7e23612
 
 | 项 | 当前源码事实 |
 |---|---|
-| namespace / wire name | handler 返回 `ToolName::namespaced(MULTI_AGENT_V1_NAMESPACE, "resume_agent")`；namespace 常量是 `multi_agent_v1`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:11][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:14] |
-| spec builder | `create_resume_agent_tool` 返回 namespace spec，内部 function name 是 `resume_agent`。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:252][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:256] |
-| handler | `multi_agents.rs` re-export `resume_agent::Handler as ResumeAgentHandler`；handler 只匹配 function payload。[E: codex-rs/core/src/tools/handlers/multi_agents.rs:75][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:140] |
+| namespace / wire name | `ToolName::namespaced(MULTI_AGENT_V1_NAMESPACE, "resume_agent")`;namespace 常量是 `multi_agent_v1`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:11][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:14] |
+| spec builder | `create_resume_agent_tool` 返回 namespace spec,内部 function name 是 `resume_agent`。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:286][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:292][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:296] |
+| handler | `multi_agents.rs` re-export 为 `ResumeAgentHandler`;只匹配 function payload。[E: codex-rs/core/src/tools/handlers/multi_agents.rs:89][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:151][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:152] |
 
 ## 注册与门控
 
-`resume_agent` 注册在 V1 collaboration 分支：`collab_tools_enabled` true 且 `multi_agent_v2_enabled` false；V1 exposure 在 `search_tool_enabled` true 时是 deferred，否则 direct。[E: codex-rs/core/src/tools/spec_plan.rs:1299][E: codex-rs/core/src/tools/spec_plan.rs:1396][E: codex-rs/core/src/tools/spec_plan.rs:1399][E: codex-rs/core/src/tools/spec_plan.rs:1417]
+`resume_agent` 注册在 V1 collaboration 分支(`multi_agent_v2_enabled` 为 false 且 collab tools 可用);exposure 在 `can_defer_tools` 时为 `Deferred`,否则 `Direct`。[E: codex-rs/core/src/tools/spec_plan.rs:1891][E: codex-rs/core/src/tools/spec_plan.rs:1904][E: codex-rs/core/src/tools/spec_plan.rs:2091][E: codex-rs/core/src/tools/spec_plan.rs:2092][E: codex-rs/core/src/tools/spec_plan.rs:2094][E: codex-rs/core/src/tools/spec_plan.rs:2124]
 
-handler 提供 search metadata；未覆写 `supports_parallel_tool_calls`，所以默认不是 parallel-safe。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:18][E: codex-rs/tools/src/tool_executor.rs:122]
+handler 提供 search metadata;未覆写 `supports_parallel_tool_calls`,默认不是 parallel-safe。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:18][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:20][E: codex-rs/tools/src/tool_executor.rs:135]
 
 ## 输入与 handler
 
-schema 只有 required `id`，描述为 agent id；handler 直接用 `ThreadId::from_string` 解析该 id。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:248][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:262][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:45]
+schema 只有 required `id`(agent id);handler 用 `ThreadId::from_string` 解析。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:288][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:289][E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:302][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:46]
 
-handler 读取目标 metadata，检查当前 spawn depth 是否超过 `agent_max_depth`，然后发出 `CollabAgentToolCall` started item。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:52][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:57][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:63]
+handler 读取目标 metadata,child depth 超过 `agent_max_depth` 时拒绝,再用 `ensure_agent_in_session` 确认目标属于当前 session(否则按 thread not found 处理),然后发出 `CollabAgentToolCall` started item。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:53][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:58][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:64][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:65][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:70][E: codex-rs/core/src/agent/control/runtime_context.rs:24][E: codex-rs/core/src/agent/control/runtime_context.rs:28][E: codex-rs/core/src/agent/control/runtime_context.rs:31]
 
-handler 用 `build_agent_resume_config` 构造 resume config，再调用 `local_agent_control.resume_agent`。`resume_agent` 在 thread not found 时才走 `resume_agent_from_rollout`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:86][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:95][E: codex-rs/core/src/agent/control/resume.rs:14][E: codex-rs/core/src/agent/control/resume.rs:24]
+随后用 `build_agent_resume_config` 构造 config,调用 `local_agent_control.resume_agent`。该方法复用本 session 的已加载 thread;其他 session 的同 id thread 视为 not found;thread 不存在时才走 `resume_agent_tree_from_rollout`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:92][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:101][E: codex-rs/core/src/agent/control/resume.rs:105][E: codex-rs/core/src/agent/control/resume.rs:113][E: codex-rs/core/src/agent/control/resume.rs:114][E: codex-rs/core/src/agent/control/resume.rs:115][E: codex-rs/core/src/agent/control/resume.rs:116]
 
-`AgentControl::resume_agent_from_rollout` 会恢复单个 recorded rollout；当配置或恢复出来的版本是 V2 时直接返回，否则继续遍历 persisted open spawn children 并恢复 legacy descendants。[E: codex-rs/core/src/agent/control/spawn.rs:1245][E: codex-rs/core/src/agent/control/spawn.rs:1257]
+`resume_agent_tree_from_rollout` 先恢复目标 rollout;当前配置或恢复出的版本使用 V2 runtime 时直接返回,否则按 agent graph store 中 open 的 spawn edges 广度遍历恢复 descendants。[E: codex-rs/core/src/agent/control/spawn.rs:1106][E: codex-rs/core/src/agent/control/spawn.rs:1115][E: codex-rs/core/src/agent/control/spawn.rs:1124][E: codex-rs/core/src/agent/control/spawn.rs:1125][E: codex-rs/core/src/agent/control/spawn.rs:1140][E: codex-rs/core/src/agent/control/spawn.rs:1142]
 
 ## 输出
 
-无论是否真正执行恢复尝试，handler 都会发出 completed item，带最终 status 和 receiver metadata；若 helper 返回 error 则向模型返回错误，否则记录 `codex.multi_agent.resume` telemetry 并返回 `{ status }`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:108][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:130][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:133]
+无论恢复是否成功,handler 都发出带最终 status 与 receiver metadata 的 completed item;出错时向模型返回错误,否则记录 `codex.multi_agent.resume` 并返回 `{ status }`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:119][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:141][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:145][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:147]
 
-输出 schema 是 `{ status }`，status 复用通用 agent status schema；handler 以 success true 写回 function output。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:493][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:164]
+输出 schema 是 `{ status }`,复用通用 agent status schema;结果经 `agent_tool_output` 写回。[E: codex-rs/core/src/tools/handlers/multi_agents_spec.rs:547][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:28]
 
 ## Sources
 
+- codex-rs/core/src/agent/control/runtime_context.rs
 - codex-rs/core/src/tools/spec_plan.rs
 - codex-rs/core/src/tools/handlers/multi_agents_spec.rs
 - codex-rs/core/src/tools/handlers/multi_agents.rs

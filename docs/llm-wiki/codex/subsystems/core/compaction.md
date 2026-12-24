@@ -3,90 +3,77 @@ id: subsys.core.compaction
 title: 历史压缩与 compaction
 kind: subsystem
 tier: T2
-source: [codex-rs/core/src/compact.rs, codex-rs/core/src/compact_token_budget.rs, codex-rs/core/src/compact_remote_v2.rs, codex-rs/core/src/compact_remote_v2_attempt.rs, codex-rs/core/src/compact_remote_history.rs, codex-rs/core/src/compact_model_fallback.rs, codex-rs/core/src/tasks/compact.rs, codex-rs/core/src/session/turn.rs, codex-rs/core/src/session/handlers.rs, codex-rs/core/src/session/mod.rs, codex-rs/core/src/session/context_window.rs, codex-rs/core/src/lib.rs, codex-rs/features/src/lib.rs, codex-rs/config/src/config_toml.rs]
-symbols: [InitialContextInjection, CompactTask, run_compact_task, run_inline_auto_compact_task, run_auto_compact, run_remote_compact_task, run_inline_remote_auto_compact_task, build_compacted_history, insert_initial_context_before_last_real_user_or_summary, HistoryItemGroup, trim_function_call_history_to_fit_context_window]
+source: [codex-rs/core/src/compact.rs, codex-rs/core/src/compact_token_budget.rs, codex-rs/core/src/compact_remote_v2.rs, codex-rs/core/src/compact_remote_v2_attempt.rs, codex-rs/core/src/compact_remote_history.rs, codex-rs/core/src/compact_model_fallback.rs, codex-rs/core/src/tasks/compact.rs, codex-rs/core/src/session/turn.rs, codex-rs/core/src/session/handlers.rs, codex-rs/core/src/session/mod.rs, codex-rs/core/src/session/context_window.rs, codex-rs/core/src/lib.rs, codex-rs/features/src/lib.rs, codex-rs/config/src/config_toml.rs, codex-rs/core/src/session/async_compaction.rs, codex-rs/core/src/session/compaction_replacement.rs, codex-rs/core/src/compact_remote_v2_installation.rs]
+symbols: [build_compaction_replacement_history, run_manual_compaction, run_compact_task, run_inline_auto_compact_task, run_remote_compact_task, run_inline_remote_auto_compact_task, build_compacted_history, insert_initial_context_before_last_real_user_or_summary, HistoryItemGroup, trim_function_call_history_to_fit_context_window]
 related: [subsys.core.turn-engine, subsys.core.context-manager, subsys.core.instruction-assembly, subsys.core.session-lifecycle, subsys.core.token-budget, subsys.core.history-notes]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> Compaction 是 Codex 在上下文接近或跨越模型限制时安装 replacement history 的机制。当前有三条实现路径：`Feature::TokenBudget` 短路、local summarization，以及 `RemoteCompactionSupport::V2`。`ConfigToml.model_post_turn_compact_threshold_percent: Option<u8>`（0–100；omit/0 关掉）在 turn **结束**且无 pending input、未开 TokenBudget 时触发 `CompactionPhase::PostTurn` + `DoNotInject`。[E: codex-rs/config/src/config_toml.rs:188][E: codex-rs/core/src/session/turn.rs:710][E: codex-rs/core/src/session/turn.rs:727][E: codex-rs/core/src/session/context_window.rs:111][E: codex-rs/core/src/session/mod.rs:4099]
+> Compaction 是 Codex 在上下文接近或跨越模型限制时安装 replacement history 的机制。实现路径有三条：`Feature::TokenBudget` 短路（开新 context window）、local summarization、`RemoteCompactionSupport::V2`；另有可选的后台预压缩 `Feature::AsyncCompaction`。`model_post_turn_compact_threshold_percent` 大于 0、无 pending input 时还可在 turn 结束触发 `CompactionPhase::PostTurn`。[E: codex-rs/core/src/compact.rs:267][E: codex-rs/core/src/compact_remote_v2.rs:182][E: codex-rs/core/src/session/async_compaction.rs:48][E: codex-rs/core/src/session/turn.rs:1118]
 
 ## 能回答的问题
 
-- 手动 compact、pre-turn auto compact、model downshift compact 和 mid-turn compact 分别怎么触发？
-- `InitialContextInjection::DoNotInject` 和 `BeforeLastUserMessage { world_state, step_context }` 的语义是什么？
-- TokenBudget compact 与 local / remote v2 的差异是什么？
-- remote v2 为什么只保留部分 message 再追加 compaction item？history trim / group 在哪个文件？
-- compaction 后 `reference_context_item`、world-state baseline、`CompactedItem` 和 auto-compact window ids 如何更新？
+- 手动 compact、pre-turn、model downshift、mid-turn、post-turn compact 分别怎么触发？
+- compaction 之后 initial context 与 world-state baseline 如何重建？
+- TokenBudget、local、remote v2 三条路径的差异是什么？
+- AsyncCompaction 后台预压缩在什么条件下启用，结果如何安装？
+- remote v2 保留哪些 message，oversized tool output 在哪里裁剪？
 
 ## 职责边界
 
-`compact.rs` 负责 local summarization、summary history 构造、recent user message 截断和 initial context 插入；`compact_token_budget.rs` 在 TokenBudget feature 下跳过模型/server summarization，但仍走 compact hooks 与 `ContextCompaction` lifecycle；`compact_remote_v2.rs` 负责 remote v2 lifecycle、install 与 retained-message filter；`compact_remote_v2_attempt.rs` 负责 trim、prompt、`CompactionTrigger` 与 stream attempt；`compact_remote_history.rs` 负责 `HistoryItemGroup` 与 `trim_function_call_history_to_fit_context_window`；`tasks/compact.rs` 是手动 compact session task 的路径选择入口；`session/turn.rs` 在 pre-sampling、model change/downshift 和 mid-turn follow-up loop 中触发 auto compact。[E: codex-rs/core/src/compact.rs:245][E: codex-rs/core/src/compact_token_budget.rs:25][E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/session/turn.rs:183][E: codex-rs/core/src/compact_remote_history.rs:20][E: codex-rs/core/src/compact_remote_history.rs:68] 普通 turn sampling 的 tool dispatch 只被 remote v2 复用为 model-visible specs，不归 compaction 自身负责。[I]
+`compact.rs` 负责 local summarization、summary history 构造、user message 截断和 initial context 插入；`compact_token_budget.rs` 负责 TokenBudget reset；`compact_remote_v2.rs` 负责 remote v2 lifecycle 与 retained-message filter；`compact_remote_v2_attempt.rs` 负责 trim、prompt、`CompactionTrigger` 与 stream attempt；`compact_remote_v2_installation.rs` 负责安装结果；`session/compaction_replacement.rs` 负责后台结果对已捕获 prefix 的拼接；`session/async_compaction.rs` 持有投机请求；`tasks/compact.rs` 是手动 compact 的路径选择入口；`session/turn.rs` 触发 auto compact。[E: codex-rs/core/src/compact.rs:99][E: codex-rs/core/src/session/compaction_replacement.rs:44][E: codex-rs/core/src/tasks/compact.rs:34][E: codex-rs/core/src/session/turn.rs:1979]
 
-路径选择不再看 `Feature::RemoteCompactionV2`（该 flag 已是 `Stage::Removed`），也不再有 remote v1。手动与 auto 都是：TokenBudget 开则短路；否则 `RemoteCompactionSupport::V2` 走 `compact_remote_v2::run_remote_compact_task` / `run_inline_remote_auto_compact_task`，`Unsupported` 走 local。[E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/tasks/compact.rs:41][E: codex-rs/core/src/session/turn.rs:1462][E: codex-rs/core/src/session/turn.rs:1474][E: codex-rs/features/src/lib.rs:1837]
-
-## 关键 crate/文件
-
-- `codex-rs/core/src/compact.rs`: local path、`InitialContextInjection`、summary text 构造、`build_compacted_history`、`insert_initial_context_before_last_real_user_or_summary` 和 stream drain。[E: codex-rs/core/src/compact.rs:66][E: codex-rs/core/src/compact.rs:245][E: codex-rs/core/src/compact.rs:591][E: codex-rs/core/src/compact.rs:649]
-- `compact_token_budget.rs`: TokenBudget 手动/auto compact；安装 fresh context window，不调用 summarizer。[E: codex-rs/core/src/compact_token_budget.rs:73]
-- `compact_remote_v2.rs`: remote v2 lifecycle、`build_v2_compacted_history`、64k retained-message budget、空 `CompactedItem.message`。[E: codex-rs/core/src/compact_remote_v2.rs:81][E: codex-rs/core/src/compact_remote_v2.rs:107][E: codex-rs/core/src/compact_remote_v2.rs:75][E: codex-rs/core/src/compact_remote_v2.rs:364]
-- `compact_remote_v2_attempt.rs`: clone history、`trim_function_call_history_to_fit_context_window`、`for_prompt_annotated`、append `CompactionTrigger`、带 tool specs 的普通 stream。[E: codex-rs/core/src/compact_remote_v2_attempt.rs:30][E: codex-rs/core/src/compact_remote_v2_attempt.rs:42][E: codex-rs/core/src/compact_remote_v2_attempt.rs:78]
-- `compact_remote_history.rs`: `HistoryItemGroup`（source + optional attached image-resize notice）与从尾部改写 oversized tool outputs。[E: codex-rs/core/src/compact_remote_history.rs:20][E: codex-rs/core/src/compact_remote_history.rs:68]
-- `codex-rs/core/src/tasks/compact.rs`: `CompactTask::run` 先看 TokenBudget，再按 provider `remote_compaction` 选 v2 或 local。[E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/tasks/compact.rs:41]
-- `codex-rs/core/src/session/turn.rs`: auto compact trigger points；pre-turn 在 context updates/user input 记录前运行，mid-turn 在 token limit reached 或 `new_context` 且仍需 follow-up 时运行。[E: codex-rs/core/src/session/turn.rs:183][E: codex-rs/core/src/session/turn.rs:611]
+路径选择不再看 `Feature::RemoteCompactionV2`（`Stage::Removed`），也没有 remote v1。手动与 auto 都是：TokenBudget 开则短路；否则 `RemoteCompactionSupport::V2` 走 remote v2，`Unsupported` 走 local。[E: codex-rs/core/src/tasks/compact.rs:34][E: codex-rs/core/src/tasks/compact.rs:40][E: codex-rs/core/src/session/turn.rs:2032][E: codex-rs/features/src/lib.rs:3117]
 
 ## 数据模型
 
-`InitialContextInjection` 的两个值控制 replacement history 是否包含 fresh initial context。`DoNotInject` 用于 pre-turn/manual compaction：replacement history 不带 initial context，`reference_context_item` 设为 `None`；`BeforeLastUserMessage { world_state, step_context }` 用于 mid-turn compaction：用同一个 world-state baseline 渲染 initial context，再插入到最后一个真实 user message 或 summary/compaction fallback 之前，`reference_context_item` 设为当前 turn context。[E: codex-rs/core/src/compact.rs:66][E: codex-rs/core/src/compact.rs:87][E: codex-rs/core/src/compact.rs:373]
+不再有 `InitialContextInjection` 参数：local 与 remote v2 安装 replacement history 时都用 `build_compaction_replacement_history` 重新准备 initial context，插到最后一个真实 user message 或 agent message（或 summary/compaction item）之前，prefix 部分放在最前，并推进 auto-compact window。安装时以 replacement step 的 `TurnContextItem` 作为 `reference_context_item`，同时写入 world-state baseline。[E: codex-rs/core/src/compact.rs:99][E: codex-rs/core/src/compact.rs:121][E: codex-rs/core/src/compact.rs:714][E: codex-rs/core/src/compact_remote_v2_installation.rs:296]
 
-Local `CompactedItem` 保存 `message: summary_text`、`replacement_history` 和新的 window number / first-window / previous-window / current-window ids；remote v2 的 `CompactedItem.message` 是空字符串，但同样保存 replacement history 和 window metadata。[E: codex-rs/core/src/compact.rs:384][E: codex-rs/core/src/compact_remote_v2.rs:364]
+Local `CompactedItem` 保存 `message: summary_text`；remote v2 写空字符串。两者都带 window number/ids。[E: codex-rs/core/src/compact.rs:495][E: codex-rs/core/src/compact_remote_v2_installation.rs:283]
 
-`build_compacted_history` 按 token budget 从最近 user messages 反向挑选，必要时截断最老的保留 message，然后把 summary 作为 role=`user` 的 `ResponseItem::Message` 压到末尾。user message 上限是 `COMPACT_USER_MESSAGE_MAX_TOKENS`（20_000）。[E: codex-rs/core/src/compact.rs:55][E: codex-rs/core/src/compact.rs:649]
+`build_compacted_history` 按 token budget 从最近 user messages 反向挑选并追加 summary，user message 上限 `COMPACT_USER_MESSAGE_MAX_TOKENS`（20_000）；尚未处理的 pending mail 会保留一份。[E: codex-rs/core/src/compact.rs:71][E: codex-rs/core/src/compact.rs:765][E: codex-rs/core/src/compact.rs:446]
 
 ## 控制流
 
-1. 手动 compact: `session/handlers.rs::compact` 创建默认 turn context，然后 `spawn_task(..., CompactTask)`。[E: codex-rs/core/src/session/handlers.rs:244][E: codex-rs/core/src/session/handlers.rs:251]
-2. `CompactTask::run` 先看 `Feature::TokenBudget`；否则 `RemoteCompactionSupport::V2` 调 `compact_remote_v2::run_remote_compact_task`，`Unsupported` 把 config 中的 `compact_prompt` 或默认 `SUMMARIZATION_PROMPT` 合成 `UserInput::Text` 走 local。[E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/tasks/compact.rs:41][E: codex-rs/core/src/tasks/compact.rs:56]
-3. Pre-turn auto compact: `run_turn` 在 context updates 和新 user input 记录前调用 `run_pre_sampling_compact`；该函数先尝试 previous-model compact，再按 `context_window_token_status` 判断是否以 `DoNotInject` 运行 pre-turn compact。[E: codex-rs/core/src/session/turn.rs:183][E: codex-rs/core/src/session/turn.rs:1278][E: codex-rs/core/src/session/turn.rs:1290]
-4. Mid-turn auto compact: sampling 后如果仍需 follow-up 且存在 `new_context` 请求或 token limit reached，turn loop 调用 `run_auto_compact(..., BeforeLastUserMessage { world_state, step_context }, ContextLimit, MidTurn)`，成功后继续 loop。[E: codex-rs/core/src/session/turn.rs:599][E: codex-rs/core/src/session/turn.rs:611]
-4b. Post-turn compact: `model_post_turn_compact_threshold_percent > 0`、未开 TokenBudget、`turn_end_compaction_threshold_reached`、无 pending input、未 cancel 时 `run_auto_compact(..., DoNotInject, ContextLimit, PostTurn)`。[E: codex-rs/core/src/session/turn.rs:710][E: codex-rs/core/src/session/turn.rs:725][E: codex-rs/core/src/session/turn.rs:727]
-5. `run_auto_compact` 对 auto paths：TokenBudget 开则短路；否则同样基于 `RemoteCompactionSupport::V2` / `Unsupported` 选择 remote v2 或 local。[E: codex-rs/core/src/session/turn.rs:1462][E: codex-rs/core/src/session/turn.rs:1474]
+1. 手动 compact: `session/handlers.rs::compact` 先中止旧 turn，创建新 turn context 并以 `TurnKind::Compact` 启动 `Session::run_manual_compaction`。[E: codex-rs/core/src/session/handlers.rs:384][E: codex-rs/core/src/session/handlers.rs:427][E: codex-rs/core/src/session/handlers.rs:447]
+2. 手动路径先构造新窗口的 world state，再按 TokenBudget / remote v2 / local 分派。[E: codex-rs/core/src/tasks/compact.rs:31][E: codex-rs/core/src/tasks/compact.rs:47][E: codex-rs/core/src/tasks/compact.rs:60]
+3. Pre-turn auto compact: `run_pre_sampling_compact` 先尝试 previous-model compact，再取可能就绪的后台结果，并按 token 状态决定 fallback；即将超限的 pending input 可以在记录前触发 `BeforeInput`。[E: codex-rs/core/src/session/turn.rs:1817][E: codex-rs/core/src/session/turn.rs:1824][E: codex-rs/core/src/session/turn.rs:1847]
+4. Mid-turn: 仍需 follow-up 且有 `new_context` 请求、token limit reached 或后台结果就绪时 roll over。[E: codex-rs/core/src/session/turn.rs:986][E: codex-rs/core/src/session/turn.rs:1003]
+5. Post-turn: 阈值大于 0、无待采样输入、未 cancel，且前台到期或后台结果就绪时以 `CompactionPhase::PostTurn` 运行。[E: codex-rs/core/src/session/turn.rs:1118][E: codex-rs/core/src/session/turn.rs:1130][E: codex-rs/core/src/session/turn.rs:1137]
+6. `run_auto_compact` 先检查 inline compaction 是否允许；guardian reviewer 的 pre-turn 另有自己的判断；TokenBudget 开则短路，否则按 `RemoteCompactionSupport` 分派。[E: codex-rs/core/src/session/turn.rs:1990][E: codex-rs/core/src/session/turn.rs:1995][E: codex-rs/core/src/session/turn.rs:2023]
+
+## Async compaction
+
+`Feature::AsyncCompaction`（key 见 features，UnderDevelopment，默认关）要求 auto compaction 开启、未开 TokenBudget、provider 支持 remote v2；`AsyncCompactionRootOnly` 再限制为 root session。后台请求基于捕获的 history prefix；安装前校验 history generation、长度和 auth owner，不匹配则丢弃，匹配则把新 suffix（去掉 reasoning）接在压缩结果之后。[E: codex-rs/features/src/lib.rs:3124][E: codex-rs/core/src/session/async_compaction.rs:48][E: codex-rs/core/src/session/async_compaction.rs:61][E: codex-rs/core/src/session/compaction_replacement.rs:52][E: codex-rs/core/src/session/compaction_replacement.rs:93]
 
 ## Local path
 
-Local compaction clone 当前 history，把 synthesized prompt input 记录进去，再用 `Prompt { input: history.for_prompt(...), base_instructions: sess.get_prompt_base_instructions() }` 走普通 streaming completion；若 prompt 超上下文窗口且 item 数大于 1，会删除最早 history item 并重试。[E: codex-rs/core/src/compact.rs:245][E: codex-rs/core/src/compact.rs:257][E: codex-rs/core/src/compact.rs:272][E: codex-rs/core/src/compact.rs:279][E: codex-rs/core/src/compact.rs:311]
+Local compaction clone history，用 `for_prompt_annotated` 生成输入走普通 streaming completion；超上下文窗口时删除最早 history item 重试。[E: codex-rs/core/src/compact.rs:325][E: codex-rs/core/src/compact.rs:402]
 
-成功后 local path 从 session history 取最后 assistant message 作为 summary suffix，拼上 `SUMMARY_PREFIX`，收集非 summary user messages，构建 replacement history，必要时插入 initial context，然后 advance auto-compact window number/ids 并安装 replacement history，再 `recompute_token_usage`。[E: codex-rs/core/src/compact.rs:354][E: codex-rs/core/src/compact.rs:384][E: codex-rs/core/src/compact.rs:393]
-
-Local stream drain 会记录 `OutputItemDone` 到 conversation history、更新 server reasoning/rate limit/token usage，并在 `response.completed` 后返回。[E: codex-rs/core/src/compact.rs:747][E: codex-rs/core/src/compact.rs:782]
+成功后取 summary（PostTurn 从本次响应取，空则报错；其余取 history 中最后 assistant message），拼上 `SUMMARY_PREFIX`，构建并安装 replacement history，再 `recompute_token_usage`。[E: codex-rs/core/src/compact.rs:430][E: codex-rs/core/src/compact.rs:436][E: codex-rs/core/src/compact.rs:504]
 
 ## Remote v2 path
 
-Remote v2 attempt clone history、取 base instructions、先用 `compact_remote_history::trim_function_call_history_to_fit_context_window` 按 `HistoryItemGroup` 从尾部改写 oversized tool outputs，再 `for_prompt_annotated`，在 input 末尾追加 `ResponseItem::CompactionTrigger`，构造包含 model-visible tool specs 和 `parallel_tool_calls: true` 的 prompt，走普通 Responses stream。[E: codex-rs/core/src/compact_remote_v2_attempt.rs:39][E: codex-rs/core/src/compact_remote_v2_attempt.rs:42][E: codex-rs/core/src/compact_remote_v2_attempt.rs:78][E: codex-rs/core/src/compact_remote_history.rs:68]
+Remote v2 attempt 先用 `trim_function_call_history_to_fit_context_window` 按 `HistoryItemGroup` 裁剪 oversized tool outputs，再 `for_prompt_annotated`，末尾追加 `ResponseItem::CompactionTrigger`，带 model-visible tool specs 与 `parallel_tool_calls: true` 走普通 Responses stream。[E: codex-rs/core/src/compact_remote_v2_attempt.rs:391][E: codex-rs/core/src/compact_remote_v2_attempt.rs:138][E: codex-rs/core/src/compact_remote_v2_attempt.rs:282][E: codex-rs/core/src/compact_remote_v2_attempt.rs:233][E: codex-rs/core/src/compact_remote_history.rs:22]
 
-Stream 完成时要求 exactly one `ResponseItem::Compaction`。[E: codex-rs/core/src/compact_remote_v2.rs:488]
+Stream 完成时要求 exactly one compaction output。[E: codex-rs/core/src/compact_remote_v2.rs:567]
 
-`build_v2_compacted_history` 只保留 user messages（能解析成 `TurnItem::UserMessage` 或 `HookPrompt`）、可选 client-authored developer messages，以及非 descendant `MESSAGE`、非 `FINAL_ANSWER` 且不超过 10k tokens 的 inter-agent `AgentMessage`；按 `RETAINED_MESSAGE_TOKEN_BUDGET`（64_000）newest-first 截断，再追加 compaction output。[E: codex-rs/core/src/compact_remote_v2.rs:504][E: codex-rs/core/src/compact_remote_v2.rs:555][E: codex-rs/core/src/compact_remote_v2.rs:75]
-
-install 时若是 `BeforeLastUserMessage` 才构造 initial context，再调用 local 的 `insert_initial_context_before_last_real_user_or_summary`；`CompactedItem.message` 写空字符串。[E: codex-rs/core/src/compact_remote_v2.rs:324][E: codex-rs/core/src/compact_remote_v2.rs:363]
+`build_v2_compacted_history` 保留 user 类消息、可选 client-authored developer messages，以及非 descendant 进度、非 `FINAL_ANSWER` 且大小受限的 inter-agent message（Guardian 引用的加密 subagent reply 例外）；受 `RETAINED_MESSAGE_TOKEN_BUDGET`（64_000）限制，再追加 compaction output。[E: codex-rs/core/src/compact_remote_v2.rs:583][E: codex-rs/core/src/compact_remote_v2.rs:668][E: codex-rs/core/src/compact_remote_v2.rs:700][E: codex-rs/core/src/compact_remote_v2.rs:100]
 
 ## 设计动机与权衡
 
-`DoNotInject` 与 `BeforeLastUserMessage { world_state, step_context }` 的分叉体现了 prompt-shape 权衡：pre-turn/manual compact 可以让下一轮 regular turn 重新注入 initial context；mid-turn compact 则必须在同一 follow-up loop 继续采样，所以要把基于当前 world-state 的 fresh initial context 插到最后一个 real user 或 non-final inter-agent message 前。[E: codex-rs/core/src/compact.rs:66][E: codex-rs/core/src/session/turn.rs:617][I]
+统一在安装时重建 initial context，使 pre-turn、手动与 mid-turn 得到同样的 prompt 形状。[E: codex-rs/core/src/compact.rs:99][I]
 
-TokenBudget compact 把“压缩”做成 reset：跳过 summarizer，直接装新窗口，但仍复用 compact hooks / `ContextCompaction` 事件，避免 hook 与 analytics 看到另一套生命周期。[E: codex-rs/core/src/compact_token_budget.rs:73][I]
-
-Remote v2 只把 retained prompt messages 和 compaction item 作为 replacement history，是为了让普通 stream 的 compaction output 成为 history 边界，同时避免把 remote path 产生的 stale developer/context wrappers 原样带回。[E: codex-rs/core/src/compact_remote_v2.rs:504][E: codex-rs/core/src/compact_remote_v2.rs:529][I]
+TokenBudget compact 把“压缩”做成 reset：不调用 summarizer，直接装新窗口，但仍走 compact hooks 与 `ContextCompaction` lifecycle。[E: codex-rs/core/src/compact_token_budget.rs:63][I]
 
 ## gotcha
 
-- `CompactedItem.message` 只有 local path 保存 summary text；remote v2 保存空 message，消费 rollout 时必须看 `replacement_history`。[E: codex-rs/core/src/compact.rs:384][E: codex-rs/core/src/compact_remote_v2.rs:364]
-- Pre-turn auto compact 仍在 context updates 和新 user message 记录前运行。[E: codex-rs/core/src/session/turn.rs:183] 当前 pre-turn threshold 未显式计入随后注入的 context diffs 与 user input。[I]
-- `insert_initial_context_before_last_real_user_or_summary` 优先插在最后一个真实 user message 或 non-final inter-agent message 前；`FINAL_ANSWER` agent message 不算 boundary。没有 real boundary 时才回退到 summary/compaction item/append。[E: codex-rs/core/src/compact.rs:591]
-- `Feature::TokenBudget` 打开时，手动和 auto compact **都不会**再走 remote v2 / local summarizer。[E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/session/turn.rs:1462]
-- compaction 丢掉的旧窗口细节可由 History notes 扩展回读；那是 backend 私有 store，不是这份 replacement history。
+- `CompactedItem.message` 只有 local path 保存 summary text；消费 remote v2 rollout 必须看 `replacement_history`。[E: codex-rs/core/src/compact.rs:495][E: codex-rs/core/src/compact_remote_v2_installation.rs:283]
+- `insert_initial_context_before_last_real_user_or_summary` 优先插在最后一个真实 user / agent message 前，没有时回退到 summary/compaction item 或 append。[E: codex-rs/core/src/compact.rs:714]
+- `Feature::TokenBudget` 打开时手动和 auto compact 都不走 remote v2 / local summarizer。[E: codex-rs/core/src/tasks/compact.rs:34][E: codex-rs/core/src/session/turn.rs:2023]
+- compaction 丢掉的旧窗口细节可由 History notes 扩展回读；那是 backend 私有 store，不是 replacement history。[I]
 
 ## Sources
 
@@ -99,6 +86,9 @@ Remote v2 只把 retained prompt messages 和 compaction item 作为 replacement
 - `codex-rs/core/src/tasks/compact.rs`
 - `codex-rs/core/src/session/turn.rs`
 - `codex-rs/core/src/session/handlers.rs`
+- `codex-rs/core/src/session/async_compaction.rs`
+- `codex-rs/core/src/session/compaction_replacement.rs`
+- `codex-rs/core/src/compact_remote_v2_installation.rs`
 - `codex-rs/core/src/session/mod.rs`
 - `codex-rs/core/src/session/context_window.rs`
 - `codex-rs/config/src/config_toml.rs`

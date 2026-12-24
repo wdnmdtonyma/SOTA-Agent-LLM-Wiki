@@ -3,87 +3,89 @@ id: subsys.core.session-lifecycle
 title: Session 生命周期
 kind: subsystem
 tier: T2
-source: [codex-rs/core/src/session/mod.rs, codex-rs/core/src/session/session.rs, codex-rs/core/src/session/handlers.rs, codex-rs/core/src/session/turn_input.rs, codex-rs/core/src/session/thread_settings.rs, codex-rs/core/src/session/extension_interruption.rs, codex-rs/core/src/elicitation.rs, codex-rs/core/src/tasks/mod.rs, codex-rs/core/src/tasks/regular.rs, codex-rs/core/src/tasks/compact.rs, codex-rs/core/src/tasks/review.rs, codex-rs/core/src/state/session.rs, codex-rs/core/src/state/turn.rs, codex-rs/core/src/state/service.rs, codex-rs/core/src/thread_manager.rs, codex-rs/protocol/src/protocol.rs]
-symbols: [Session, SessionIo, SessionSpawnArgs, SessionConfiguration, SessionState, ActiveTurn, TurnState, ElicitationService, ElicitationRegistration, submission_loop, Session::spawn, Session::spawn_task, Session::start_task, Session::on_task_finished, Session::interrupt_turn_if_no_pending_input, CodexThread, ThreadManager, Op::InterruptIfNoPendingInput]
+source: [codex-rs/core/src/session/mod.rs, codex-rs/core/src/session/session.rs, codex-rs/core/src/session/handlers.rs, codex-rs/core/src/session/turn_input.rs, codex-rs/core/src/session/thread_settings.rs, codex-rs/core/src/session/extension_interruption.rs, codex-rs/core/src/elicitation.rs, codex-rs/core/src/tasks/mod.rs, codex-rs/core/src/tasks/worker.rs, codex-rs/core/src/state/active_turn.rs, codex-rs/core/src/session/submission.rs, codex-rs/core/src/codex_thread.rs, codex-rs/core/src/tasks/regular.rs, codex-rs/core/src/tasks/compact.rs, codex-rs/core/src/tasks/review.rs, codex-rs/core/src/state/session.rs, codex-rs/core/src/state/turn.rs, codex-rs/core/src/state/service.rs, codex-rs/core/src/session/review.rs, codex-rs/protocol/src/turn_input.rs, codex-rs/core/src/thread_manager.rs, codex-rs/protocol/src/protocol.rs]
+symbols: [Session, SessionIo, SessionSpawnArgs, SessionConfiguration, SessionState, ActiveTurn, TurnState, SubmissionOp, TurnInputMode, ElicitationService, ElicitationRegistration, submission_loop, Session::spawn, Session::start_command, Session::run_installed_turn, Session::finish_attempt, Session::interrupt_turn_if_no_pending_input, CodexThread, ThreadManager, Op::InterruptIfNoPendingInput]
 related: [spine.sq-eq-architecture, spine.turn-end-to-end, subsys.core.turn-engine, subsys.core.compaction, subsys.core.unified-exec, subsys.core.thread-queue]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> Session lifecycle is the core SQ/EQ control plane: runtime state lives on `Session`，`SessionIo` 持 submission sender、event receiver、agent-status receiver 与 loop-termination future；`Session::spawn` 包一层 `thread_spawn` span 后进 `spawn_internal`，后台跑 `submission_loop`。protocol `Op` 现为 **29** 个变体，新增 `Op::InterruptIfNoPendingInput { turn_id, reply }`：仅当该 turn 无 queued input 才中断，`reply: oneshot::Sender<bool>` 在 cancellation 完成前 ack；`Op::Interrupt` 仍在。[E: codex-rs/core/src/session/mod.rs:404][E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/mod.rs:539][E: codex-rs/protocol/src/protocol.rs:590][E: codex-rs/protocol/src/protocol.rs:597]
+> Session lifecycle is the core SQ/EQ control plane: runtime state lives on `Session`，`SessionIo` 持 submission sender、event receiver、agent-status receiver 与 loop-termination future；`Session::spawn` 包一层 `thread_spawn` span 后进 `spawn_internal`，后台跑 `submission_loop`。protocol `Op` 现为 **34** 个变体。`SessionTask` trait 与 `RegularTask`/`CompactTask`/`ReviewTask` 类型已移除：每个 turn 由 `TurnKind`（`Regular`/`Review`/`Compact`）加一个可选 command future 表达；`Op::TurnInput` 与 user shell 的启动路径见下。[E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/mod.rs:831][E: codex-rs/core/src/session/mod.rs:847][E: codex-rs/core/src/session/mod.rs:1387][E: codex-rs/protocol/src/protocol.rs:703][E: codex-rs/core/src/state/active_turn.rs:216][E: codex-rs/core/src/state/active_turn.rs:217][E: codex-rs/core/src/state/active_turn.rs:218][E: codex-rs/core/src/state/active_turn.rs:219][E: codex-rs/core/src/tasks/mod.rs:201]
 
 ## 能回答的问题
 
 - `Session::spawn` 如何建立 session、`SessionIo` queue endpoints 和后台 loop？
 - `Session`、`SessionState`、`ActiveTurn`、`TurnState` 分别保存哪些生命周期状态？
-- `Op::TurnInput` 如何变成 active turn 里的 `RegularTask`，又何时只是 steer 当前 turn？
+- turn input 如何变成 active turn，又何时只是 steer 当前 turn？
 - `Op::InterruptIfNoPendingInput` 与 `Op::Interrupt` 有何差别？
-- `Op::ThreadSettings` / `Op::TurnSettings` / `Op::SuspendTurnAndShutdown` 如何进入 submission loop？`Op::ThreadRollback` 是否还存在？
+- `Op::ThreadSettings` / `Op::TurnSettings` / `Op::SuspendTurnAndShutdown` 如何进入 submission loop？
 - reserved thread ID 何时覆盖自动生成的 id？
-- regular/review/compact task 共享哪些 `SessionTask` 约定？
+- regular/review/compact turn 共享哪些启动与收尾路径？
 - shutdown 会清理哪些 session-scoped runtime？
 
 ## 职责边界
 
-`Session` 是状态和服务容器，`SessionIo` 是可丢弃的 queue/lifecycle endpoints；public `CodexThread` 组合二者成为 bidirectional conduit。[E: codex-rs/core/src/session/mod.rs:404][E: codex-rs/core/src/session/session.rs:63]
+`Session` 是状态和服务容器，`SessionIo` 是 queue/lifecycle endpoints；public `CodexThread` 组合二者成为 bidirectional conduit。[E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/session.rs:80][E: codex-rs/core/src/codex_thread.rs:274][E: codex-rs/core/src/codex_thread.rs:275][E: codex-rs/core/src/codex_thread.rs:276]
 
-`SessionTask` 抽象 regular chat、review、compact 等后台任务：trait 要求 `kind`、`span_name`、`run`，直接传入 `Arc<Session>` 与 `Arc<TurnContext>`，并提供可覆盖的 `abort` cleanup hook。[E: codex-rs/core/src/tasks/mod.rs:179][E: codex-rs/core/src/tasks/mod.rs:182][E: codex-rs/core/src/tasks/mod.rs:185][E: codex-rs/core/src/tasks/mod.rs:197][E: codex-rs/core/src/tasks/mod.rs:210]
+内部提交类型是 `SubmissionOp`：除了包装 protocol `Op`，还承载 `TurnInput`（带 reply oneshot）、`AttachEnvironment`、`Answer` 与 `StopWorker`。因此 turn input 不再是 `Op` 变体。[E: codex-rs/core/src/session/submission.rs:15][E: codex-rs/core/src/session/submission.rs:16][E: codex-rs/core/src/session/submission.rs:17][E: codex-rs/core/src/session/submission.rs:18][E: codex-rs/core/src/session/submission.rs:19][E: codex-rs/core/src/session/submission.rs:20][E: codex-rs/core/src/session/handlers.rs:829][E: codex-rs/core/src/session/handlers.rs:831]
 
 ## 关键 crate/文件
 
-- `codex-rs/core/src/session/mod.rs`: `SessionIo`、`SessionSpawnArgs`、`Session::spawn`、submit/event receive queue endpoints。[E: codex-rs/core/src/session/mod.rs:404][E: codex-rs/core/src/session/mod.rs:433][E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/mod.rs:949]
-- `codex-rs/core/src/session/session.rs`: `Session` 和 `SessionConfiguration` fields。[E: codex-rs/core/src/session/session.rs:59][E: codex-rs/core/src/session/session.rs:102]
-- `codex-rs/core/src/session/handlers.rs`: `submission_loop` 与 per-op dispatch handler。[E: codex-rs/core/src/session/handlers.rs:420][E: codex-rs/core/src/session/handlers.rs:435]
-- `codex-rs/core/src/session/turn_input.rs`: `Op::TurnInput` start/steer/reject。[E: codex-rs/core/src/session/turn_input.rs:205]
-- `codex-rs/core/src/session/thread_settings.rs`: standalone `Op::ThreadSettings`。[E: codex-rs/core/src/session/thread_settings.rs:32]
-- `codex-rs/core/src/tasks/mod.rs`: task spawn/start/finish 共享逻辑。[E: codex-rs/core/src/tasks/mod.rs:271][E: codex-rs/core/src/tasks/mod.rs:286][E: codex-rs/core/src/tasks/mod.rs:629]
-- `codex-rs/core/src/state/session.rs` 与 `codex-rs/core/src/state/turn.rs`: session-scoped state、active turn 和 turn-local waiters/queues。[E: codex-rs/core/src/state/session.rs:69][E: codex-rs/core/src/state/turn.rs:33][E: codex-rs/core/src/state/turn.rs:90]
+- `codex-rs/core/src/session/mod.rs`: `SessionIo`、`SessionSpawnArgs`、`Session::spawn`、submit/event queue endpoints。[E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/mod.rs:604][E: codex-rs/core/src/session/mod.rs:831][E: codex-rs/core/src/session/mod.rs:1416]
+- `codex-rs/core/src/session/session.rs`: `Session` 和 `SessionConfiguration` fields。[E: codex-rs/core/src/session/session.rs:80][E: codex-rs/core/src/session/session.rs:142]
+- `codex-rs/core/src/session/handlers.rs`: `submission_loop` 与 per-op dispatch。[E: codex-rs/core/src/session/handlers.rs:713]
+- `codex-rs/core/src/session/turn_input.rs`: turn input 的 start/steer/reject。[E: codex-rs/core/src/session/turn_input.rs:282][E: codex-rs/core/src/session/turn_input.rs:311]
+- `codex-rs/core/src/session/thread_settings.rs`: standalone `Op::ThreadSettings`。[E: codex-rs/core/src/session/thread_settings.rs:164]
+- `codex-rs/core/src/tasks/mod.rs` + `tasks/worker.rs`: turn 注册、执行与收尾。[E: codex-rs/core/src/tasks/mod.rs:201][E: codex-rs/core/src/tasks/mod.rs:280][E: codex-rs/core/src/tasks/mod.rs:666][E: codex-rs/core/src/tasks/worker.rs:33][E: codex-rs/core/src/tasks/worker.rs:86]
+- `codex-rs/core/src/state/session.rs`、`state/active_turn.rs`、`state/turn.rs`: session state、active turn 相位与 turn-local waiters。[E: codex-rs/core/src/state/session.rs:75][E: codex-rs/core/src/state/active_turn.rs:23][E: codex-rs/core/src/state/active_turn.rs:227][E: codex-rs/core/src/state/turn.rs:26]
 
 ## 数据模型
 
-`Session` 持有 `thread_id`、`tx_event`、`agent_status`、`SessionState` mutex、与 compaction 解耦的 `thread_settings_persistence` semaphore、`active_turn`、`InputQueue`、`SessionServices` 和 `next_internal_sub_id`。[E: codex-rs/core/src/session/session.rs:59][E: codex-rs/core/src/session/session.rs:62][E: codex-rs/core/src/session/session.rs:64][E: codex-rs/core/src/session/session.rs:67][E: codex-rs/core/src/session/session.rs:91][E: codex-rs/core/src/session/session.rs:94]
+`Session` 持有 `thread_id`、`tx_event`、`agent_status`、`SessionState` mutex、与 compaction 解耦的 `thread_settings_persistence` semaphore、`active_turn`、`input_queue`、`services` 和 `next_internal_sub_id`。[E: codex-rs/core/src/session/session.rs:81][E: codex-rs/core/src/session/session.rs:93][E: codex-rs/core/src/session/session.rs:97][E: codex-rs/core/src/session/session.rs:98][E: codex-rs/core/src/session/session.rs:103][E: codex-rs/core/src/session/session.rs:130][E: codex-rs/core/src/session/session.rs:132][E: codex-rs/core/src/session/session.rs:133][E: codex-rs/core/src/session/session.rs:138]
 
-`SessionState` 保存 `session_configuration`、`history: ContextManager`、`history_reset` token、rate limit / token usage、additional context、previous turn settings、`last_started_turn_id`、auto-compact window、startup prewarm、active connector selection、pending session-start sources、granted permissions 和 `next_turn_is_first`。[E: codex-rs/core/src/state/session.rs:69][E: codex-rs/core/src/state/session.rs:75][E: codex-rs/core/src/state/session.rs:77][E: codex-rs/core/src/state/session.rs:89][E: codex-rs/core/src/state/session.rs:97][E: codex-rs/core/src/state/session.rs:104]
+`SessionState` 保存 `session_configuration`、persisted dynamic tools、`history: ContextManager`、`history_reset` token、rate limit / token usage record、previous turn settings、`last_started_turn_id`、`turn_attribution`、auto-compact window、async compaction 状态等。[E: codex-rs/core/src/state/session.rs:76][E: codex-rs/core/src/state/session.rs:85][E: codex-rs/core/src/state/session.rs:92][E: codex-rs/core/src/state/session.rs:99][E: codex-rs/core/src/state/session.rs:100][E: codex-rs/core/src/state/session.rs:101][E: codex-rs/core/src/state/session.rs:106][E: codex-rs/core/src/state/session.rs:109][E: codex-rs/core/src/state/session.rs:111][E: codex-rs/core/src/state/session.rs:115][E: codex-rs/core/src/state/session.rs:117]
 
-`ActiveTurn` 持有当前 `RunningTask` 与共享 `TurnState`；`TurnState` 保存 approval/request-permissions/user-input/elicitation/dynamic-tool waiters、pending input、mailbox delivery phase、turn-scoped granted permissions、strict auto-review flag、tool call count、memory citation flag 和 turn-start token usage。[E: codex-rs/core/src/state/turn.rs:32][E: codex-rs/core/src/state/turn.rs:34][E: codex-rs/core/src/state/turn.rs:89][E: codex-rs/core/src/state/turn.rs:90][E: codex-rs/core/src/state/turn.rs:91][E: codex-rs/core/src/state/turn.rs:92][E: codex-rs/core/src/state/turn.rs:93][E: codex-rs/core/src/state/turn.rs:94][E: codex-rs/core/src/state/turn.rs:95][E: codex-rs/core/src/state/turn.rs:96][E: codex-rs/core/src/state/turn.rs:97][E: codex-rs/core/src/state/turn.rs:98][E: codex-rs/core/src/state/turn.rs:99][E: codex-rs/core/src/state/turn.rs:100][E: codex-rs/core/src/state/turn.rs:101]
+`ActiveTurn` 是一个相位机：`Preparing`（仅有 turn_id 与 pending input）、`Running(RunningTurn)`、`Finishing`；外层还持 sampling interrupt、prompts 与 `TurnState`。`RunningTurn` 持 `pending_input`、`kind`、cancellation tokens、join handle 与 `TurnContext`。[E: codex-rs/core/src/state/active_turn.rs:24][E: codex-rs/core/src/state/active_turn.rs:27][E: codex-rs/core/src/state/active_turn.rs:30][E: codex-rs/core/src/state/active_turn.rs:31][E: codex-rs/core/src/state/active_turn.rs:34][E: codex-rs/core/src/state/active_turn.rs:35][E: codex-rs/core/src/state/active_turn.rs:39][E: codex-rs/core/src/state/active_turn.rs:40][E: codex-rs/core/src/state/active_turn.rs:228][E: codex-rs/core/src/state/active_turn.rs:230][E: codex-rs/core/src/state/active_turn.rs:231][E: codex-rs/core/src/state/active_turn.rs:233][E: codex-rs/core/src/state/active_turn.rs:234][E: codex-rs/core/src/state/active_turn.rs:235]
 
-`SessionServices` 是 long-lived managers 的集合，包括 MCP runtime、unified exec、elicitation service、analytics、hooks、auth/model managers、skills/plugins、extensions、agent control 和 network proxy services。[E: codex-rs/core/src/state/service.rs:48][E: codex-rs/core/src/state/service.rs:50][E: codex-rs/core/src/state/service.rs:53][E: codex-rs/core/src/state/service.rs:54][E: codex-rs/core/src/state/service.rs:59][E: codex-rs/core/src/state/service.rs:60][E: codex-rs/core/src/state/service.rs:65][E: codex-rs/core/src/state/service.rs:68][E: codex-rs/core/src/state/service.rs:73][E: codex-rs/core/src/state/service.rs:75][E: codex-rs/core/src/state/service.rs:77][E: codex-rs/core/src/state/service.rs:84][E: codex-rs/core/src/state/service.rs:88]
+`TurnState` 现在较小：pending approvals / elicitations / dynamic tools、tool call 数、memory citation 标志、turn 起始与按模型的 token usage、last known step context。pending input 已移到 `ActiveTurn` 相位里。[E: codex-rs/core/src/state/turn.rs:27][E: codex-rs/core/src/state/turn.rs:28][E: codex-rs/core/src/state/turn.rs:29][E: codex-rs/core/src/state/turn.rs:30][E: codex-rs/core/src/state/turn.rs:31][E: codex-rs/core/src/state/turn.rs:32][E: codex-rs/core/src/state/turn.rs:33][E: codex-rs/core/src/state/turn.rs:36]
 
-`ElicitationService` 用 reference-counted registration 统一表示 session 是否处于用户交互暂停：并发 MCP elicitation、approval 等 holder 全部释放后 watch 才回到 false。Unified exec 与 code-mode result delivery 都订阅/等待这一状态，因此不再只针对某一种 out-of-band elicitation。[E: codex-rs/core/src/elicitation.rs:66][E: codex-rs/core/src/elicitation.rs:70][E: codex-rs/core/src/session/mod.rs:1360]
+`SessionServices` 是 long-lived managers 的集合，包括 MCP runtime、unified exec、elicitation service、analytics、hooks、auth/model managers、skills/plugins、extensions、agent control 和 network proxy。[E: codex-rs/core/src/state/service.rs:56][E: codex-rs/core/src/state/service.rs:59][E: codex-rs/core/src/state/service.rs:60][E: codex-rs/core/src/state/service.rs:61][E: codex-rs/core/src/state/service.rs:62][E: codex-rs/core/src/state/service.rs:67][E: codex-rs/core/src/state/service.rs:71][E: codex-rs/core/src/state/service.rs:79][E: codex-rs/core/src/state/service.rs:81][E: codex-rs/core/src/state/service.rs:83][E: codex-rs/core/src/state/service.rs:92][E: codex-rs/core/src/state/service.rs:95]
+
+`ElicitationService` 用 registration guard 表示 session 是否暂停等待交互；watch 订阅者在全部 holder 释放后看到解除。[E: codex-rs/core/src/elicitation.rs:52][E: codex-rs/core/src/elicitation.rs:166][E: codex-rs/core/src/session/mod.rs:3992]
 
 ## 控制流
 
-1. `Session::spawn` wraps `spawn_internal` in a `thread_spawn` span；`spawn_internal` destructures `SessionSpawnArgs`（含 optional `reserved_thread_id`）。[E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/mod.rs:539][E: codex-rs/core/src/session/mod.rs:472]
-2. spawn 后启动后台 `session_loop` task，内部运行 `submission_loop`；返回 `(Arc<Session>, SessionIo)`。[E: codex-rs/core/src/session/mod.rs:928][E: codex-rs/core/src/session/mod.rs:943]
-3. `submit`/`submit_with_trace` 创建 `Submission` 并把它送入 `tx_sub`；`next_event` 从 `rx_event` 读取 user-visible `Event`。[E: codex-rs/core/src/session/mod.rs:949][E: codex-rs/core/src/session/mod.rs:957][E: codex-rs/core/src/session/mod.rs:1053]
-4. `submission_loop` 从 `rx_sub.recv()` 取 submission 按 `Op` match：`Op::Interrupt` 立即 interrupt；`Op::InterruptIfNoPendingInput` 调 `sess.interrupt_turn_if_no_pending_input(&turn_id, reply)`。[E: codex-rs/core/src/session/handlers.rs:420][E: codex-rs/core/src/session/handlers.rs:436][E: codex-rs/core/src/session/handlers.rs:440][E: codex-rs/core/src/session/extension_interruption.rs:61]
-5. `Op::TurnInput` 交给 `turn_input::handle`：先 `steer_input`，没有 active turn 才 start `RegularTask`。persistent `ThreadSettingsOverrides` 在 Started/Steered 后才 apply。[E: codex-rs/core/src/session/handlers.rs:485][E: codex-rs/core/src/session/turn_input.rs:205][E: codex-rs/core/src/session/turn_input.rs:305][E: codex-rs/core/src/session/turn_input.rs:316]
-6. `Op::ThreadSettings` 走 `thread_settings::update`，不启动 turn；`Op::TurnSettings` 走 `sess.apply_turn_settings`；`Op::SuspendTurnAndShutdown` 在成功 `Suspended` 后退出 loop。[E: codex-rs/core/src/session/handlers.rs:509][E: codex-rs/core/src/session/handlers.rs:522][E: codex-rs/core/src/session/handlers.rs:554] `Op` 没有 `ThreadRollback` 变体，`submission_loop` 也没有对应分支；未知 op 落入 `_ => false`。[E: codex-rs/protocol/src/protocol.rs:590][E: codex-rs/core/src/session/handlers.rs:638] Paginated 磁盘撤销不走 SQ，而是 app-server `thread/revert` / `ThreadStore::revert_thread`。[I]
-7. reserved thread ID：`New`/`Cleared`/`Forked` 使用预分配 id；`Resumed` 带 reserved id 是错误。[E: codex-rs/core/src/session/session.rs:852][E: codex-rs/core/src/session/session.rs:861]
-8. `spawn_task` aborts current tasks then `start_task`；task 结束后 flush rollout 并 `on_task_finished`。[E: codex-rs/core/src/tasks/mod.rs:271][E: codex-rs/core/src/tasks/mod.rs:277][E: codex-rs/core/src/tasks/mod.rs:279]
-9. `Op::Shutdown` 调用 `shutdown()`，内部先跑 `shutdown_session_runtime`：abort prewarm/tasks、关 realtime/unified exec/code mode/MCP/guardian。[E: codex-rs/core/src/session/handlers.rs:629][E: codex-rs/core/src/session/handlers.rs:338][E: codex-rs/core/src/session/handlers.rs:287]
+1. `Session::spawn` 在 `thread_spawn` span 里进入 `spawn_internal`；`SessionSpawnArgs` 含 optional `reserved_thread_id`。[E: codex-rs/core/src/session/mod.rs:831][E: codex-rs/core/src/session/mod.rs:847][E: codex-rs/core/src/session/mod.rs:855][E: codex-rs/core/src/session/mod.rs:654]
+2. spawn 后启动后台 task 运行 `submission_loop`。[E: codex-rs/core/src/session/mod.rs:1387][E: codex-rs/core/src/session/mod.rs:1388]
+3. `submit`/`submit_with_trace` 构造 `Submission` 送入 `tx_sub`；`next_event` 从 `rx_event` 读取。[E: codex-rs/core/src/session/mod.rs:1416][E: codex-rs/core/src/session/mod.rs:1427][E: codex-rs/core/src/session/mod.rs:1540]
+4. `submission_loop` 按 `SubmissionOp`/`Op` 分派：`Op::Interrupt` 中断；`Op::InterruptIfNoPendingInput` 仅在该 turn 无排队 input 时中断，经 `reply` 回执。[E: codex-rs/core/src/session/handlers.rs:864][E: codex-rs/core/src/session/handlers.rs:872][E: codex-rs/core/src/session/handlers.rs:873][E: codex-rs/core/src/session/extension_interruption.rs:61]
+5. turn input 进 `turn_input::admit`，按 `TurnInputMode` 分派：`StartOrSteer`、`StartIfIdle`、`ContinueIfIdle`、`Steer`。结果经 reply 返回；被取代时是 `NotSubmitted`。[E: codex-rs/core/src/session/handlers.rs:842][E: codex-rs/core/src/session/turn_input.rs:311][E: codex-rs/core/src/session/turn_input.rs:347][E: codex-rs/core/src/session/turn_input.rs:358][E: codex-rs/core/src/session/turn_input.rs:378][E: codex-rs/core/src/session/turn_input.rs:408][E: codex-rs/core/src/session/turn_input.rs:791][E: codex-rs/core/src/session/turn_input.rs:792]
+6. `Op::ThreadSettings` 走 `thread_settings::update`，不启动 turn；`Op::TurnSettings` 单独分支；`Op::SuspendTurnAndShutdown` 仅在 `Suspended` 时退出 loop。未知 op 落入 `_ => false`。[E: codex-rs/core/src/session/handlers.rs:970][E: codex-rs/core/src/session/handlers.rs:971][E: codex-rs/core/src/session/handlers.rs:983][E: codex-rs/core/src/session/handlers.rs:1043][E: codex-rs/core/src/session/handlers.rs:1137]
+7. reserved thread ID：`New`/`Cleared`/`Forked` 使用预分配 id；`Resumed` 带 reserved id 是错误。[E: codex-rs/core/src/session/session.rs:1030][E: codex-rs/core/src/session/session.rs:1032][E: codex-rs/core/src/session/session.rs:1039]
+8. `spawn_agent_turn`、manual compact、review 与无 active turn 时的 user shell 在启动前调用 `prepare_turn_replacement`，以 `Replaced` 中止当前 turn 并清 connector selection（`start_reserved_turn` 不做 replace）；`register_turn` 安装 `RunningTurn`。[E: codex-rs/core/src/tasks/mod.rs:196][E: codex-rs/core/src/tasks/mod.rs:197][E: codex-rs/core/src/tasks/mod.rs:198][E: codex-rs/core/src/tasks/mod.rs:229][E: codex-rs/core/src/session/handlers.rs:230][E: codex-rs/core/src/session/handlers.rs:442][E: codex-rs/core/src/session/review.rs:164][E: codex-rs/core/src/tasks/mod.rs:280][E: codex-rs/core/src/tasks/mod.rs:468]
+9. `run_installed_turn` 发 `TurnStarted`（review 除外，由 delegate 转发）；有 command 就执行 command，否则进 `regular::run`。regular 在 `finish_attempt` 要求继续时再次 sampling。[E: codex-rs/core/src/tasks/worker.rs:56][E: codex-rs/core/src/tasks/worker.rs:57][E: codex-rs/core/src/tasks/worker.rs:80][E: codex-rs/core/src/tasks/worker.rs:85][E: codex-rs/core/src/tasks/regular.rs:44][E: codex-rs/core/src/tasks/regular.rs:116][E: codex-rs/core/src/tasks/regular.rs:121]
+10. 收尾在发出 terminal event 后 flush rollout。[E: codex-rs/core/src/tasks/mod.rs:992]
+11. `Op::Shutdown` 走 `shutdown()`；`shutdown_session_runtime` 中止 startup prewarm 与当前 turn、关闭 realtime、code mode、MCP，并跑 session-end hooks 与 `on_thread_stop`。[E: codex-rs/core/src/session/handlers.rs:1128][E: codex-rs/core/src/session/handlers.rs:485][E: codex-rs/core/src/session/handlers.rs:501][E: codex-rs/core/src/session/handlers.rs:502][E: codex-rs/core/src/session/handlers.rs:582][E: codex-rs/core/src/session/handlers.rs:599][E: codex-rs/core/src/session/handlers.rs:607][E: codex-rs/core/src/session/handlers.rs:608]
 
-## Task 类型
+## Turn 类型
 
-`RegularTask` 的 `kind()` 返回 `TaskKind::Regular`，`run` 发送 `TurnStarted` 并循环调用 `run_turn`。[E: codex-rs/core/src/tasks/regular.rs:23][E: codex-rs/core/src/tasks/regular.rs:32][E: codex-rs/core/src/tasks/regular.rs:40][E: codex-rs/core/src/tasks/regular.rs:51][E: codex-rs/core/src/tasks/regular.rs:105]
-
-`CompactTask` 的 `kind()` 返回 `TaskKind::Compact`；`run` 按 feature/provider 在 token-budget、remote v2 与 local 三条路径中选择（不再有 remote v1），local path 会合成 compact prompt user input。[E: codex-rs/core/src/tasks/compact.rs:17][E: codex-rs/core/src/tasks/compact.rs:20][E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/tasks/compact.rs:41][E: codex-rs/core/src/tasks/compact.rs:48][E: codex-rs/core/src/tasks/compact.rs:50][E: codex-rs/core/src/tasks/compact.rs:56]
-
-`ReviewTask` 从 `TurnInput::UserInput` 提取 user input（忽略 ResponseItem / FunctionCallOutput / InterAgentCommunication），启动 review sub-conversation；review 子 agent config 会关闭 web search、Collab 和 MultiAgentV2，并设置 review prompt 与 `AskForApproval::Never`。已删除的 SpawnCsv 不再有额外 disable。[E: codex-rs/core/src/tasks/review.rs:69][E: codex-rs/core/src/tasks/review.rs:70][E: codex-rs/core/src/tasks/review.rs:110][E: codex-rs/core/src/tasks/review.rs:115][E: codex-rs/core/src/tasks/review.rs:116][E: codex-rs/core/src/tasks/review.rs:119][E: codex-rs/core/src/tasks/review.rs:121]
+- Regular：`start_reserved_turn` / `spawn_agent_turn` 注册，无 command，进入 `regular::run` → `run_turn`。user shell 也注册为 `TurnKind::Regular`，但带 command。[E: codex-rs/core/src/tasks/mod.rs:224][E: codex-rs/core/src/tasks/mod.rs:241][E: codex-rs/core/src/tasks/regular.rs:146][E: codex-rs/core/src/session/handlers.rs:233]
+- Compact：`Op::Compact` 经 `start_command(TurnKind::Compact, ..., Session::run_manual_compaction)`；先查 rollout budget，再按 `TokenBudget` feature、provider 的 `RemoteCompactionSupport::V2` 或本地路径三选一。[E: codex-rs/core/src/session/handlers.rs:443][E: codex-rs/core/src/session/handlers.rs:445][E: codex-rs/core/src/session/handlers.rs:446][E: codex-rs/core/src/session/handlers.rs:447][E: codex-rs/core/src/tasks/compact.rs:34][E: codex-rs/core/src/tasks/compact.rs:36][E: codex-rs/core/src/tasks/compact.rs:41][E: codex-rs/core/src/tasks/compact.rs:47][E: codex-rs/core/src/tasks/compact.rs:60]
+- Review：`start_review` 经 `start_command(TurnKind::Review)`；child config 关闭 web search、Collab、MultiAgentV2，使用 review prompt 与 `AskForApproval::Never`。[E: codex-rs/core/src/tasks/review.rs:39][E: codex-rs/core/src/tasks/review.rs:41][E: codex-rs/core/src/tasks/review.rs:90][E: codex-rs/core/src/tasks/review.rs:94][E: codex-rs/core/src/tasks/review.rs:95][E: codex-rs/core/src/tasks/review.rs:98][E: codex-rs/core/src/tasks/review.rs:100]
 
 ## 设计动机与权衡
 
-`SessionIo` 暴露 queue-pair API，`Session` 持 mutable state/services，`submission_loop` 统一分发 ops；分离 endpoints 还允许所有 submission sender 被 drop 后终止 loop。[E: codex-rs/core/src/session/mod.rs:404][E: codex-rs/core/src/session/handlers.rs:420][I]
+`SessionIo` 暴露 queue-pair API，`Session` 持 mutable state/services，`submission_loop` 统一分发。[E: codex-rs/core/src/session/mod.rs:511][E: codex-rs/core/src/session/handlers.rs:713][I]
 
-`spawn_task` 启动任何新 task 前都会 abort active tasks；active turn 内的 `steer_input` 允许当前 task 吸收追加输入。[E: codex-rs/core/src/tasks/mod.rs:277][E: codex-rs/core/src/session/turn_input.rs:305][I]
+把 task 类型收敛成 `TurnKind` + future，使启动、准入与收尾共用一条路径。[E: codex-rs/core/src/tasks/mod.rs:201][E: codex-rs/core/src/tasks/mod.rs:224][E: codex-rs/core/src/tasks/mod.rs:280][I]
 
 ## gotcha
 
-- `SessionIo::submit` 只返回 submission id；用户可见结果来自 `next_event`。[E: codex-rs/core/src/session/mod.rs:949][E: codex-rs/core/src/session/mod.rs:975][E: codex-rs/core/src/session/mod.rs:1053]
-- `Op::TurnInput` 不总是启动新 task；active turn 存在时可被 `steer_input` 接住。[E: codex-rs/core/src/session/turn_input.rs:305][E: codex-rs/core/src/session/turn_input.rs:316]
-- `shutdown_and_wait` 是提交 `Op::Shutdown` 后等待 session-loop termination，不是直接同步调用 runtime teardown。[E: codex-rs/core/src/session/mod.rs:1042][E: codex-rs/core/src/session/mod.rs:1044]
-- 不要把 `EventMsg::ThreadRolledBack` 当成活 SQ 操作：它仍在 EQ enum 里供 replay，但 `submission_loop` 不再 dispatch rollback Op。[E: codex-rs/protocol/src/protocol.rs:1404][E: codex-rs/core/src/session/handlers.rs:638]
+- `SessionIo::submit` 只返回 submission id；用户可见结果来自 `next_event`。[E: codex-rs/core/src/session/mod.rs:1416][E: codex-rs/core/src/session/mod.rs:1540]
+- turn input 不总是启动新 turn；regular turn 活跃时 `StartOrSteer` 会 steer。[E: codex-rs/protocol/src/turn_input.rs:263][E: codex-rs/core/src/session/turn_input.rs:347]
+- `shutdown_and_wait` 是提交 `Op::Shutdown` 后等待 loop termination，不是直接同步 teardown。[E: codex-rs/core/src/session/mod.rs:1529][E: codex-rs/core/src/session/mod.rs:1531]
+- 不要把 `EventMsg::ThreadRolledBack` 当成活 SQ 操作：`Op` 没有 rollback 变体。[E: codex-rs/protocol/src/protocol.rs:703][E: codex-rs/core/src/session/handlers.rs:1137]
 
 ## Sources
 
@@ -97,17 +99,23 @@ updated: 1cc7e23612
 - `codex-rs/protocol/src/protocol.rs`
 - `codex-rs/core/src/elicitation.rs`
 - `codex-rs/core/src/tasks/mod.rs`
+- `codex-rs/core/src/tasks/worker.rs`
+- `codex-rs/core/src/state/active_turn.rs`
+- `codex-rs/core/src/session/submission.rs`
+- `codex-rs/core/src/codex_thread.rs`
 - `codex-rs/core/src/tasks/regular.rs`
 - `codex-rs/core/src/tasks/compact.rs`
 - `codex-rs/core/src/tasks/review.rs`
 - `codex-rs/core/src/state/session.rs`
 - `codex-rs/core/src/state/turn.rs`
 - `codex-rs/core/src/state/service.rs`
+- `codex-rs/core/src/session/review.rs`
+- `codex-rs/protocol/src/turn_input.rs`
 
 ## 相关
 
 - [SQ/EQ 架构](../../spine/sq-eq-architecture.md) — submission queue 与 event queue 的 T0 视角。
-- [Turn 引擎](turn-engine.md) — `RegularTask` 内部的 sampling loop。
-- [Compaction](compaction.md) — `CompactTask` 如何替换 history。
+- [Turn 引擎](turn-engine.md) — regular turn 内部的 sampling loop。
+- [Compaction](compaction.md) — compact turn 如何替换 history。
 - [Unified-exec 运行时](unified-exec.md) — session shutdown 如何清理 background terminals。
 - [Thread queue](thread-queue.md) — idle 时从 durable queue 调 `start_turn_if_idle`。

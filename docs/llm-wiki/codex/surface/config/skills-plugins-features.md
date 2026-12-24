@@ -3,12 +3,12 @@ id: config.skills-plugins-features
 title: skills/plugins/features 设置
 kind: config
 tier: T1
-source: [codex-rs/config/src/config_toml.rs, codex-rs/config/src/types.rs, codex-rs/config/src/skills_config.rs, codex-rs/config/src/hook_config.rs, codex-rs/features/src/lib.rs, codex-rs/ext/agent-message-board/src/tools/spec.rs]
+source: [codex-rs/config/src/config_toml.rs, codex-rs/config/src/types.rs, codex-rs/config/src/skills_config.rs, codex-rs/config/src/hook_config.rs, codex-rs/features/src/lib.rs, codex-rs/message-board/src/tools/selection.rs, codex-rs/ext/agent-message-board/src/extension.rs]
 symbols: [SkillsConfig, HooksToml, PluginConfig, MarketplaceConfig, CloudToml]
 related: [config.mcp-tools, config.agents-memory, subsys.config-auth.skills, subsys.config-auth.plugins, ref.feature-flags]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
 > skills/plugins/features 设置 catalog 覆盖 ConfigToml 中 user-level skills config、hooks、plugins、marketplaces、orchestrator-owned skills/MCP switches、centralized feature flags 和 unstable-feature warning suppression 的顶层键。
@@ -23,28 +23,30 @@ updated: 1cc7e23612
 
 ## Catalog 边界
 
-当前 `ConfigToml` 有 **104** 个顶层 `pub` 字段；本节点覆盖其中 **8** 个。8 个 surface/config catalog 节点合计覆盖全部 104 个字段且不重复。[E: codex-rs/config/src/config_toml.rs:165][E: codex-rs/config/src/config_toml.rs:557]
+当前 `ConfigToml` 有 **109** 个顶层 `pub` 字段；本节点覆盖其中 **8** 个。8 个 surface/config catalog 节点合计覆盖全部 109 个字段且不重复。[E: codex-rs/config/src/config_toml.rs:177][E: codex-rs/config/src/config_toml.rs:591]
 
-`features` is an optional `FeaturesToml` field with the `features_schema` helper, while `plugins` and `marketplaces` are defaulted top-level maps keyed by name。[E: codex-rs/config/src/config_toml.rs:494][E: codex-rs/config/src/config_toml.rs:498][E: codex-rs/config/src/config_toml.rs:504]
+`features` 是带 `features_schema` helper 的 optional `FeaturesToml`；`plugins` 是 `PluginsConfigToml`（`_default` 安装默认值 + 按 `<plugin>@<marketplace>` 展开的 per-plugin map），`marketplaces` 是按名称索引的 map。[E: codex-rs/config/src/config_toml.rs:527][E: codex-rs/config/src/config_toml.rs:531][E: codex-rs/config/src/config_toml.rs:537][E: codex-rs/config/src/types.rs:1263][E: codex-rs/config/src/types.rs:1268][E: codex-rs/config/src/types.rs:1271][E: codex-rs/config/src/types.rs:1277]
 
-`cloud` 是独立顶层表 `CloudToml`，目前只有 `skills: Option<FeatureToggleToml>`（cloud skills 默认允许，host 必须提供 cloud provider）。`orchestrator.skills` 是兼容 no-op，应改用 `cloud.skills`。[E: codex-rs/config/src/config_toml.rs:150][E: codex-rs/config/src/config_toml.rs:152][E: codex-rs/config/src/config_toml.rs:143][E: codex-rs/config/src/config_toml.rs:421]
+每个 `PluginConfig` 含 `enabled`（省略则继承 `_default`）、`remote_plugin_id`、`release_id`、`auto_provision`、`mcp_servers` 和 `apps`。[E: codex-rs/config/src/types.rs:1288][E: codex-rs/config/src/types.rs:1297][E: codex-rs/config/src/types.rs:1303][E: codex-rs/config/src/types.rs:1311]
 
-`Feature::AgentMessageBoard`（key `agent_message_board`）是 UnderDevelopment、默认关。开启后 `message_board_tools` 产出 9 个工具名：`create_channel`、`get_channels`、`list_threads`、`search_posts`、`read_thread`、`read_post`、`subscribe`、`unsubscribe`、`post`。这些不是 core wire 工具，不为它们建 `surface/tools` 节点。[E: codex-rs/features/src/lib.rs:215][E: codex-rs/features/src/lib.rs:1345][E: codex-rs/features/src/lib.rs:1346][E: codex-rs/features/src/lib.rs:1347][E: codex-rs/features/src/lib.rs:1348][E: codex-rs/ext/agent-message-board/src/tools/spec.rs:10]
+`cloud` 是独立顶层表 `CloudToml`，目前只有 `skills: Option<FeatureToggleToml>`（cloud skills 默认允许，host 必须提供 cloud provider）。`orchestrator.skills` 是兼容 no-op，应改用 `cloud.skills`。[E: codex-rs/config/src/config_toml.rs:152][E: codex-rs/config/src/config_toml.rs:154][E: codex-rs/config/src/config_toml.rs:145][E: codex-rs/config/src/config_toml.rs:451]
 
-本轮相关 feature 状态：`plugins`、`remote_plugin`、`plugin_sharing`、`skill_search` 都是 stable 且 default-on；`recommended_plugins` stable 但 default-off；`mcp_2026_07_28` 仍 under-development/default-off；`external_migration` 已 removed/no-op。它们属于 `[features]`，不是 `plugins`/`marketplaces` map 的成员。[E: codex-rs/features/src/lib.rs:1453][E: codex-rs/features/src/lib.rs:1456][E: codex-rs/features/src/lib.rs:1531][E: codex-rs/features/src/lib.rs:1534][E: codex-rs/features/src/lib.rs:1537][E: codex-rs/features/src/lib.rs:1540][E: codex-rs/features/src/lib.rs:1597][E: codex-rs/features/src/lib.rs:1600][E: codex-rs/features/src/lib.rs:1447][E: codex-rs/features/src/lib.rs:1450][E: codex-rs/features/src/lib.rs:1381][E: codex-rs/features/src/lib.rs:1384][E: codex-rs/features/src/lib.rs:1543][E: codex-rs/features/src/lib.rs:1545]
+`Feature::AgentMessageBoard`（key `agent_message_board`）是 UnderDevelopment、默认关；`agent_message_board_mcp` 同样默认关，经 HTTP MCP 暴露 tree-scoped in-memory board。message board extension 用 `MessageBoardTool::DISCUSSION` 注册 9 个工具：`create_channel`、`get_channels`、`list_threads`、`search_posts`、`read_thread`、`read_post`、`subscribe`、`unsubscribe`、`post`。[E: codex-rs/features/src/lib.rs:2111][E: codex-rs/features/src/lib.rs:2118][E: codex-rs/message-board/src/tools/selection.rs:37][E: codex-rs/ext/agent-message-board/src/extension.rs:129]
+
+相关 feature 状态：`plugins`、`remote_plugin`、`plugin_sharing` 是 stable 且 default-on；`skill_search` 已 removed；`recommended_plugins` stable 但 default-off；`mcp_2026_07_28` 仍 under-development/default-off；`external_migration` 已 removed。它们属于 `[features]`，不是 `plugins`/`marketplaces` map 的成员。[E: codex-rs/features/src/lib.rs:2370][E: codex-rs/features/src/lib.rs:2371][E: codex-rs/features/src/lib.rs:2372][E: codex-rs/features/src/lib.rs:2517][E: codex-rs/features/src/lib.rs:2518][E: codex-rs/features/src/lib.rs:2519][E: codex-rs/features/src/lib.rs:2531][E: codex-rs/features/src/lib.rs:2532][E: codex-rs/features/src/lib.rs:2533][E: codex-rs/features/src/lib.rs:2685][E: codex-rs/features/src/lib.rs:2686][E: codex-rs/features/src/lib.rs:2687][E: codex-rs/features/src/lib.rs:2363][E: codex-rs/features/src/lib.rs:2364][E: codex-rs/features/src/lib.rs:2365][E: codex-rs/features/src/lib.rs:2167][E: codex-rs/features/src/lib.rs:2168][E: codex-rs/features/src/lib.rs:2169][E: codex-rs/features/src/lib.rs:2538][E: codex-rs/features/src/lib.rs:2539][E: codex-rs/features/src/lib.rs:2540]
 
 ## 字段 catalog
 
 | key | Rust type | serde/schema attrs | 字段说明 | Evidence |
 |---|---|---|---|---|
-| `skills` | `Option<SkillsConfig>` | none | User-level skill config entries keyed by SKILL.md path. | [E: codex-rs/config/src/config_toml.rs:487] |
-| `hooks` | `Option<HooksToml>` | none | Lifecycle hooks configured inline in TOML plus user-level overrides. | [E: codex-rs/config/src/config_toml.rs:490] |
-| `plugins` | `HashMap<String, PluginConfig>` | `#[serde(default)]` | User-level plugin config entries keyed by plugin name. | [E: codex-rs/config/src/config_toml.rs:494] |
-| `marketplaces` | `HashMap<String, MarketplaceConfig>` | `#[serde(default)]` | User-level marketplace entries keyed by marketplace name. | [E: codex-rs/config/src/config_toml.rs:498] |
-| `orchestrator` | `Option<OrchestratorToml>` | none | Orchestrator-owned switches。`mcp` 仍是 optional `FeatureToggleToml`；`skills` 是兼容 no-op，请用 `cloud.skills`。 | [E: codex-rs/config/src/config_toml.rs:418][E: codex-rs/config/src/config_toml.rs:143] |
-| `cloud` | `Option<CloudToml>` | none | Cloud-owned feature settings；当前字段只有 `skills`。 | [E: codex-rs/config/src/config_toml.rs:421] |
-| `features` | `Option<FeaturesToml>` | `#[serde(default)]`<br>`#[schemars(schema_with = "crate::schema::features_schema")]` | Centralized feature flags (new). Prefer this over individual toggles. | [E: codex-rs/config/src/config_toml.rs:504] |
-| `suppress_unstable_features_warning` | `Option<bool>` | none | Suppress warnings about unstable (under development) features. | [E: codex-rs/config/src/config_toml.rs:507] |
+| `skills` | `Option<SkillsConfig>` | none | User-level skill config entries keyed by SKILL.md path. | [E: codex-rs/config/src/config_toml.rs:520] |
+| `hooks` | `Option<HooksToml>` | none | Lifecycle hooks configured inline in TOML plus user-level overrides. | [E: codex-rs/config/src/config_toml.rs:523] |
+| `plugins` | `PluginsConfigToml` | `#[serde(default)]` | 默认与按 plugin 的设置，key 为 `<plugin>@<marketplace>`。 | [E: codex-rs/config/src/config_toml.rs:527] |
+| `marketplaces` | `HashMap<String, MarketplaceConfig>` | `#[serde(default)]` | User-level marketplace entries keyed by marketplace name. | [E: codex-rs/config/src/config_toml.rs:531] |
+| `orchestrator` | `Option<OrchestratorToml>` | none | Orchestrator-owned switches。`mcp` 仍是 optional `FeatureToggleToml`；`skills` 是兼容 no-op，请用 `cloud.skills`。 | [E: codex-rs/config/src/config_toml.rs:448][E: codex-rs/config/src/config_toml.rs:145] |
+| `cloud` | `Option<CloudToml>` | none | Cloud-owned feature settings；当前字段只有 `skills`。 | [E: codex-rs/config/src/config_toml.rs:451] |
+| `features` | `Option<FeaturesToml>` | `#[serde(default)]`<br>`#[schemars(schema_with = "crate::schema::features_schema")]` | Centralized feature flags (new). Prefer this over individual toggles. | [E: codex-rs/config/src/config_toml.rs:537] |
+| `suppress_unstable_features_warning` | `Option<bool>` | none | Suppress warnings about unstable (under development) features. | [E: codex-rs/config/src/config_toml.rs:540] |
 
 ## Sources
 
@@ -53,7 +55,8 @@ updated: 1cc7e23612
 - `codex-rs/config/src/skills_config.rs`
 - `codex-rs/config/src/hook_config.rs`
 - `codex-rs/features/src/lib.rs`
-- `codex-rs/ext/agent-message-board/src/tools/spec.rs`
+- `codex-rs/message-board/src/tools/selection.rs`
+- `codex-rs/ext/agent-message-board/src/extension.rs`
 
 ## 相关
 

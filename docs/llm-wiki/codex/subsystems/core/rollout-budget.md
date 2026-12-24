@@ -3,60 +3,73 @@ id: subsys.core.rollout-budget
 title: Rollout budget
 kind: subsystem
 tier: T2
-source: [codex-rs/core/src/rollout_budget.rs, codex-rs/core/src/session/rollout_budget.rs, codex-rs/core/src/agent/control.rs, codex-rs/core/src/agent/control/spawn.rs, codex-rs/core/src/thread_manager.rs, codex-rs/core/src/session/turn.rs, codex-rs/core/src/session/mod.rs, codex-rs/core/src/compact.rs, codex-rs/core/src/compact_remote_v2.rs, codex-rs/core/src/config/mod.rs, codex-rs/features/src/lib.rs, codex-rs/features/src/feature_configs.rs, codex-rs/codex-api/src/sse/responses.rs, codex-rs/protocol/src/protocol.rs]
-symbols: [RolloutBudget, RolloutBudgetReminder, RolloutBudgetConfig, AgentControl::rollout_budget, Session::record_rollout_budget_usage, maybe_record_reminder]
+source: [codex-rs/core/src/rollout_budget.rs, codex-rs/core/src/session/rollout_budget.rs, codex-rs/core/src/rollout_budget/work_gate.rs, codex-rs/core/src/agent/control/runtime.rs, codex-rs/core/src/agent/control/budget.rs, codex-rs/core/src/context/rollout_budget.rs, codex-rs/core/src/tasks/compact.rs, codex-rs/core/src/tools/registry.rs, codex-rs/core/src/agent/control.rs, codex-rs/core/src/thread_manager.rs, codex-rs/core/src/session/turn.rs, codex-rs/core/src/session/mod.rs, codex-rs/core/src/compact.rs, codex-rs/core/src/compact_remote_v2.rs, codex-rs/core/src/config/mod.rs, codex-rs/features/src/lib.rs, codex-rs/features/src/feature_configs.rs, codex-rs/codex-api/src/sse/responses.rs, codex-rs/protocol/src/protocol.rs]
+symbols: [RolloutBudget, RolloutBudgetReminder, RolloutBudgetConfig, RolloutWorkGate, ThreadBudgetPolicy, LocalAgentRuntime::rollout_budget, Session::record_rollout_budget_usage, maybe_record_reminder]
 related: [subsys.config-auth.features-system, subsys.providers.sse-streaming, subsys.core.token-budget, subsys.core.context-manager, spine.trace-subagent]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> Rollout budget 是一个 root thread 与其全部 subagents 共享的 inference accounting 上限。`record_usage` 优先消费 `TokenUsage.codex_rollout_budget_units`；没有该字段时用 `output_tokens * sampling_weight + non_cached_input * prefill_weight`。它不是 context-window token budget，也不是 `rollout/compress` RPC。[E: codex-rs/core/src/rollout_budget.rs:20][E: codex-rs/core/src/rollout_budget.rs:48][E: codex-rs/core/src/rollout_budget.rs:52][E: codex-rs/core/src/rollout_budget.rs:62]
+> Rollout budget 是一个 root thread 与其全部 subagents 共享的 inference accounting 上限。记账优先使用 provider 的 `codex_rollout_budget_units`，否则用 token 加权值，再叠加 hook 附加费用；超过上限后关闭共享 work gate，阻止开始新工作。它不是 context-window token budget，也不是 `rollout/compress` RPC。[E: codex-rs/core/src/rollout_budget.rs:117][E: codex-rs/core/src/rollout_budget.rs:128][E: codex-rs/core/src/rollout_budget.rs:136][E: codex-rs/core/src/rollout_budget.rs:141][E: codex-rs/core/src/rollout_budget.rs:162][E: codex-rs/core/src/rollout_budget/work_gate.rs:24]
 
 ## 能回答的问题
 
 - budget 为什么能覆盖 root agent 与所有 subagents？
-- provider units 与本地 weighted-token fallback 谁优先？
+- provider units、本地 weighted-token fallback 与 hook 费用如何合成？
 - reminder 如何按 thread/window 去重？
-- budget exhaustion 在普通 sampling 与 compaction 中如何终止？
-- `rollout_budget` 与 `token_budget` 为什么是两个不同 feature？
+- 预算耗尽后在哪些入口被拒绝？
+- host runtime 与本地 controller 谁拥有记账？
 
 ## Config 与 feature gate
 
-`RolloutBudget` 是 under-development、default-off feature。Structured TOML 包含 `limit_tokens`、`reminder_at_remaining_tokens`、`sampling_token_weight` 与 `prefill_token_weight`。[E: codex-rs/features/src/lib.rs:1705][E: codex-rs/features/src/lib.rs:1707][E: codex-rs/features/src/lib.rs:1708][E: codex-rs/features/src/feature_configs.rs:369][E: codex-rs/features/src/feature_configs.rs:374][E: codex-rs/features/src/feature_configs.rs:377]
+`RolloutBudget` 是 under-development、default-off feature。[E: codex-rs/features/src/lib.rs:2921][E: codex-rs/features/src/lib.rs:2924][E: codex-rs/features/src/lib.rs:2925] TOML 字段是 `enforce_limit`、`limit_tokens` 或 `limit_budget`、`reminder_at_context_start`、`reminder_at_remaining_tokens` 与两个 weight。[E: codex-rs/features/src/feature_configs.rs:573][E: codex-rs/features/src/feature_configs.rs:576][E: codex-rs/features/src/feature_configs.rs:583][E: codex-rs/features/src/feature_configs.rs:588][E: codex-rs/features/src/feature_configs.rs:592][E: codex-rs/features/src/feature_configs.rs:595][E: codex-rs/features/src/feature_configs.rs:598][E: codex-rs/features/src/feature_configs.rs:601]
 
-Feature 开启时 `limit_tokens` 和 reminder thresholds 必填；limit 必须为正，threshold 必须为正且小于 limit，weights 必须 finite/non-negative，默认都为 1.0。校验失败会阻断 config resolve，而不是静默回退。[E: codex-rs/core/src/config/mod.rs:2889][E: codex-rs/core/src/config/mod.rs:2902][E: codex-rs/core/src/config/mod.rs:2915][E: codex-rs/core/src/config/mod.rs:2902][E: codex-rs/core/src/config/mod.rs:2924][E: codex-rs/core/src/config/mod.rs:2918][E: codex-rs/core/src/config/mod.rs:2941]
+`limit_tokens` 与 `limit_budget` 不能同时设置；feature 开启时二者必须有一个，allowance 必须为有限正数，且 reminder thresholds 必填、为正并低于 allowance。`enforce_limit` 与 `reminder_at_context_start` 默认 true，weights 默认 1.0 且须有限非负。校验失败阻断 config resolve。[E: codex-rs/core/src/config/mod.rs:3325][E: codex-rs/core/src/config/mod.rs:3334][E: codex-rs/core/src/config/mod.rs:3347][E: codex-rs/core/src/config/mod.rs:3353][E: codex-rs/core/src/config/mod.rs:3358][E: codex-rs/core/src/config/mod.rs:3371][E: codex-rs/core/src/config/mod.rs:3377][E: codex-rs/core/src/config/mod.rs:3388]
 
 ## Accounting data source
 
-Responses SSE 将 optional `codex_rollout_budget_units` 解析进 `TokenUsage`。这个字段明确跳过 serialization、JSON schema 和 TypeScript export，所以只服务 provider-to-core accounting，不扩展 public token-usage wire schema。[E: codex-rs/codex-api/src/sse/responses.rs:118][E: codex-rs/codex-api/src/sse/responses.rs:125][E: codex-rs/codex-api/src/sse/responses.rs:141][E: codex-rs/protocol/src/protocol.rs:2256][E: codex-rs/protocol/src/protocol.rs:2257][E: codex-rs/protocol/src/protocol.rs:2258][E: codex-rs/protocol/src/protocol.rs:2259]
+Responses SSE 把 optional `codex_rollout_budget_units` 解析进 `TokenUsage`；该字段跳过 serialization、JSON schema 和 TypeScript export。[E: codex-rs/codex-api/src/sse/responses.rs:137][E: codex-rs/codex-api/src/sse/responses.rs:153][E: codex-rs/protocol/src/protocol.rs:2677][E: codex-rs/protocol/src/protocol.rs:2678][E: codex-rs/protocol/src/protocol.rs:2679][E: codex-rs/protocol/src/protocol.rs:2680]
 
-`record_usage` 有 provider units 时先将 JSON number 转为 `f64`；NaN/Infinity/negative 都是 fatal error。没有 units 时使用 `max(output_tokens, 0) * sampling_weight + non_cached_input * prefill_weight`，随后累加到 shared `weighted_tokens_used`。[E: codex-rs/core/src/rollout_budget.rs:48][E: codex-rs/core/src/rollout_budget.rs:52][E: codex-rs/core/src/rollout_budget.rs:54][E: codex-rs/core/src/rollout_budget.rs:55][E: codex-rs/core/src/rollout_budget.rs:61][E: codex-rs/core/src/rollout_budget.rs:62][E: codex-rs/core/src/rollout_budget.rs:65][E: codex-rs/core/src/rollout_budget.rs:66]
+`record_usage` 的费用是 `provider_units + hook_units`。有 provider units 时直接使用（NaN/Infinity/负数是 fatal）；否则用 `output_tokens * sampling_weight + non_cached_input * prefill_weight`，没有 usage 时为 0。累加溢出会报错且不改变已入账余额。`enforce_limit` 为真且总额超过 allowance（恰好花完仍允许）时调用 `stop_new_work`；`record_usage` 本身返回 `Ok`。[E: codex-rs/core/src/rollout_budget.rs:119][E: codex-rs/core/src/rollout_budget.rs:124][E: codex-rs/core/src/rollout_budget.rs:127][E: codex-rs/core/src/rollout_budget.rs:128][E: codex-rs/core/src/rollout_budget.rs:136][E: codex-rs/core/src/rollout_budget.rs:141][E: codex-rs/core/src/rollout_budget.rs:149][E: codex-rs/core/src/rollout_budget.rs:160][E: codex-rs/core/src/rollout_budget.rs:162][E: codex-rs/core/src/rollout_budget.rs:163]
 
-## Root-tree sharing 与执行时机
+session 侧的 hook 费用带 invalid price 时报 `UsageAccountingFailed`。[E: codex-rs/core/src/session/rollout_budget.rs:145][E: codex-rs/core/src/session/rollout_budget.rs:148]
 
-`AgentControl` 在一个 root session tree 中只创建一次并共享给所有 subagents；它持有同一个 `Arc<RolloutBudget>`。Root thread 由 effective config 初始化 budget，普通无 config handle 则不另建独立 budget。[E: codex-rs/core/src/agent/control.rs:124][E: codex-rs/core/src/agent/control.rs:137][E: codex-rs/core/src/agent/control.rs:166][E: codex-rs/core/src/thread_manager.rs:1489][E: codex-rs/core/src/thread_manager.rs:1584][E: codex-rs/core/src/agent/control/spawn.rs:595][E: codex-rs/core/src/thread_manager.rs:1045]
+## Root-tree sharing 与记账归属
 
-普通 response token usage 在更新 session token info 后记 budget；remote compaction 的 sampling usage 也记入同一 budget。达到上限时 `record_rollout_budget_usage` 返回 `SessionBudgetExceeded`，compaction 对该错误直接 emit/return，不进入 context-window retry trimming。[E: codex-rs/core/src/session/mod.rs:4828][E: codex-rs/core/src/session/rollout_budget.rs:34][E: codex-rs/core/src/compact_remote_v2.rs:298][E: codex-rs/core/src/compact.rs:308]
+`LocalAgentRuntime` 持有 `Arc<RolloutBudget>`，root 按 effective config 构造 agent control 时 configure 它，无 config 的 control 不配置。[E: codex-rs/core/src/agent/control/runtime.rs:233][E: codex-rs/core/src/agent/control/runtime.rs:271][E: codex-rs/core/src/agent/control/runtime.rs:272][E: codex-rs/core/src/thread_manager.rs:2284][E: codex-rs/core/src/agent/control.rs:130]
+
+`AgentRuntimeServices::Controller` 时由本地 `agent_control` 记账；`Host` 时改由 host 的 `usage_accounting.report_usage` 决定 `Continue`/`Exhausted`/`ExhaustedForTurn`，且不注入原生 reminder。`Exhausted` 关闭共享 work gate，`ExhaustedForTurn` 返回 `SessionBudgetExceeded`。[E: codex-rs/core/src/session/rollout_budget.rs:20][E: codex-rs/core/src/session/rollout_budget.rs:178][E: codex-rs/core/src/session/rollout_budget.rs:201][E: codex-rs/core/src/session/rollout_budget.rs:204][E: codex-rs/core/src/agent/control/budget.rs:17]
+
+## 耗尽后的执行点
+
+work gate 是一次性 `OnceLock`，关闭后 `check_start` 返回 `SessionBudgetExceeded`，也不再接收 turn input。[E: codex-rs/core/src/rollout_budget/work_gate.rs:13][E: codex-rs/core/src/rollout_budget/work_gate.rs:16][E: codex-rs/core/src/rollout_budget/work_gate.rs:24][E: codex-rs/core/src/rollout_budget/work_gate.rs:26][E: codex-rs/core/src/rollout_budget/work_gate.rs:31] 手动 compaction task 启动前检查预算，compaction 结束时 `finish_compaction` 再检查；工具调用经 `tool_start_denial` 以 "rollout budget exhausted" 拒绝。[E: codex-rs/core/src/tasks/compact.rs:26][E: codex-rs/core/src/compact.rs:251][E: codex-rs/core/src/compact_remote_v2.rs:275][E: codex-rs/core/src/session/rollout_budget.rs:92][E: codex-rs/core/src/session/rollout_budget.rs:93][E: codex-rs/core/src/tools/registry.rs:1026]
+
+普通 sampling 与 remote compaction 的 usage 走同一个 `record_rollout_budget_usage`。[E: codex-rs/core/src/session/mod.rs:6803][E: codex-rs/core/src/compact_remote_v2.rs:486][E: codex-rs/core/src/compact_remote_v2.rs:551]
 
 ## Reminder delivery
 
-Remaining units 会和配置 thresholds 比较；delivery state 按 `ThreadId` 保存 `(window_id, reminder_index)`。新 window 首次调用即使尚未跨 threshold 也会产生 index-0 reminder；同一 window 每跨过一个更高 index 还会再次注入，只有相同/更低 index 才去重。空 threshold 数组也保留这次初始 reminder。只有 fragment 成功写入 history 后才 mark delivered，取消发生在写入前会在下一次重试。[E: codex-rs/core/src/rollout_budget.rs:28][E: codex-rs/core/src/rollout_budget.rs:31][E: codex-rs/core/src/rollout_budget.rs:69][E: codex-rs/core/src/rollout_budget.rs:78][E: codex-rs/core/src/rollout_budget.rs:80][E: codex-rs/core/src/rollout_budget.rs:83][E: codex-rs/core/src/rollout_budget.rs:84][E: codex-rs/core/src/rollout_budget.rs:85][E: codex-rs/core/src/rollout_budget.rs:89][E: codex-rs/core/src/rollout_budget.rs:95][E: codex-rs/core/src/rollout_budget.rs:105][E: codex-rs/core/src/session/rollout_budget.rs:7][E: codex-rs/core/src/session/rollout_budget.rs:19][E: codex-rs/core/src/session/rollout_budget.rs:22][E: codex-rs/core/src/session/rollout_budget.rs:27]
+delivery state 按 `ThreadId` 保存 `(window_id, reminder_index)`。仅当跨过了比上次更高的 threshold，或 `reminder_at_context_start` 开启且是新 window 时才产生 reminder。fragment 写入 history 后才 mark delivered。[E: codex-rs/core/src/rollout_budget.rs:175][E: codex-rs/core/src/rollout_budget.rs:182][E: codex-rs/core/src/rollout_budget.rs:183][E: codex-rs/core/src/rollout_budget.rs:184][E: codex-rs/core/src/rollout_budget.rs:186][E: codex-rs/core/src/rollout_budget.rs:202][E: codex-rs/core/src/session/rollout_budget.rs:32][E: codex-rs/core/src/session/rollout_budget.rs:38]
 
-Turn loop 在每次 sampling 前读取 current window id 并尝试注入 reminder。`RolloutBudget` 没有 rearm/rollback API：delivery 只按 `(ThreadId, window_id, reminder_index)` 去重，`weighted_tokens_used` 单调累加。`Op::ThreadRollback` 已删除，不要把 reminder 绑定到 live rollback handler。[E: codex-rs/core/src/session/turn.rs:451][E: codex-rs/core/src/session/turn.rs:452][E: codex-rs/core/src/rollout_budget.rs:69][E: codex-rs/core/src/rollout_budget.rs:84][E: codex-rs/core/src/rollout_budget.rs:95][E: codex-rs/core/src/rollout_budget.rs:65]
+reminder 是 developer role 的 `<rollout_budget>` fragment，报告剩余 weighted tokens。[E: codex-rs/core/src/context/rollout_budget.rs:48][E: codex-rs/core/src/context/rollout_budget.rs:56][E: codex-rs/core/src/context/rollout_budget.rs:62] Turn loop 在 sampling 前尝试注入。[E: codex-rs/core/src/session/turn.rs:773]
 
 ## Gotchas
 
-- Provider units 一旦存在就完全取代 local weights，而不是与 input/output tokens 相加。[E: codex-rs/core/src/rollout_budget.rs:52][E: codex-rs/core/src/rollout_budget.rs:61]
-- `weighted_tokens_used` 只有 `record_usage` 累加，没有退还/回滚路径。[E: codex-rs/core/src/rollout_budget.rs:65]
-- 该 feature 的 scope 是 root agent tree；per-model context rollover、guidance 与 fallback prompt 由 `subsys.core.token-budget` 负责。[I]
+- Provider units 一旦存在就取代 local weights，但 hook units 仍叠加。[E: codex-rs/core/src/rollout_budget.rs:117][E: codex-rs/core/src/rollout_budget.rs:136]
+- 已入账金额没有退还/回滚路径；gate 关闭后不会重新打开。[E: codex-rs/core/src/rollout_budget.rs:157][E: codex-rs/core/src/rollout_budget/work_gate.rs:17]
+- 该 feature 的 scope 是 root agent tree；per-model context rollover 由 `subsys.core.token-budget` 负责。[I]
 
 ## Sources
 
 - `codex-rs/core/src/rollout_budget.rs`
 - `codex-rs/core/src/session/rollout_budget.rs`
+- `codex-rs/core/src/rollout_budget/work_gate.rs`
+- `codex-rs/core/src/agent/control/runtime.rs`
+- `codex-rs/core/src/agent/control/budget.rs`
+- `codex-rs/core/src/context/rollout_budget.rs`
+- `codex-rs/core/src/tasks/compact.rs`
+- `codex-rs/core/src/tools/registry.rs`
 - `codex-rs/core/src/agent/control.rs`
-- `codex-rs/core/src/agent/control/spawn.rs`
 - `codex-rs/core/src/thread_manager.rs`
 - `codex-rs/core/src/session/turn.rs`
 - `codex-rs/core/src/session/mod.rs`

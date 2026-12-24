@@ -3,86 +3,88 @@ id: subsys.exec-sandbox.execpolicy-dsl
 title: execpolicy DSL
 kind: subsystem
 tier: T2
-source: [codex-rs/execpolicy/src/policy.rs, codex-rs/execpolicy/src/parser.rs, codex-rs/execpolicy/src/decision.rs, codex-rs/execpolicy/src/rule.rs, docs/execpolicy.md]
+source: [codex-rs/execpolicy-rules/src/policy.rs, codex-rs/execpolicy/src/parser.rs, codex-rs/execpolicy-rules/src/decision.rs, codex-rs/execpolicy-rules/src/rule.rs, codex-rs/execpolicy/src/lib.rs, docs/execpolicy.md]
 symbols: [PolicyParser, Policy, PrefixRule, NetworkRule, Decision, Evaluation, MatchOptions]
-related: [subsys.core.approval-policy, subsys.exec-sandbox.shell-parsing, subsys.exec-sandbox.shell-escalation]
+related: [subsys.core.approval-policy, subsys.exec-sandbox.shell-parsing]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> execpolicy DSL 是 Codex 用 Starlark-like 文件描述 command prefix rules、network rules 和 host executable allowlists 的 policy layer；evaluation 结果是 `Allow`、`Prompt`、`Forbidden` 中优先级最高的 `Decision`。[E: codex-rs/execpolicy/src/parser.rs:57][E: codex-rs/execpolicy/src/decision.rs:9][E: codex-rs/execpolicy/src/policy.rs:402]
+> execpolicy DSL 是 Codex 用 Starlark 文件描述 command prefix rules、network rules 和 host executable allowlists 的 policy layer；一次 evaluation 取所有命中规则里最严格的 `Decision`。[E: codex-rs/execpolicy/src/parser.rs:55][E: codex-rs/execpolicy-rules/src/policy.rs:586]
 
 ## 能回答的问题
 
 - `prefix_rule`、`network_rule`、`host_executable` 的语法字段是什么？
-- `Decision::Allow`、`Decision::Prompt`、`Decision::Forbidden` 怎样解析和排序？
-- rule matching 如何处理 command prefix、alternatives、host executable resolution？
+- `Decision` 有哪些值、怎样解析和排序？`prompt-user` 从哪里来？
+- rule matching 如何处理 command prefix、alternatives、`canonical_matching`、host executable resolution？
 - unmatched command fallback 与 heuristics match 在 `Evaluation` 中怎样体现？
 
 ## 职责边界
 
-execpolicy DSL 节点覆盖 `codex-rs/execpolicy` parser/evaluator。已删除的 legacy engine 不再属于当前实现；本节点也不覆盖 approval prompt UI 或 shell escalation 的 socket protocol，后两者只消费 `Decision` 与 `Evaluation` 的结果。[I]
+本节点覆盖 DSL parser（`codex-rs/execpolicy`）与 rule 数据模型/evaluator（`codex-rs/execpolicy-rules`）。`codex_execpolicy` 通过 `pub use` 再导出 `codex_execpolicy_rules` 的 `Decision`、`Evaluation`、`Policy`、`PrefixRule` 等类型。[E: codex-rs/execpolicy/src/lib.rs:10][E: codex-rs/execpolicy/src/lib.rs:17] 本节点不覆盖 approval prompt UI。[I]
 
-`Decision` 只有三个值：`Allow`、`Prompt`、`Forbidden`。字符串解析接受 `"allow"`、`"prompt"`、`"forbidden"`；network rule 的 parser 还把 `"deny"` 作为 `Forbidden` 的别名。[E: codex-rs/execpolicy/src/decision.rs:9][E: codex-rs/execpolicy/src/decision.rs:13][E: codex-rs/execpolicy/src/decision.rs:15][E: codex-rs/execpolicy/src/decision.rs:19][E: codex-rs/execpolicy/src/decision.rs:22][E: codex-rs/execpolicy/src/parser.rs:253]
+`Decision` 有四个值，按严格度从低到高是 `Allow`、`Prompt`、`PromptUser`、`Forbidden`。[E: codex-rs/execpolicy-rules/src/decision.rs:11][E: codex-rs/execpolicy-rules/src/decision.rs:13][E: codex-rs/execpolicy-rules/src/decision.rs:16][E: codex-rs/execpolicy-rules/src/decision.rs:18] `Prompt` 把审批交给配置的 reviewer；`PromptUser` 序列化名为 `prompt-user`，要求一次新的人工决定，与 reviewer 配置无关。[E: codex-rs/execpolicy-rules/src/decision.rs:13][E: codex-rs/execpolicy-rules/src/decision.rs:16][E: codex-rs/execpolicy-rules/src/decision.rs:15] `Decision::parse` 只接受 `"allow"`、`"prompt"`、`"forbidden"`，所以 DSL 文件写不出 `PromptUser`；它由 requirements 配置的 `RequirementsExecPolicyDecisionToml::PromptUser` 转换而来。[E: codex-rs/execpolicy-rules/src/decision.rs:24][E: codex-rs/execpolicy-rules/src/decision.rs:25][E: codex-rs/execpolicy-rules/src/decision.rs:26][E: codex-rs/config/src/requirements_exec_policy.rs:56] network rule 的 parser 另外接受 `"deny"` 作为 `Forbidden` 别名。[E: codex-rs/execpolicy/src/parser.rs:255][E: codex-rs/execpolicy/src/parser.rs:257]
 
 ## 关键 crate/文件
 
-- `codex-rs/execpolicy/src/parser.rs`: Starlark Extended dialect parser、builtins、example validation 和 policy builder。[E: codex-rs/execpolicy/src/parser.rs:57][E: codex-rs/execpolicy/src/parser.rs:75][E: codex-rs/execpolicy/src/parser.rs:133]
-- `codex-rs/execpolicy/src/policy.rs`: rule storage、overlay merge、network domain compilation、command evaluation。[E: codex-rs/execpolicy/src/policy.rs:28][E: codex-rs/execpolicy/src/policy.rs:178][E: codex-rs/execpolicy/src/policy.rs:204][E: codex-rs/execpolicy/src/policy.rs:225]
-- `codex-rs/execpolicy/src/rule.rs`: prefix pattern、network protocol/host normalization、rule match shape 和 examples validation。[E: codex-rs/execpolicy/src/rule.rs:40][E: codex-rs/execpolicy/src/rule.rs:118][E: codex-rs/execpolicy/src/rule.rs:156][E: codex-rs/execpolicy/src/rule.rs:246]
+- `codex-rs/execpolicy/src/parser.rs`: Starlark Extended dialect（开启 f-strings）parser、builtins、example validation 和 `PolicyBuilder`。[E: codex-rs/execpolicy/src/parser.rs:55][E: codex-rs/execpolicy/src/parser.rs:62][E: codex-rs/execpolicy/src/parser.rs:89][E: codex-rs/execpolicy/src/parser.rs:135]
+- `codex-rs/execpolicy-rules/src/policy.rs`: `Policy` 存储、overlay merge、network domain compilation、command evaluation、`RequirementsExecPolicy`。[E: codex-rs/execpolicy-rules/src/policy.rs:30][E: codex-rs/execpolicy-rules/src/policy.rs:39][E: codex-rs/execpolicy-rules/src/policy.rs:270][E: codex-rs/execpolicy-rules/src/policy.rs:296]
+- `codex-rs/execpolicy-rules/src/rule.rs`: prefix pattern、network protocol/host normalization、rule match 形状和 examples validation。[E: codex-rs/execpolicy-rules/src/rule.rs:40][E: codex-rs/execpolicy-rules/src/rule.rs:170][E: codex-rs/execpolicy-rules/src/rule.rs:260][E: codex-rs/execpolicy-rules/src/rule.rs:296]
 
 ## DSL 语法
 
-`PolicyParser::parse` 用 `ExtendedDialect` 解析 policy 文本，并向 Starlark module 注入 `policy_builtins()`。[E: codex-rs/execpolicy/src/parser.rs:57][E: codex-rs/execpolicy/src/parser.rs:64][E: codex-rs/execpolicy/src/parser.rs:68] parser 在执行 policy 后会遍历 pending validations，把 `match` examples 要求为 match，把 `not_match` examples 要求为 non-match。[E: codex-rs/execpolicy/src/parser.rs:75][E: codex-rs/execpolicy/src/parser.rs:133][E: codex-rs/execpolicy/src/parser.rs:140][E: codex-rs/execpolicy/src/parser.rs:146]
+`PolicyParser::parse` 用开启 f-string 的 `Dialect::Extended` 解析 policy 文本，并向 Starlark globals 注入 `policy_builtins`。[E: codex-rs/execpolicy/src/parser.rs:55][E: codex-rs/execpolicy/src/parser.rs:61][E: codex-rs/execpolicy/src/parser.rs:62][E: codex-rs/execpolicy/src/parser.rs:69] 执行完成后只校验本次 parse 新增的 pending examples：`match` 样例必须命中，`not_match` 样例必须不命中。[E: codex-rs/execpolicy/src/parser.rs:60][E: codex-rs/execpolicy/src/parser.rs:77][E: codex-rs/execpolicy/src/parser.rs:135]
 
-- `prefix_rule(pattern, decision=None, match=None, not_match=None, justification=None)`: `pattern` 可以是 string token 列表，也可以包含 list alternatives；`decision` 为空时默认 `Allow`；`justification` 为空字符串会报错；如果第一 token 有 alternatives，parser 会展开成多个 `PrefixRule`。[E: codex-rs/execpolicy/src/parser.rs:349][E: codex-rs/execpolicy/src/parser.rs:357][E: codex-rs/execpolicy/src/parser.rs:359][E: codex-rs/execpolicy/src/parser.rs:362][E: codex-rs/execpolicy/src/parser.rs:390][E: codex-rs/execpolicy/src/parser.rs:405]
-- `network_rule(host, protocol, decision, justification=None)`: `protocol` 解析为 `NetworkRuleProtocol`，`decision` 解析为 `Decision` 或 `deny` alias，`host` 经过 normalization 后存入 rule。[E: codex-rs/execpolicy/src/parser.rs:410][E: codex-rs/execpolicy/src/parser.rs:416][E: codex-rs/execpolicy/src/parser.rs:417][E: codex-rs/execpolicy/src/parser.rs:427]
-- `host_executable(name, paths)`: `name` 必须是 bare executable name；`paths` 必须是 absolute path，basename 必须匹配 `name`；parser 会 dedupe paths 并按 lookup key 保存。[E: codex-rs/execpolicy/src/parser.rs:437][E: codex-rs/execpolicy/src/parser.rs:441][E: codex-rs/execpolicy/src/parser.rs:451][E: codex-rs/execpolicy/src/parser.rs:452][E: codex-rs/execpolicy/src/parser.rs:470]
+- `prefix_rule(pattern, decision=None, match=None, not_match=None, justification=None, canonical_matching=None)`: `pattern` 是 token 列表，元素可以是 alternatives 列表；`decision` 为空默认 `Allow`；空白 `justification` 报错；首 token 有 alternatives 时展开成多个 `PrefixRule`。[E: codex-rs/execpolicy/src/parser.rs:334][E: codex-rs/execpolicy/src/parser.rs:340][E: codex-rs/execpolicy/src/parser.rs:345][E: codex-rs/execpolicy/src/parser.rs:349][E: codex-rs/execpolicy/src/parser.rs:377]
+- `network_rule(host, protocol, decision, justification=None)`: `protocol` 解析为 `NetworkRuleProtocol`，`decision` 走含 `deny` 别名的解析，`host` 归一化后存入。[E: codex-rs/execpolicy/src/parser.rs:398][E: codex-rs/execpolicy/src/parser.rs:405][E: codex-rs/execpolicy/src/parser.rs:406][E: codex-rs/execpolicy/src/parser.rs:417]
+- `host_executable(name, paths)`: `name` 必须是 bare executable name；`paths` 是 literal absolute path 且 basename 匹配 `name`；重复 path 被去重，按 lookup key 保存。[E: codex-rs/execpolicy/src/parser.rs:425][E: codex-rs/execpolicy/src/parser.rs:430][E: codex-rs/execpolicy/src/parser.rs:440][E: codex-rs/execpolicy/src/parser.rs:447][E: codex-rs/execpolicy/src/parser.rs:453][E: codex-rs/execpolicy/src/parser.rs:458]
 
-`parse_pattern` 对 string value 直接保存为单个 pattern token；对 list alternatives 递归解析并拒绝空 alternatives。examples 可以从 string 通过 `shlex::split` 解析，也可以直接写 list。[E: codex-rs/execpolicy/src/parser.rs:171][E: codex-rs/execpolicy/src/parser.rs:186][E: codex-rs/execpolicy/src/parser.rs:194][E: codex-rs/execpolicy/src/parser.rs:284][E: codex-rs/execpolicy/src/parser.rs:314]
+`canonical_matching=True` 让该规则用 Unicode canonical caseless key（NFD、full case folding、再 NFD）比较每个 token，默认是区分大小写的字符串相等。[E: codex-rs/execpolicy-rules/src/rule.rs:17][E: codex-rs/execpolicy-rules/src/rule.rs:23][E: codex-rs/execpolicy-rules/src/rule.rs:47][E: codex-rs/execpolicy-rules/src/rule.rs:48][E: codex-rs/execpolicy/src/parser.rs:383]
 
 ## 数据模型
 
-- `Policy`: 保存 `rules_by_program`、`network_rules`、`host_executables_by_name` 三类表。[E: codex-rs/execpolicy/src/policy.rs:27][E: codex-rs/execpolicy/src/policy.rs:28][E: codex-rs/execpolicy/src/policy.rs:29][E: codex-rs/execpolicy/src/policy.rs:30][E: codex-rs/execpolicy/src/policy.rs:31]
-- `PrefixPattern`: `first` 是首 token，`rest` 是后续 tokens，`matches_prefix` 要求 command 长度足够、首 token 匹配、后续 tokens 逐个匹配。[E: codex-rs/execpolicy/src/rule.rs:39][E: codex-rs/execpolicy/src/rule.rs:40][E: codex-rs/execpolicy/src/rule.rs:45]
-- `PatternToken`: `Single(String)` 或 `Alts(Vec<String>)`，matching 时 `Single` 做字符串相等，`Alts` 用 alternatives membership。[E: codex-rs/execpolicy/src/rule.rs:15][E: codex-rs/execpolicy/src/rule.rs:16][E: codex-rs/execpolicy/src/rule.rs:24][E: codex-rs/execpolicy/src/rule.rs:29]
-- `RuleMatch`: `PrefixRuleMatch` 记录 matched prefix、decision、resolved program、justification；`HeuristicsRuleMatch` 记录 fallback command 和 fallback decision。[E: codex-rs/execpolicy/src/rule.rs:64][E: codex-rs/execpolicy/src/rule.rs:67][E: codex-rs/execpolicy/src/rule.rs:70][E: codex-rs/execpolicy/src/rule.rs:76][E: codex-rs/execpolicy/src/rule.rs:78]
-- `Evaluation`: 保存最终 `decision` 与 `matched_rules`。[E: codex-rs/execpolicy/src/policy.rs:386][E: codex-rs/execpolicy/src/policy.rs:387][E: codex-rs/execpolicy/src/policy.rs:388]
+- `Policy`: `insensitive_rules`（按 canonical key 索引的大小写不敏感规则）、`rules_by_program`、`network_rules`、`host_executables_by_name`。[E: codex-rs/execpolicy-rules/src/policy.rs:31][E: codex-rs/execpolicy-rules/src/policy.rs:32][E: codex-rs/execpolicy-rules/src/policy.rs:33][E: codex-rs/execpolicy-rules/src/policy.rs:34]
+- `PrefixPattern`: `canonical_matching`、`first`、`rest`；`matches_prefix` 要求 command 长度足够且逐 token 匹配。[E: codex-rs/execpolicy-rules/src/rule.rs:40][E: codex-rs/execpolicy-rules/src/rule.rs:41][E: codex-rs/execpolicy-rules/src/rule.rs:55][E: codex-rs/execpolicy-rules/src/rule.rs:57]
+- `PatternToken`: `Single(String)` 或 `Alts(Vec<String>)`。[E: codex-rs/execpolicy-rules/src/rule.rs:23][E: codex-rs/execpolicy-rules/src/rule.rs:24][E: codex-rs/execpolicy-rules/src/rule.rs:25]
+- `RuleMatch`: `PrefixRuleMatch`（matched prefix、decision、resolved program、justification）与 `HeuristicsRuleMatch`（fallback command 与 decision）。[E: codex-rs/execpolicy-rules/src/rule.rs:77][E: codex-rs/execpolicy-rules/src/rule.rs:80][E: codex-rs/execpolicy-rules/src/rule.rs:83][E: codex-rs/execpolicy-rules/src/rule.rs:89][E: codex-rs/execpolicy-rules/src/rule.rs:91]
+- `Evaluation`: 最终 `decision` 与 `matched_rules`。[E: codex-rs/execpolicy-rules/src/policy.rs:571]
 
 ## 控制流
 
-1. `PolicyParser::parse` 解析 policy 文本，执行 builtins，把规则写入 `PolicyBuilder`，再运行 examples validation。[E: codex-rs/execpolicy/src/parser.rs:57][E: codex-rs/execpolicy/src/parser.rs:68][E: codex-rs/execpolicy/src/parser.rs:75][E: codex-rs/execpolicy/src/parser.rs:87][E: codex-rs/execpolicy/src/parser.rs:133]
-2. `Policy::add_prefix_rule` 把 `PrefixRule` 按首 token(`first_token`)作为 key 插入 `rules_by_program` map；`add_network_rule` 按 protocol/host/decision 保存 network rule。[E: codex-rs/execpolicy/src/policy.rs:128][E: codex-rs/execpolicy/src/policy.rs:146][E: codex-rs/execpolicy/src/policy.rs:150][E: codex-rs/execpolicy/src/policy.rs:166]
-3. `Policy::merge_overlay` 把 overlay 的 prefix rules、network rules 和 host executable paths 追加或覆盖进 base policy。[E: codex-rs/execpolicy/src/policy.rs:178][E: codex-rs/execpolicy/src/policy.rs:191][E: codex-rs/execpolicy/src/policy.rs:197]
-4. `Policy::check_multiple_with_options` 对候选 command 逐个调用 `matches`，收集所有 matches 后交给 `Evaluation::from_matches`。[E: codex-rs/execpolicy/src/policy.rs:269][E: codex-rs/execpolicy/src/policy.rs:277][E: codex-rs/execpolicy/src/policy.rs:287]
-5. `matches` 先尝试 exact rules，再可选解析 host executable；都没有匹配时调用 fallback 生成 heuristics match。[E: codex-rs/execpolicy/src/policy.rs:305][E: codex-rs/execpolicy/src/policy.rs:315][E: codex-rs/execpolicy/src/policy.rs:327]
-6. host executable matching 要求 argv[0] 是 absolute path，按 basename lookup host executable rule，allowlist 不为空时要求 exact path 命中，然后把 command[0] 改写为 basename 参与 prefix rule match。[E: codex-rs/execpolicy/src/policy.rs:344][E: codex-rs/execpolicy/src/policy.rs:351][E: codex-rs/execpolicy/src/policy.rs:363][E: codex-rs/execpolicy/src/policy.rs:368]
-7. `Evaluation::from_matches` 取所有 matched rules 中最大的 `Decision` 作为最终 decision；由于 enum 派生 `Ord` 且顺序为 Allow、Prompt、Forbidden，Forbidden 优先级最高。[E: codex-rs/execpolicy/src/policy.rs:402][E: codex-rs/execpolicy/src/policy.rs:408][E: codex-rs/execpolicy/src/decision.rs:9][E: codex-rs/execpolicy/src/decision.rs:15]
-8. `compiled_network_domains` 对 network rules 做 allow/deny 域集合编译；`Allow` 会移除 denied 并插入 allowed，`Forbidden` 会移除 allowed 并插入 denied，`Prompt` 被忽略。[E: codex-rs/execpolicy/src/policy.rs:204][E: codex-rs/execpolicy/src/policy.rs:209][E: codex-rs/execpolicy/src/policy.rs:214]
+1. `Policy::add_prefix_rule` 以首 token 为 key 插入 `rules_by_program`，运行时追加的规则固定 `canonical_matching: false`；`add_network_rule` 归一化 host 并拒绝空白 justification。[E: codex-rs/execpolicy-rules/src/policy.rs:145][E: codex-rs/execpolicy-rules/src/policy.rs:152][E: codex-rs/execpolicy-rules/src/policy.rs:164][E: codex-rs/execpolicy-rules/src/policy.rs:168]
+2. `Policy::merge_overlay` 追加 overlay 的 prefix/network rules，并覆盖同名 host executable paths，再经 `from_parts` 重建 `insensitive_rules` 索引。[E: codex-rs/execpolicy-rules/src/policy.rs:270][E: codex-rs/execpolicy-rules/src/policy.rs:79]
+3. `check_multiple_with_options` 对候选 command 逐个匹配，收集所有 matches 交给 `Evaluation::from_matches`。[E: codex-rs/execpolicy-rules/src/policy.rs:357][E: codex-rs/execpolicy-rules/src/policy.rs:379]
+4. `matches_for_command_with_options` 先做 exact-program 匹配，未命中时按 `MatchOptions::resolve_host_executables` 尝试 host executable 匹配，仍无匹配且提供了 fallback 时生成 `HeuristicsRuleMatch`。[E: codex-rs/execpolicy-rules/src/policy.rs:397][E: codex-rs/execpolicy-rules/src/policy.rs:406][E: codex-rs/execpolicy-rules/src/policy.rs:419]
+5. `candidates(program)` 合并同名规则与 canonical key 相同但拼写不同的大小写不敏感规则。[E: codex-rs/execpolicy-rules/src/policy.rs:436]
+6. host executable 匹配要求 argv[0] 是 absolute path，按 basename 查规则；该 basename 声明了 allowlist 时要求 exact path 命中；跨名字命中的 canonical 规则还受它自己名字的 allowlist 限制。[E: codex-rs/execpolicy-rules/src/policy.rs:455][E: codex-rs/execpolicy-rules/src/policy.rs:459][E: codex-rs/execpolicy-rules/src/policy.rs:466][E: codex-rs/execpolicy-rules/src/policy.rs:479]
+7. `from_matches` 取最大的 `Decision`，因此 `Forbidden` 优先级最高。[E: codex-rs/execpolicy-rules/src/policy.rs:585][E: codex-rs/execpolicy-rules/src/policy.rs:586][E: codex-rs/execpolicy-rules/src/decision.rs:18]
+8. `compiled_network_domains` 中 `Allow` 写入 allowed 并从 denied 移除，`Forbidden` 反之，`Prompt`/`PromptUser` 忽略。[E: codex-rs/execpolicy-rules/src/policy.rs:296][E: codex-rs/execpolicy-rules/src/policy.rs:302][E: codex-rs/execpolicy-rules/src/policy.rs:306][E: codex-rs/execpolicy-rules/src/policy.rs:310]
 
 ## 设计动机与权衡
 
-- 当前 execpolicy 使用 prefix rules 而不是完整 shell AST，这让 policy evaluation 可以在 direct argv、host executable 和 intercepted exec 场景复用同一套 `Vec<String>` command matching。[I]
-- `Decision` 用 enum order 决定优先级，减少了多条规则命中时的额外 resolver；代价是所有 rule source 都共享同一个 Allow < Prompt < Forbidden lattice。[E: codex-rs/execpolicy/src/decision.rs:9][E: codex-rs/execpolicy/src/policy.rs:408]
-- host executable resolution 只在 argv[0] 是 absolute path 时生效，可以把 `/usr/bin/git` 这样的绝对路径映射到 `git` prefix rules，同时避免对相对路径做 PATH 搜索推断。[E: codex-rs/execpolicy/src/policy.rs:344][E: codex-rs/execpolicy/src/policy.rs:368]
+- prefix rules 而非完整 shell AST，使 direct argv 与 host executable 匹配复用同一套 `Vec<String>` matching。[I]
+- 用 enum 顺序决定优先级，省去额外 resolver；代价是所有 rule source 共享同一个 `Allow < Prompt < PromptUser < Forbidden` lattice。[E: codex-rs/execpolicy-rules/src/decision.rs:11][E: codex-rs/execpolicy-rules/src/decision.rs:18]
+- 大小写不敏感匹配是逐规则 opt-in，适配大小写不敏感文件系统上的命令名，同时保持默认语义不变。[I]
 
 ## gotcha
 
-- `Evaluation::is_match` 对只有 `HeuristicsRuleMatch` 的 evaluation 返回 false；heuristics fallback 可以提供 decision，但不算 policy rule match。[E: codex-rs/execpolicy/src/policy.rs:394][E: codex-rs/execpolicy/src/policy.rs:398]
-- network rule host normalization 会拒绝 scheme、path、query、fragment、wildcards 和 whitespace，并会去掉 bracket/port/trailing dot 后 lower-case。[E: codex-rs/execpolicy/src/rule.rs:156][E: codex-rs/execpolicy/src/rule.rs:166][E: codex-rs/execpolicy/src/rule.rs:173][E: codex-rs/execpolicy/src/rule.rs:181][E: codex-rs/execpolicy/src/rule.rs:194][E: codex-rs/execpolicy/src/rule.rs:207]
-- `prefix_rule` 的 default decision 是 `Allow`；没有显式写 `decision` 并不代表 Prompt。[E: codex-rs/execpolicy/src/parser.rs:356][E: codex-rs/execpolicy/src/parser.rs:359]
+- `Evaluation::is_match` 对只有 `HeuristicsRuleMatch` 的结果返回 false。[E: codex-rs/execpolicy-rules/src/policy.rs:578]
+- network rule host normalization 拒绝 scheme/path/query/fragment、wildcard 和 whitespace，去掉 bracket/port/trailing dot 后转小写。[E: codex-rs/execpolicy-rules/src/rule.rs:170]
+- `prefix_rule` 的默认 decision 是 `Allow`，不是 `Prompt`。[E: codex-rs/execpolicy/src/parser.rs:345]
+- `prompt-user` 只支持 managed command rules；写回 network rule 的 amend 路径会拒绝它。[E: codex-rs/execpolicy/src/amend.rs:109]
+- `core` 启动 session 时会对用户默认 policy 文件做一次性 `prefix_rule_migration`，删除旧版写入、现已不再提供的 allow 前缀（marker `.sandbox_migration`）。[E: codex-rs/core/src/session/mod.rs:1005][E: codex-rs/execpolicy/src/sandbox_migration.rs:10][E: codex-rs/execpolicy/src/sandbox_migration.rs:16]
 
 ## Sources
 
 - `codex-rs/execpolicy/src/parser.rs`
-- `codex-rs/execpolicy/src/policy.rs`
-- `codex-rs/execpolicy/src/decision.rs`
-- `codex-rs/execpolicy/src/rule.rs`
+- `codex-rs/execpolicy-rules/src/policy.rs`
+- `codex-rs/execpolicy-rules/src/decision.rs`
+- `codex-rs/execpolicy-rules/src/rule.rs`
+- `codex-rs/execpolicy/src/lib.rs`
 - `docs/execpolicy.md`
 
 ## 相关
 
 - `subsys.core.approval-policy`
 - `subsys.exec-sandbox.shell-parsing`
-- `subsys.exec-sandbox.shell-escalation`

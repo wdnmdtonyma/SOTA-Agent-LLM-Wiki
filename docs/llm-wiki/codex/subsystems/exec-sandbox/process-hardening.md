@@ -4,11 +4,11 @@ title: process hardening
 kind: subsystem
 tier: T2
 source: [codex-rs/process-hardening/src/lib.rs, codex-rs/utils/pty/src/win/job.rs, codex-rs/utils/pty/src/pipe.rs, codex-rs/utils/pty/src/process.rs]
-symbols: [pre_main_hardening, JobObject, JobObject::create, JobObject::preserve_descendants, JobObject::terminate, WindowsChildTerminator, ProcessDriver]
+symbols: [pre_main_hardening, disable_process_dumping, JobObject, JobObject::create, JobObject::preserve_descendants, JobObject::terminate, WindowsChildTerminator, ProcessDriver]
 related: [spine.process-lifecycle, subsys.exec-sandbox.overview, subsys.exec-sandbox.arg0-dispatch]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
 > process hardening 是 Codex 进程 main 之前的 best-effort defense layer:Linux 关闭 dumpability、禁 core dump、移除 `LD_` env；FreeBSD/OpenBSD 禁 core dump 并移除 `LD_` env；macOS deny attach、禁 core dump、移除 `DYLD_` env；Windows 当前是 no-op。[E: codex-rs/process-hardening/src/lib.rs:12][E: codex-rs/process-hardening/src/lib.rs:14][E: codex-rs/process-hardening/src/lib.rs:44][E: codex-rs/process-hardening/src/lib.rs:56][E: codex-rs/process-hardening/src/lib.rs:60][E: codex-rs/process-hardening/src/lib.rs:75][E: codex-rs/process-hardening/src/lib.rs:77][E: codex-rs/process-hardening/src/lib.rs:83][E: codex-rs/process-hardening/src/lib.rs:85][E: codex-rs/process-hardening/src/lib.rs:95][E: codex-rs/process-hardening/src/lib.rs:99][E: codex-rs/process-hardening/src/lib.rs:120]
@@ -26,7 +26,7 @@ updated: 1cc7e23612
 
 process hardening 节点只覆盖 `codex-rs/process-hardening/src/lib.rs` 中的进程级预启动防护。它不创建 sandbox，也不修改命令执行 policy；它保护的是当前 Codex 进程自身被 dump、attach 或通过 loader env 注入的风险面。[I]
 
-Windows PTY 的 `JobObject` 是相邻的 child-process lifecycle 防护，不属于 `pre_main_hardening`：前者约束 spawned process tree，后者在 Windows 仍是 no-op。本页一并记录它，是为了避免把 “Windows pre-main no-op” 误读为 Windows child cleanup 也没有保护。[E: codex-rs/process-hardening/src/lib.rs:119][E: codex-rs/process-hardening/src/lib.rs:120][E: codex-rs/utils/pty/src/win/job.rs:17][E: codex-rs/utils/pty/src/win/job.rs:27]
+Windows PTY 的 `JobObject` 是相邻的 child-process lifecycle 防护，不属于 `pre_main_hardening`：前者约束 spawned process tree，后者在 Windows 仍是 no-op。本页一并记录它，是为了避免把 “Windows pre-main no-op” 误读为 Windows child cleanup 也没有保护。[E: codex-rs/process-hardening/src/lib.rs:119][E: codex-rs/process-hardening/src/lib.rs:120][E: codex-rs/utils/pty/src/win/job.rs:54][E: codex-rs/utils/pty/src/win/job.rs:72]
 
 ## 关键 crate/文件
 
@@ -34,7 +34,7 @@ Windows PTY 的 `JobObject` 是相邻的 child-process lifecycle 防护，不属
 
 ## 数据模型
 
-该 crate 没有复杂 struct/enum；主要 public API 是 `pre_main_hardening()`，失败时在平台实现内部直接退出或 best-effort ignore。[E: codex-rs/process-hardening/src/lib.rs:13][E: codex-rs/process-hardening/src/lib.rs:47][E: codex-rs/process-hardening/src/lib.rs:77]
+该 crate 没有复杂 struct/enum；public API 是 `pre_main_hardening()` 和仅 Linux 的 `disable_process_dumping()`（只做 `PR_SET_DUMPABLE = 0`，返回 `io::Result` 而不退出进程）。[E: codex-rs/process-hardening/src/lib.rs:65][E: codex-rs/process-hardening/src/lib.rs:66] `pre_main_hardening` 由 `voice-host` 与 `responses-api-proxy` 调用，`linux-sandbox` 在持有敏感数据的路径上调用 `disable_process_dumping`。[E: codex-rs/voice-host/src/main.rs:51][E: codex-rs/responses-api-proxy/src/main.rs:6][E: codex-rs/linux-sandbox/src/proxy_routing.rs:138][E: codex-rs/linux-sandbox/src/credential_file.rs:296] `pre_main_hardening` 失败时在平台实现内部直接退出或 best-effort ignore。[E: codex-rs/process-hardening/src/lib.rs:13][E: codex-rs/process-hardening/src/lib.rs:47][E: codex-rs/process-hardening/src/lib.rs:77]
 
 ## 控制流
 
@@ -49,11 +49,11 @@ Windows PTY 的 `JobObject` 是相邻的 child-process lifecycle 防护，不属
 
 ## Windows PTY process tree
 
-`JobObject::create` 建立 Windows Job Object，默认同时设置 `KILL_ON_JOB_CLOSE` 和 `BREAKAWAY_OK`；将 root process 分配进去后，关闭最后一个 handle 或显式 `terminate()` 会清理 job 中的 process tree。[E: codex-rs/utils/pty/src/win/job.rs:43][E: codex-rs/utils/pty/src/win/job.rs:50][E: codex-rs/utils/pty/src/win/job.rs:52][E: codex-rs/utils/pty/src/win/job.rs:208][E: codex-rs/utils/pty/src/win/job.rs:218]
+`JobObject::create` 建立 Windows Job Object，默认同时设置 `KILL_ON_JOB_CLOSE` 和 `BREAKAWAY_OK`；将 root process 分配进去后，关闭最后一个 handle 或显式 `terminate()` 会清理 job 中的 process tree。[E: codex-rs/utils/pty/src/win/job.rs:72][E: codex-rs/utils/pty/src/win/job.rs:79][E: codex-rs/utils/pty/src/win/job.rs:81][E: codex-rs/utils/pty/src/win/job.rs:284][E: codex-rs/utils/pty/src/win/job.rs:294] 另有 `create_without_breakaway()` 只设置 `KILL_ON_JOB_CLOSE`，使 owned descendants 无法显式脱离。[E: codex-rs/utils/pty/src/win/job.rs:91][E: codex-rs/utils/pty/src/win/job.rs:93]
 
-正常 root exit 若要保留后台 descendants，可调用 `preserve_descendants()` 去掉 kill-on-close，只保留 breakaway；同一 mutex 把 preserve/terminate 的 state check 与 OS API 调用串行化，先取得 lock 的操作决定保留或终止。assignment 不是 retroactive，分配完成前已创建的 descendants 不保证进入 job。[E: codex-rs/utils/pty/src/win/job.rs:38][E: codex-rs/utils/pty/src/win/job.rs:113][E: codex-rs/utils/pty/src/win/job.rs:193][E: codex-rs/utils/pty/src/win/job.rs:202][E: codex-rs/utils/pty/src/win/job.rs:208]
+正常 root exit 若要保留后台 descendants，可调用 `preserve_descendants()` 去掉 kill-on-close，只保留 breakaway；同一 mutex 把 preserve/terminate 的 state check 与 OS API 调用串行化，先取得 lock 的操作决定保留或终止。assignment 不是 retroactive，分配完成前已创建的 descendants 不保证进入 job。[E: codex-rs/utils/pty/src/win/job.rs:54][E: codex-rs/utils/pty/src/win/job.rs:146][E: codex-rs/utils/pty/src/win/job.rs:269][E: codex-rs/utils/pty/src/win/job.rs:278][E: codex-rs/utils/pty/src/win/job.rs:284]
 
-Windows pipe backend 的 `Interrupt` 现在调用同一 terminator：有 JobObject 时终止整个 job，否则终止单 PID。Driver-backed backend 仅在 non-TTY 且存在 terminator 时把 interrupt 映射为 termination；signal 成功后 `ProcessHandle` 取走 killer，防止 Drop 或后续 terminate 再次执行。[E: codex-rs/utils/pty/src/pipe.rs:35][E: codex-rs/utils/pty/src/pipe.rs:50][E: codex-rs/utils/pty/src/pipe.rs:56][E: codex-rs/utils/pty/src/pipe.rs:58][E: codex-rs/utils/pty/src/pipe.rs:77][E: codex-rs/utils/pty/src/process.rs:229][E: codex-rs/utils/pty/src/process.rs:237][E: codex-rs/utils/pty/src/process.rs:240][E: codex-rs/utils/pty/src/process.rs:392]
+Windows pipe backend 的 `Interrupt` 现在调用同一 terminator：有 JobObject 时终止整个 job，否则终止单 PID。Driver-backed backend 仅在 non-TTY 且存在 terminator 时把 interrupt 映射为 termination；signal 成功后 `ProcessHandle` 取走 killer，防止 Drop 或后续 terminate 再次执行。[E: codex-rs/utils/pty/src/pipe.rs:34][E: codex-rs/utils/pty/src/pipe.rs:54][E: codex-rs/utils/pty/src/pipe.rs:60][E: codex-rs/utils/pty/src/pipe.rs:62][E: codex-rs/utils/pty/src/pipe.rs:81][E: codex-rs/utils/pty/src/process.rs:236][E: codex-rs/utils/pty/src/process.rs:244][E: codex-rs/utils/pty/src/process.rs:247][E: codex-rs/utils/pty/src/process.rs:418]
 
 ## 设计动机与权衡
 

@@ -3,20 +3,20 @@ id: subsys.platform.worktree
 title: Managed worktree
 kind: subsystem
 tier: T2
-source: [codex-rs/worktree/src/lib.rs, codex-rs/worktree/src/settings.rs, codex-rs/worktree/src/git.rs, codex-rs/worktree/src/metadata.rs, codex-rs/git-utils/src/lib.rs, codex-rs/tui/src/slash_command.rs, codex-rs/tui/src/chatwidget/slash_dispatch.rs, codex-rs/tui/src/bottom_pane/slash_commands.rs, codex-rs/features/src/lib.rs]
+source: [codex-rs/worktree/src/lib.rs, codex-rs/worktree/src/settings.rs, codex-rs/worktree/src/git.rs, codex-rs/worktree/src/metadata.rs, codex-rs/git-utils/src/lib.rs, codex-rs/tui/src/slash_command.rs, codex-rs/tui/src/chatwidget/slash_dispatch.rs, codex-rs/tui/src/bottom_pane/slash_commands.rs, codex-rs/features/src/lib.rs, codex-rs/tui/src/managed_worktree_tools.rs, codex-rs/exec/src/lib.rs, codex-rs/utils/cli/src/shared_options.rs, codex-rs/tui/src/chatwidget/settings.rs, codex-rs/tui/src/app/reconnect.rs, codex-rs/tui/src/app_server_session.rs]
 symbols: [WorktreeManager, WorktreeSettings, DEFAULT_WORKTREE_KEEP_COUNT, bind_thread, has_managed_layout, Feature::Worktrees]
 related: [subsys.platform.git-utils]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> `WorktreeManager` 按 Codex Desktop 契约 **创建、列出并绑定** managed worktree：checkout 必须落在 managed root 的固定两段布局里，必须是 linked worktree，并能把 thread id 原子绑定到 Git metadata 里的 `codex-thread.json`。TUI `/worktree` 是 `SlashCommand::Worktree`，由 `Feature::Worktrees`（**Stable，`default_enabled: true`**）控制可见性。[E: codex-rs/worktree/src/lib.rs:48][E: codex-rs/worktree/src/lib.rs:377][E: codex-rs/worktree/src/lib.rs:274][E: codex-rs/worktree/src/metadata.rs:49][E: codex-rs/tui/src/slash_command.rs:36][E: codex-rs/features/src/lib.rs:200][E: codex-rs/features/src/lib.rs:1309][E: codex-rs/features/src/lib.rs:1311][E: codex-rs/features/src/lib.rs:1312]
+> `WorktreeManager` 按 Codex Desktop 契约 **创建、列出并绑定** managed worktree:checkout 必须落在 managed root 的固定两段布局里，必须是 linked worktree,并能把 thread id 原子绑定到 Git metadata 里的 `codex-thread.json`。TUI `/worktree` 是 `SlashCommand::Worktree`，可见性取决于本地 workspace(`local_worktree_operations`)；`Feature::Worktrees` 已标为 `Removed`，不再是开关。[E: codex-rs/worktree/src/lib.rs:48][E: codex-rs/worktree/src/metadata.rs:49][E: codex-rs/tui/src/slash_command.rs:38][E: codex-rs/tui/src/bottom_pane/slash_commands.rs:100][E: codex-rs/features/src/lib.rs:2014][E: codex-rs/features/src/lib.rs:2017]
 
 ## 能回答的问题
 
 - `WorktreeManager` 允许操作哪些 checkout？
-- `/worktree` slash 与 `Feature::Worktrees` 如何门控？
+- `/worktree` slash 现在由什么门控？
 - managed layout 的路径形状是什么？
 - `bind_thread` 如何防止两个 thread 抢同一 worktree？
 - `DEFAULT_WORKTREE_KEEP_COUNT` 和 `[desktop]` 哪些键对应？
@@ -24,7 +24,9 @@ updated: 1cc7e23612
 
 ## 职责边界
 
-`codex-rs/worktree` 不替代 `git-utils` 的 patch/baseline API。`WorktreeManager::create` 会在 managed root 下 `git worktree add --detach --no-checkout` 再 hard-reset 填充文件；`list` / `bind_thread` / `owner` 仍只接受 **managed layout + linked worktree** checkout。[E: codex-rs/worktree/src/lib.rs:62][E: codex-rs/worktree/src/lib.rs:92][E: codex-rs/worktree/src/lib.rs:168][E: codex-rs/worktree/src/lib.rs:274][E: codex-rs/worktree/src/lib.rs:340][E: codex-rs/worktree/src/lib.rs:375]
+`codex-rs/worktree` 不替代 `git-utils` 的 patch/baseline API。`WorktreeManager::create` 会在 managed root 下 `git worktree add --detach --no-checkout` 再 hard-reset 填充文件；`list` / `bind_thread` / `owner` 仍只接受 **managed layout + linked worktree** checkout。[E: codex-rs/worktree/src/lib.rs:62][E: codex-rs/worktree/src/lib.rs:95][E: codex-rs/worktree/src/lib.rs:168][E: codex-rs/worktree/src/lib.rs:274][E: codex-rs/worktree/src/lib.rs:331][E: codex-rs/worktree/src/lib.rs:371]
+
+除 `/worktree` 外还有两个入口：`--worktree` CLI 选项(`codex exec` 要求本地执行，且不能与 `--ephemeral`、`--ignore-user-config`、resume/review 组合)，以及 TUI 端 `ManagedWorktreeTools` 提供的 `create_worktree` / `list_worktrees` / `get_worktree_creation_status` 动态工具处理。[E: codex-rs/utils/cli/src/shared_options.rs:75][E: codex-rs/utils/cli/src/shared_options.rs:76][E: codex-rs/exec/src/lib.rs:472][E: codex-rs/exec/src/lib.rs:395][E: codex-rs/tui/src/managed_worktree_tools.rs:36][E: codex-rs/tui/src/managed_worktree_tools.rs:167][E: codex-rs/tui/src/managed_worktree_tools.rs:143][E: codex-rs/tui/src/managed_worktree_tools.rs:133][E: codex-rs/tui/src/app_server_session.rs:969]
 
 设置解析复用现有 `[desktop]` JSON map，不引入另一套 config 格式。[E: codex-rs/worktree/src/settings.rs:39]
 
@@ -36,7 +38,7 @@ updated: 1cc7e23612
 | `settings.rs` | `[desktop]` 键、`DEFAULT_WORKTREE_KEEP_COUNT`、默认 root `codex_home/worktrees`。[E: codex-rs/worktree/src/settings.rs:12][E: codex-rs/worktree/src/settings.rs:14][E: codex-rs/worktree/src/settings.rs:39] |
 | `metadata.rs` | `codex-thread.json` 读写、`bind_thread` 原子 persist。[E: codex-rs/worktree/src/metadata.rs:19][E: codex-rs/worktree/src/metadata.rs:49] |
 | `git.rs` | 去掉继承的 `GIT_*` 选择器，注入 `SAFE_BARE_REPOSITORY_CONFIG`，禁用 hooks/fsmonitor。[E: codex-rs/worktree/src/git.rs:146][E: codex-rs/worktree/src/git.rs:169] |
-| TUI slash | `SlashCommand::Worktree`；dispatch 打开 managed worktree picker；popup 受 `worktrees_enabled` 过滤。[E: codex-rs/tui/src/slash_command.rs:36][E: codex-rs/tui/src/chatwidget/slash_dispatch.rs:277][E: codex-rs/tui/src/bottom_pane/slash_commands.rs:80] |
+| TUI slash | `SlashCommand::Worktree`；dispatch 打开 managed worktree picker;popup 按 `worktrees_enabled` 过滤，任务进行中禁用。[E: codex-rs/tui/src/slash_command.rs:38][E: codex-rs/tui/src/chatwidget/slash_dispatch.rs:463][E: codex-rs/tui/src/bottom_pane/slash_commands.rs:100][E: codex-rs/tui/src/slash_command.rs:300] |
 
 ## 数据模型
 
@@ -96,7 +98,7 @@ Desktop 已经用 `[desktop]` 管 worktree root / cleanup / keep count；crate �
 - `keep_count` / `auto_cleanup_enabled` 只被 settings 解析；cleanup 循环不在这个 crate 里。公开 API 现在还有 `create` / `list`。[E: codex-rs/worktree/src/lib.rs:58][E: codex-rs/worktree/src/lib.rs:62][E: codex-rs/worktree/src/lib.rs:168]
 - 主仓库 checkout（`git-dir == git-common-dir`）会被拒绝，即使它碰巧在 managed root 下。[E: codex-rs/worktree/src/lib.rs:377]
 - `git-worktree-root` 相对路径直接 bail，不会相对 `codex_home` 拼接。[E: codex-rs/worktree/src/settings.rs:54]
-- `/worktree` 只在 `Feature::Worktrees`（key `worktrees`，Stable，默认开）启用时进入 slash popup。旧 wiki 写成 Experimental / 默认关已作废。[E: codex-rs/features/src/lib.rs:1309][E: codex-rs/features/src/lib.rs:1310][E: codex-rs/features/src/lib.rs:1311][E: codex-rs/features/src/lib.rs:1312][E: codex-rs/tui/src/bottom_pane/slash_commands.rs:80][E: codex-rs/tui/src/slash_command.rs:104]
+- `/worktree` 不再看 `Feature::Worktrees`(`Removed`，保留 key 仅为兼容)；TUI 用 `local_worktree_operations` 控制，远端 workspace/environment 时关闭。[E: codex-rs/tui/src/chatwidget/settings.rs:475][E: codex-rs/tui/src/chatwidget/settings.rs:482][E: codex-rs/tui/src/app/reconnect.rs:493][E: codex-rs/tui/src/chatwidget/slash_dispatch.rs:1464]
 
 ## Sources
 
@@ -109,6 +111,12 @@ Desktop 已经用 `[desktop]` 管 worktree root / cleanup / keep count；crate �
 - `codex-rs/tui/src/chatwidget/slash_dispatch.rs`
 - `codex-rs/tui/src/bottom_pane/slash_commands.rs`
 - `codex-rs/features/src/lib.rs`
+- `codex-rs/tui/src/managed_worktree_tools.rs`
+- `codex-rs/exec/src/lib.rs`
+- `codex-rs/utils/cli/src/shared_options.rs`
+- `codex-rs/tui/src/chatwidget/settings.rs`
+- `codex-rs/tui/src/app/reconnect.rs`
+- `codex-rs/tui/src/app_server_session.rs`
 
 ## 相关
 

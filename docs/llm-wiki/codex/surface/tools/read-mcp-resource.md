@@ -8,10 +8,10 @@ symbols: [create_read_mcp_resource_tool, ReadMcpResourceHandler, ReadResourceArg
 related: [tool.list-mcp-resources, tool.list-mcp-resource-templates, subsys.mcp.server, subsys.mcp.client]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
-> `read_mcp_resource` 是本地 Function 工具，用给定 server 名和 resource URI 读取单个 MCP resource。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:83][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:85][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:91][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:92]
+> `read_mcp_resource` 是本地工具,用给定 server 名和 resource URI 读取单个 MCP resource。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:139][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:141][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:118]
 
 ## 能回答的问题
 
@@ -24,40 +24,48 @@ updated: 1cc7e23612
 
 | 项 | 值 |
 |---|---|
-| wire name | handler 返回 plain `read_mcp_resource`；spec name 也是 `read_mcp_resource`。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:28][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:83] |
-| handler | `ReadMcpResourceHandler::new` 调用 `create_read_mcp_resource_tool`；`spec()` 返回缓存的 spec。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:50][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:32] |
-| ToolSpec | `ToolSpec::Function(ResponsesApiTool)`；`strict: false`，`defer_loading: None`，`output_schema: None`。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:82][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:88][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:94] |
+| wire name | 名称常量 `read_mcp_resource`;plain 或 `mcp_utils.read_mcp_resource`。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:15][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:32][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:26][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:27] |
+| handler | `ReadMcpResourceHandler::new` 调用 `create_read_mcp_resource_tool`;`spec()` 返回缓存的 spec。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:49][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:58][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:36] |
+| ToolSpec | 底层是 `ResponsesApiTool`:`strict: false`,`defer_loading: None`,`output_schema: None`。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:143][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:144][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:150] |
 
 ## 2 输入 schema 表
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---:|---|---|
-| `server` | string | 是 | 无 | MCP server name，必须与 `list_mcp_resources` 返回的 server 字段匹配。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:69][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:91] |
-| `uri` | string | 是 | 无 | 要读取的 resource URI。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:76][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:91] |
+| `server` | string | 是 | 无 | 配置的 MCP server name。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:121][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:126][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:147] |
+| `uri` | string | 是 | 无 | 要读取的 resource URI。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:122][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:127][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:147] |
+| `environment_id` | string | 否 | 无 | 仅 `EnvironmentQualified` exposure 下出现。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:167][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:174] |
+| `origin_call_id` | string | 否 | 无 | 仅当 `Feature::AppsResourceLinks` 开启且 catalog 含 `codex_apps` 时出现,用于读取 `resource_link`。[E: codex-rs/core/src/tools/spec_plan.rs:1624][E: codex-rs/core/src/tools/spec_plan.rs:1630][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:153][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:155][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:156] |
 
-schema required 是 `server` 和 `uri`，并关闭 additional properties。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:89][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:91][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:92]
+schema required 是 `server` 和 `uri`,并关闭 additional properties。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:147][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:148]
 
 ## 3 注册与执行
 
-`add_mcp_resource_tools` 在当前 step binding 报告 `has_servers()` 时注册三件套，其中包括 `ReadMcpResourceHandler`。[E: codex-rs/core/src/tools/spec_plan.rs:1133][E: codex-rs/core/src/tools/spec_plan.rs:1141]
+### 注册
 
-handler 只接受 Function payload；它把 arguments 反序列化成 `ReadResourceArgs`，再对 `server` 和 `uri` 使用 `normalize_required_string`，该 helper 先 trim，空字符串会返回 `{field} must be provided`。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:68][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:80][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:345][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:349]
+`add_mcp_resource_tools` 在当前 step binding `has_servers()` 为 true,或有效 tool mode 为 `CodeModeOnly` 时注册三件套。[E: codex-rs/core/src/tools/spec_plan.rs:1583][E: codex-rs/core/src/tools/spec_plan.rs:1584][E: codex-rs/core/src/tools/spec_plan.rs:1585][E: codex-rs/core/src/tools/spec_plan.rs:1606][E: codex-rs/core/src/tools/spec_plan.rs:1611][E: codex-rs/core/src/tools/spec_plan.rs:1616] 注册门控看的是 connection set,不是本步 ready client。[E: codex-rs/codex-mcp/src/binding.rs:136][E: codex-rs/codex-mcp/src/binding.rs:137]
 
-执行阶段会按 turn config 过滤 `codex_apps` server：`orchestrator_mcp_enabled` 为 false 时，`ensure_model_can_access_mcp_server` 会把该 server 读请求拒绝为模型可见错误。[E: codex-rs/core/src/tools/handlers/mcp_resource.rs:45][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:49][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:56][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:90]
+默认三件套是 `functions` 下的 plain tool,exposure 为 `Direct`。当模型的 `experimental_supported_tools` 含 `deferred_mcp_resource_tools`,且没有 MCP tool 占用 `mcp_utils` namespace 时,它们改放进 `mcp_utils` namespace,并用 `exposure_when_discoverable` 决定 exposure。[E: codex-rs/core/src/tools/spec_plan.rs:1594][E: codex-rs/core/src/tools/spec_plan.rs:1599][E: codex-rs/core/src/tools/spec_plan.rs:1601][E: codex-rs/core/src/tools/spec_plan.rs:1635][E: codex-rs/core/src/tools/spec_plan.rs:1637][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:11][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:12][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:181][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:182] model catalog 消息可覆盖各工具定义。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:71][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:108][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:152]
 
-read 从本 sampling step 捕获的 `McpBinding` 进入。有 step-ready client 时使用它，server 不在该集合中时回退 binding 持有的 live connection set。注册门控检查 connection set 的 `has_servers()`，因此本步 ready-client map 为空时 read handler 仍可能注册。供 extension 使用的 thread-owned `McpResourceClient` 则每次直接跟随 runtime 最新 publication，两者生命周期不同。[E: codex-rs/core/src/session/step_context.rs:39][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:66][E: codex-rs/codex-mcp/src/binding.rs:100][E: codex-rs/codex-mcp/src/binding.rs:151][E: codex-rs/codex-mcp/src/binding.rs:154][E: codex-rs/core/src/tools/spec_plan.rs:1133][I]
+当 MCP server catalog 的 exposure 为 `EnvironmentQualified` 时,schema 追加可选 `environment_id`。[E: codex-rs/core/src/tools/spec_plan.rs:1588][E: codex-rs/core/src/tools/spec_plan.rs:1589][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:167][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:174]
 
-read 与两种 list handler 共用 `run_resource_operation`：统一发 begin/end turn item、序列化输出并应用模型 truncation policy，而各 handler 只负责参数校验和具体 binding 调用。[E: codex-rs/core/src/tools/handlers/mcp_resource.rs:284][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:295][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:317]
+### 执行
+
+`ReadResourceArgs::parse` 对 `server`、`uri`(及给出的 `origin_call_id`)做 trim,空串返回 `{field} must be provided`。[E: codex-rs/core/src/tools/handlers/mcp_resource.rs:218][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:220][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:222][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:472][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:476]
+
+server 经 `resolve_resource_server` 按本步 catalog(及 environment)解析;`codex_apps` 在 `orchestrator_mcp_enabled` 为 false 时被拒绝。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:87][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:74][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:91][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:95][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:52][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:63]
+
+带 `origin_call_id` 时只接受启用了该参数的 unscoped `codex_apps`,读取走 `mcp_runtime.read_resource_link`;否则走本步 `McpBinding::read_resource`,它优先用 ready client,缺失时回退 connection set。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:103][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:104][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:106][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:109][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:115][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:118][E: codex-rs/codex-mcp/src/binding.rs:194][E: codex-rs/codex-mcp/src/binding.rs:199][E: codex-rs/codex-mcp/src/binding.rs:202]
 
 ## 4 输出与事件
 
-读取成功后，payload 包含 `server`、`uri`，并 flatten MCP `ReadResourceResult`。[E: codex-rs/core/src/tools/handlers/mcp_resource.rs:191][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:194][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:195][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:98]
+payload 包含 `server`、适用时的 `environment_id`、`uri`,并 flatten MCP `ReadResourceResult`。[E: codex-rs/core/src/tools/handlers/mcp_resource.rs:393][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:395][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:396][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:398][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:123][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:131]
 
-执行由共享 `run_resource_operation` 包装：开始与完成各发 MCP tool-call turn item，payload 经 JSON 序列化和 truncation 后作为 successful function output 返回。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:89][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:218][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:236][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:317]
+`run_resource_operation` 发出开始与完成的 MCP tool-call turn item,经 JSON 序列化与截断后返回。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:100][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:421][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:430][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:433][E: codex-rs/core/src/tools/handlers/mcp_resource.rs:448]
 
 ## 5 parallel support
 
-`ReadMcpResourceHandler::supports_parallel_tool_calls()` 返回 true。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:35][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:36]
+`ReadMcpResourceHandler::supports_parallel_tool_calls()` 返回 true。[E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:39][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:40]
 
 ## Sources
 

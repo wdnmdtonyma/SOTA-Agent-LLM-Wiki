@@ -3,12 +3,12 @@ id: tool.request-plugin-install
 title: request_plugin_install 工具
 kind: tool
 tier: T1
-source: [codex-rs/core/src/session/turn.rs, codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/request_plugin_install.rs, codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs, codex-rs/core/src/tools/spec_plan_tests.rs, codex-rs/tools/src/request_plugin_install.rs, codex-rs/tools/src/tool_discovery.rs]
+source: [codex-rs/core/src/session/turn.rs, codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/request_plugin_install.rs, codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs, codex-rs/core/src/tools/spec_plan_tests.rs, codex-rs/tools/src/request_plugin_install.rs, codex-rs/tools/src/tool_discovery.rs, codex-rs/core/src/session/turn_context.rs]
 symbols: [RequestPluginInstallHandler, create_request_plugin_install_tool, RequestPluginInstallArgs, RequestPluginInstallResult, ToolSuggestPresentation]
 related: [tool.list-available-plugins-to-install, tool.tool-search, subsys.config-auth.plugins, subsys.mcp.connectors]
 evidence: explicit
 status: verified
-updated: 1cc7e23612
+updated: c38deaad74
 ---
 
 > `request_plugin_install` 向用户发起 plugin/connector 安装确认;用户接受后,connector 会走 accessible connector 刷新验证,remote marketplace plugin 会刷新远程插件缓存并核对关联 connectors,非远程 plugin 会 reload config 后用 plugin manager 验证。
@@ -23,9 +23,9 @@ updated: 1cc7e23612
 
 ## 1 Identity
 
-wire name 常量是 `REQUEST_PLUGIN_INSTALL_TOOL_NAME`,值为 `request_plugin_install`;handler 是 `RequestPluginInstallHandler`。[E: codex-rs/tools/src/tool_discovery.rs:9] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:55]
+wire name 常量是 `REQUEST_PLUGIN_INSTALL_TOOL_NAME`,值为 `request_plugin_install`;handler 是 `RequestPluginInstallHandler`。[E: codex-rs/tools/src/tool_discovery.rs:8] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:54]
 
-handler 的 `tool_name()` 返回该常量,`spec()` 根据 `ToolSuggestPresentation` 调用 `create_request_plugin_install_tool`。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:74] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:78]
+handler 的 `tool_name()` 返回该常量,`spec()` 根据 `ToolSuggestPresentation` 调用 `create_request_plugin_install_tool`。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:73][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:77]
 
 ## 2 用途定位
 
@@ -38,16 +38,16 @@ handler 的 `tool_name()` 返回该常量,`spec()` 根据 `ToolSuggestPresentati
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---:|---|---|
 | `tool_type` | string | ListTool 是 | 无 | discoverable tool 类型,文案要求用 `connector` 或 `plugin`。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:48] |
-| `action_type` | string | ListTool 是 | 无 | 当前只支持 `install`;handler 对其它 action 返回错误。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:126] |
-| `tool_id` | string | ListTool 是 | 无 | connector 或 plugin id;必须匹配可发现候选。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:162] |
-| `plugin_id` | string | RecommendationContext 是 | 无 | `<recommended_plugins>` 中的 plugin id;runtime 也接受 `tool_id` 作为 serde alias。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:56] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:50] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:51] |
-| `suggest_reason` | string | 是 | 无 | 给用户看的简短原因;handler trim 后不允许为空。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:63] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:139] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:140] |
+| `action_type` | string | ListTool 是 | 无 | 当前只支持 `install`;handler 对其它 action 返回错误。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:122] |
+| `tool_id` | string | ListTool 是 | 无 | connector 或 plugin id;必须匹配可发现候选。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:158] |
+| `plugin_id` | string | RecommendationContext 是 | 无 | `<recommended_plugins>` 中的 plugin id;runtime 也接受 `tool_id` 作为 serde alias。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:56] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:49] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:50] |
+| `suggest_reason` | string | 是 | 无 | 给用户看的简短原因;handler trim 后不允许为空。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:63] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:135] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:136] |
 
-ListTool 的 data type 是 `RequestPluginInstallArgs { tool_type, action_type, tool_id, suggest_reason }`。[E: codex-rs/tools/src/request_plugin_install.rs:16] [E: codex-rs/tools/src/request_plugin_install.rs:17] [E: codex-rs/tools/src/request_plugin_install.rs:18] [E: codex-rs/tools/src/request_plugin_install.rs:19] [E: codex-rs/tools/src/request_plugin_install.rs:20]
+ListTool 的 data type 是 `RequestPluginInstallArgs { tool_type, action_type, tool_id, suggest_reason }`。[E: codex-rs/tools/src/request_plugin_install.rs:15] [E: codex-rs/tools/src/request_plugin_install.rs:16] [E: codex-rs/tools/src/request_plugin_install.rs:17] [E: codex-rs/tools/src/request_plugin_install.rs:18] [E: codex-rs/tools/src/request_plugin_install.rs:19]
 
 ## 4 输出 schema & 截断
 
-`request_plugin_install` 没有 structured output schema,handler 返回 JSON 文本序列化的 `RequestPluginInstallResult`,字段包含 `completed`、`user_confirmed`、`tool_type`、`action_type`、`tool_id`、`tool_name`、`suggest_reason`。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:79] [E: codex-rs/tools/src/request_plugin_install.rs:24] [E: codex-rs/tools/src/request_plugin_install.rs:31] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:305]
+`request_plugin_install` 没有 structured output schema,handler 返回 JSON 文本序列化的 `RequestPluginInstallResult`,字段包含 `completed`、`user_confirmed`、`tool_type`、`action_type`、`tool_id`、`tool_name`、`suggest_reason`。[E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:79] [E: codex-rs/tools/src/request_plugin_install.rs:23] [E: codex-rs/tools/src/request_plugin_install.rs:30] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:311]
 
 ## 5 ToolSpec 类型
 
@@ -55,27 +55,29 @@ ListTool 的 data type 是 `RequestPluginInstallArgs { tool_type, action_type, t
 
 ## 6 注册与门控
 
-`tool_suggest_enabled` 要求 `Feature::ToolSuggest`、`Feature::Apps`、`Feature::Plugins` 全部开启。[E: codex-rs/core/src/tools/spec_plan.rs:657] [E: codex-rs/core/src/tools/spec_plan.rs:659] [E: codex-rs/core/src/tools/spec_plan.rs:661]
+`tool_suggest_enabled` 要求 `Feature::ToolSuggest`、`Feature::Apps`、`Feature::Plugins` 全部开启。[E: codex-rs/core/src/tools/spec_plan.rs:1019] [E: codex-rs/core/src/tools/spec_plan.rs:1021] [E: codex-rs/core/src/tools/spec_plan.rs:1023]
 
-`add_core_utility_tools` 要求存在非空 tool suggest candidates,并会注册 `RequestPluginInstallHandler`;只有 `ListTool` presentation 才额外注册 `list_available_plugins_to_install`。[E: codex-rs/core/src/tools/spec_plan.rs:1253] [E: codex-rs/core/src/tools/spec_plan.rs:1258] [E: codex-rs/core/src/tools/spec_plan.rs:1263]
+`add_core_utility_tools` 要求 `supports_elicitation()`（client name 为 `codex_exec` 时不满足）和非空 tool suggest candidates,然后注册 `RequestPluginInstallHandler`;只有 `ListTool` presentation 才额外注册 `list_available_plugins_to_install`。[E: codex-rs/core/src/tools/spec_plan.rs:1840][E: codex-rs/core/src/tools/spec_plan.rs:1844][E: codex-rs/core/src/tools/spec_plan.rs:1846][E: codex-rs/core/src/tools/spec_plan.rs:1851][E: codex-rs/core/src/session/turn_context.rs:678]
 
-presentation 由 turn preparation 决定：endpoint 返回 recommended plugin candidates 时直接使用 `RecommendationContext`，不会注册 legacy list tool；没有 endpoint candidates 才构造传统 discoverable set 与 `ListTool` presentation。[E: codex-rs/core/src/session/turn.rs:1794][E: codex-rs/core/src/session/turn.rs:1798][E: codex-rs/core/src/session/turn.rs:1826]
+presentation 由 turn preparation 决定：endpoint 返回 recommended plugin candidates 时直接使用 `RecommendationContext`,不会注册 legacy list tool;否则在 apps 开启时构造传统 discoverable set 与 `ListTool` presentation。[E: codex-rs/core/src/session/turn.rs:2513][E: codex-rs/core/src/session/turn.rs:2514][E: codex-rs/core/src/session/turn.rs:2540][E: codex-rs/core/src/session/turn.rs:2542][E: codex-rs/core/src/session/turn.rs:2544][E: codex-rs/core/src/session/turn.rs:2571]
 
-spec tests 证明即使 `tool_search` 不可见,`request_plugin_install` 仍可见,因为安装请求工具不依赖 search tool capability。[E: codex-rs/core/src/tools/spec_plan_tests.rs:2461] [E: codex-rs/core/src/tools/spec_plan_tests.rs:2464] [E: codex-rs/core/src/tools/spec_plan_tests.rs:2481]
+spec tests 证明即使 `tool_search` 不可见,`request_plugin_install` 仍可见,因为安装请求工具不依赖 search tool capability。[E: codex-rs/core/src/tools/spec_plan_tests.rs:2864] [E: codex-rs/core/src/tools/spec_plan_tests.rs:2867] [E: codex-rs/core/src/tools/spec_plan_tests.rs:2884]
 
 ## 7 parallel-safe
 
-`RequestPluginInstallHandler::supports_parallel_tool_calls()` 现在显式返回 false；ListTool 和 RecommendationContext 两种 model 描述也都明确禁止与其他工具并行，runtime 与协议提示已对齐。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:81] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:82] [E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:48] [E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:69]
+`RequestPluginInstallHandler::supports_parallel_tool_calls()` 显式返回 false;两种 model 描述也都明确禁止与其他工具并行。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:80][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:81][E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:48][E: codex-rs/core/src/tools/handlers/request_plugin_install_spec.rs:69]
 
 ## 8 handler 走读
 
-handler 拒绝 non-root agent，再按 presentation 解析参数：ListTool 拒绝非 `install` action，两端都拒绝空 `suggest_reason`；codex-tui 客户端拒绝 plugin 安装请求，再从可发现候选中精确匹配。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:117] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:123] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:126] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:140] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:147] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:162]
+handler 在 `turn.root_capabilities_restricted` 时拒绝(错误文本为只能由 root thread 使用),再按 presentation 解析参数:ListTool 拒绝非 `install` action,两种模式都拒绝空 `suggest_reason`;codex-tui 客户端拒绝 plugin 安装请求,然后从可发现候选中精确匹配。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:113][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:115][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:119][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:122][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:136][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:143][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:158]
 
-找到候选后,handler 先发 `PluginInstallRequested` analytics（plugin 候选才发；ListTool 标 `LegacyDiscovery`，RecommendationContext 标 `EndpointRecommendation`），再构造 MCP server elicitation request 等待用户响应。用户接受后调用 `verify_request_plugin_install_completed`。elicitation 一旦发出，还会写 `record_plugin_install_suggestion` session telemetry。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:218] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:220] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:227] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:235] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:252] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:269] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:293]
+RecommendationContext 模式下,匹配后还会先 hydrate 选中插件的安装 metadata;已不可用或暂时无法核实时返回错误。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:192][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:195][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:206][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:213]
 
-这些 analytics 记录的是 install-request 生命周期，不是 `core-plugins` 的 `PluginMetricsSidecar` 脚本度量。sidecar 走独立的 plugin script execution 路径，不由本工具触发。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:227][I]
+之后 handler 先发 `PluginInstallRequested` analytics(仅 plugin 候选;ListTool 标 `LegacyDiscovery`,RecommendationContext 标 `EndpointRecommendation`),再向 `codex_apps` server 发 MCP elicitation 请求等待用户响应。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:222][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:224][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:226][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:232][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:256][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:259] 用户接受后调用 `verify_request_plugin_install_completed`。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:269][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:272] 安装完成时请求一次 MCP runtime refresh(`PluginInstalled`),connector 还会并入 connector selection;随后记录 `record_plugin_install_suggestion` telemetry。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:277][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:280][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:283][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:285][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:302]
 
-如果用户 decline 且 elicitation 请求 persistent disable，handler 会把该 tool 写入 disabled tool suggestion 配置并 `reload_user_config_layer`。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:261] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:341] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:347] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:351] [E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:360]
+这些 analytics 记录的是 install-request 生命周期,不是 `core-plugins` 的 plugin script 度量。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:232][I]
+
+如果用户 decline 且 elicitation 响应要求 persist always,handler 会把该 tool 写入 disabled tool suggestion 配置并 `reload_user_config_layer`。[E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:264][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:353][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:372][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:382][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:390][E: codex-rs/core/src/tools/handlers/request_plugin_install.rs:366]
 
 ## 9 设计动机·edge·历史
 
@@ -83,6 +85,7 @@ handler 拒绝 non-root agent，再按 presentation 解析参数：ListTool 拒�
 
 ## Sources
 
+- codex-rs/core/src/session/turn_context.rs
 - codex-rs/core/src/tools/spec_plan.rs
 - codex-rs/core/src/session/turn.rs
 - codex-rs/core/src/tools/handlers/request_plugin_install.rs
