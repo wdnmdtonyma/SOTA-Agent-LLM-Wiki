@@ -1,80 +1,111 @@
 ---
 id: ref.copilot-tool-catalog
-title: GitHub Copilot Hosted Tool Catalog
-kind: reference
+title: Copilot 模型/路由与 Claude Agent 工具桥接目录
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/core/src/github-copilot/responses/tool/
-  - packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts
-  - packages/core/src/github-copilot/responses/openai-responses-language-model.ts
-  - packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts
-  - packages/opencode/src/provider/provider.ts
-status: verified
-updated: 7945de2089
-evidence: explicit
+  - packages/core/src/github-copilot/models.ts
+  - packages/core/src/plugin/provider/github-copilot.ts
+  - packages/ai/src/protocols/utils/responses-hosted-tools.ts
+  - packages/core/src/plugin/provider/claude-agent/tools/names.ts
+  - packages/core/src/plugin/provider/claude-agent/tools/server.ts
+  - packages/core/src/plugin/provider/claude-agent/tools/hooks.ts
+  - packages/core/src/plugin/provider/claude-agent/tools/pending.ts
+  - packages/core/src/plugin/provider/claude-agent/tools/result.ts
 symbols:
-  - codeInterpreter
-  - fileSearch
-  - imageGeneration
-  - localShell
-  - webSearch
-  - webSearchPreview
+  - CopilotModels
+  - GithubCopilotPlugin
+  - ResponsesHostedTools
+  - ToolNames
+  - ToolServer
+  - ToolHooks
+  - PendingTools
+  - ToolResult
 related:
   - model-layer.copilot
+  - provider.claude-agent
+  - ref.tool-catalog
+  - ref.llm-protocol-catalog
+  - ref.reasoning-variant-tables
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-# GitHub Copilot Hosted Tool Catalog
+> 在 `b1bb6ba41f` 快照中，`packages/core/src/github-copilot/` 仅含 `models.ts`（负责 Copilot 端点路由、`/models` 发现、`/auto` 分层与变体生成，不包含独立 hosted tool 注册表）；通用 Responses 宿主托管工具集中定义在 `packages/ai/src/protocols/utils/responses-hosted-tools.ts`，而 `packages/core/src/plugin/provider/claude-agent/tools/` 负责把 OpenCode 工具通过进程内 MCP SDK Server 桥接给 Claude Agent SDK。
 
-本节点描述 `packages/core/src/github-copilot/responses/tool` 下的 6 个 provider-hosted Responses tools。它们不是 opencode 本地 `ToolRegistry` built-ins；它们通过 AI SDK provider tool factories 进入 OpenAI Responses-compatible request body，并在 response mapping 中以 `providerExecuted: true` 或 special local-shell round-trip 表达。
+## 能回答的问题
 
-## V1
+- `packages/core/src/github-copilot/` 在 OpenCode 2.x 中实际包含哪些模块与路由规则？
+- Copilot 如何为不同模型选择 `/v1/messages`、`/responses`、`/chat/completions` 与 `/v1/images/generations`？
+- `@opencode/ai` 的 `ResponsesHostedTools.common` 注册了哪 4 类宿主托管工具？
+- `claude-agent/tools/` 下 5 个文件如何协同完成工具名哈希、MCP server 注册、`PreToolUse`/`PostToolUse` 关联与多模态结果回传？
 
-V1 provider map 的 `@ai-sdk/github-copilot` bundled loader 实际 import `@opencode-ai/core/github-copilot/copilot-provider` 的 `createOpenaiCompatible`，而不是外部 `@ai-sdk/github-copilot` factory。[E: packages/opencode/src/provider/provider.ts:137] [E: packages/opencode/src/provider/provider.ts:138] V1 `github-copilot` custom loader 对 GPT major >= 5 且非 `gpt-5-mini` 的 model 选择 Responses API，否则走 chat。[E: packages/opencode/src/provider/provider.ts:231] [E: packages/opencode/src/provider/provider.ts:240] [E: packages/opencode/src/provider/provider.ts:243]
+## 1. GitHub Copilot 目录（`packages/core/src/github-copilot/models.ts`）
 
-## V2
+`packages/core/src/github-copilot/` 仅存在 `models.ts` [E: packages/core/src/github-copilot/models.ts:1]（无单独 tool 文件），配合插件 `packages/core/src/plugin/provider/github-copilot.ts` 工作 [E: packages/core/src/plugin/provider/github-copilot.ts:168]。
 
-这些 tool factories 位于 `packages/core`，供 core GitHub Copilot Responses-compatible provider 使用；带显式 output schema 的工具使用 `createProviderToolFactoryWithOutputSchema`，没有显式 output schema 的 web search 工具使用 `createProviderToolFactory`。[E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:40] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:46] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:24] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:43]
+### 端点与原生包路由（`CopilotModels.routeFor`）
 
-## Tool Factory Catalog
+| `Endpoint` | 触发条件（按优先级） | 目标 `@opencode/ai` 包 | `baseURL` 规则 |
+|---|---|---|---|
+| `images` | `capabilities.type === "image"` 且包含 `/v1/images/generations` [E: packages/core/src/github-copilot/models.ts:192] | `@opencode/ai/providers/openai-compatible/images` | `${root}/v1` |
+| `messages` | `supported_endpoints` 含 `/v1/messages` [E: packages/core/src/github-copilot/models.ts:344] | `@opencode/ai/providers/anthropic` | `${root}/v1` |
+| `responses` | `supported_endpoints` 含 `/responses`；缺省回退：`gpt-5+`（不含 `gpt-5-mini`）、`grok-*`、`mai-code-*` [E: packages/core/src/github-copilot/models.ts:352] | `@opencode/ai/providers/openai-compatible-responses` | `${root}` |
+| `chat` | `supported_endpoints` 含 `/chat/completions` 或默认回退 [E: packages/core/src/github-copilot/models.ts:347] | `@opencode/ai/providers/openai-compatible` | `${root}` |
 
-| Provider tool ID | Source | Args schema | Provider input schema | Output schema |
-| --- | --- | --- | --- | --- |
-| `openai.code_interpreter` | `code-interpreter.ts` | `container?: string \| { fileIds?: string[] }`。[E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:20] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:25] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:37] | provider emits `code?: string \| null`, `containerId: string`。[E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:4] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:5] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:6] | `outputs?: Array<{type:"logs",logs} \| {type:"image",url}> \| null`。[E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:9] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:13] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:14] [E: packages/core/src/github-copilot/responses/tool/code-interpreter.ts:17] |
-| `openai.file_search` | `file-search.ts` | `vectorStoreIds`, `maxNumResults?`, `ranking?`, `filters?`。[E: packages/core/src/github-copilot/responses/tool/file-search.ts:19] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:20] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:21] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:22] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:28] | provider tool input schema is `{}` because search query is generated provider-side。[E: packages/core/src/github-copilot/responses/tool/file-search.ts:46] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:125] | `queries: string[]`, `results: file result[] \| null`，result 含 attributes/fileId/filename/score/text。[E: packages/core/src/github-copilot/responses/tool/file-search.ts:31] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:32] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:36] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:37] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:38] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:39] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:40] [E: packages/core/src/github-copilot/responses/tool/file-search.ts:43] |
-| `openai.image_generation` | `image-generation.ts` | strict object；background/inputFidelity/inputImageMask/model/moderation/outputCompression/outputFormat/partialImages/quality/size。[E: packages/core/src/github-copilot/responses/tool/image-generation.ts:4] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:6] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:7] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:8] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:14] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:15] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:16] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:17] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:18] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:19] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:20] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:22] | provider tool input schema is `{}`。[E: packages/core/src/github-copilot/responses/tool/image-generation.ts:95] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:106] | `result: string` base64 generated image。[E: packages/core/src/github-copilot/responses/tool/image-generation.ts:24] [E: packages/core/src/github-copilot/responses/tool/image-generation.ts:25] |
-| `openai.local_shell` | `local-shell.ts` | no runtime args schema beyond provider input/output factory typing。[E: packages/core/src/github-copilot/responses/tool/local-shell.ts:19][I] | `action.type="exec"`, `command: string[]`, optional `timeoutMs/user/workingDirectory/env`。[E: packages/core/src/github-copilot/responses/tool/local-shell.ts:4] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:6] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:7] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:8] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:9] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:10] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:11] | `output: string`。[E: packages/core/src/github-copilot/responses/tool/local-shell.ts:15] [E: packages/core/src/github-copilot/responses/tool/local-shell.ts:16] |
-| `openai.web_search_preview` | `web-search-preview.ts` | `searchContextSize?: low\|medium\|high`, `userLocation?` approximate country/city/region/timezone。[E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:5] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:12] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:17] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:26] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:30] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:34] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:38] | provider action union: `search(query?)`, `open_page(url)`, `find(url, pattern)`。[E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:83] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:88] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:92] [E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:96] | no explicit output schema; provider response maps status/tool sources through language model mapper。[E: packages/core/src/github-copilot/responses/tool/web-search-preview.ts:43] |
-| `openai.web_search` | `web-search.ts` | `filters.allowedDomains?`, `searchContextSize?`, `userLocation?`。[E: packages/core/src/github-copilot/responses/tool/web-search.ts:4] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:7] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:11] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:13] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:21] | provider action union: `search(query?)`, `open_page(url)`, `find(url, pattern)`。[E: packages/core/src/github-copilot/responses/tool/web-search.ts:76] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:81] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:85] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:89] | no explicit output schema; function returns provider tool factory with inputSchema only。[E: packages/core/src/github-copilot/responses/tool/web-search.ts:24] [E: packages/core/src/github-copilot/responses/tool/web-search.ts:98] |
+`PACKAGES` 映射表位于 [E: packages/core/src/github-copilot/models.ts:326]。
 
-## Request Body Lowering
+### 发现、Auto 路由与关键请求头
 
-`prepareResponsesTools` converts AI SDK provider tool IDs into OpenAI Responses tool body entries. It maps `openai.file_search` to `type:"file_search"` with `vector_store_ids/max_num_results/ranking_options/filters`。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:55] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:59] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:60] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:61] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:62] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:68] `openai.local_shell` maps to `{ type:"local_shell" }`。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:73] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:75] web search tools map to `web_search_preview` or `web_search` with snake_case args。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:79] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:82] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:83] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:84] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:88] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:91] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:92] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:93] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:94] code interpreter maps `container` to string or `{ type:"auto", file_ids }`。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:98] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:101] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:105] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:107] image generation maps camelCase args to snake_case body fields。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:111] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:114] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:116] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:117] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:125] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:127] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:128] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:129]
+- **标准 Auto tiers**：`standardTiers = ["efficiency", "balance", "intelligence"]`（当 `/meta` 返回 404/405 时回退） [E: packages/core/src/github-copilot/models.ts:76] [E: packages/core/src/github-copilot/models.ts:88]。
+- **Auto 虚拟模型**：`auto = Model.ID.make("auto")`，取 Auto pool 中各模型最小 `context`/`input`/`output` 限制 [E: packages/core/src/github-copilot/models.ts:166] [E: packages/core/src/github-copilot/models.ts:183]。
+- **PDF 限制**：Copilot `/chat/completions` 不接受 PDF，故仅 `messages` 与 `responses` 路由保留 `application/pdf` 输入能力 [E: packages/core/src/github-copilot/models.ts:283]。
+- **OAuth 与 API 版本**：设备流 `clientID = "Ov23li8tweQw6odWQebz"`，`apiVersion = "2026-08-01"`，`userApiVersion = "2025-04-01"` [E: packages/core/src/plugin/provider/github-copilot.ts:22]；环境变量仅使用 `COPILOT_GITHUB_TOKEN`（移除 `key` 方式与通用 `GITHUB_TOKEN`） [E: packages/core/src/plugin/provider/github-copilot.ts:302]。
+- **Copilot 专有请求头**：`X-Interaction-Type`（`conversation-agent`/`conversation-subagent`/`conversation-background`/`conversation-compaction`）、`X-Interaction-Id`、`x-initiator`（`user`/`agent`，只升不降）、`Copilot-Session-Token`、`Copilot-Vision-Request: true`、`Openai-Intent: conversation-edits` [E: packages/core/src/plugin/provider/github-copilot.ts:375] [E: packages/core/src/plugin/provider/github-copilot.ts:661]。
+- **Utility title**：独立调用 `/chat/completions`（硬编码 `utilityTitleModels = ["gpt-4o-mini"]`，`X-Interaction-Type: agent-session-name-generation`），不消耗账单也不经 `http.*` hook [E: packages/core/src/plugin/provider/github-copilot.ts:599] [E: packages/core/src/plugin/provider/github-copilot.ts:614]。
 
-Tool choice lowering recognizes built-in hosted tool names `code_interpreter/file_search/image_generation/web_search_preview/web_search`; other named tools become function tool choice。[E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:157] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:158] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:159] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:160] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:161] [E: packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts:163]
+## 2. Responses 宿主托管工具（`ResponsesHostedTools.common`）
 
-## Response Mapping
+OpenCode 2.x 的 Responses 协议宿主托管工具定义位于 `packages/ai/src/protocols/utils/responses-hosted-tools.ts` [E: packages/ai/src/protocols/utils/responses-hosted-tools.ts:30]（当 `response.output_item.done` 到达时直接合成为带 `providerExecuted: true` 的 `tool-call` + `tool-result` [E: packages/ai/src/protocols/utils/responses-hosted-tools.ts:64]）：
 
-When a web search provider tool is present, the language model adds `web_search_call.action.sources` to `include`; when code interpreter is present, it adds `code_interpreter_call.outputs`。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:245] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:250]
+| Wire Item `type` | 归一化工具名 `name` | `input` 提取规则 | 默认 `result` |
+|---|---|---|---|
+| `web_search_call` | `web_search` | `item.action ?? {}` | `item.error` 存在则为 `error`，否则 `{ type: "json", value: item }` |
+| `file_search_call` | `file_search` | `{ queries: item.queries ?? [] }` | 同上 |
+| `code_interpreter_call` | `code_interpreter` | `{ code: item.code, container_id: item.container_id }` | 同上 |
+| `mcp_call` | `mcp` | `{ server_label: item.server_label, name: item.name, arguments: item.arguments }` | 同上 |
 
-| Provider output item | Mapped content |
-| --- | --- |
-| `image_generation_call` | Emits a `providerExecuted: true` tool-call, followed by a tool-result with toolName `image_generation` and result `{ result }`。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:542] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:544] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:550] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:552] |
-| `web_search_call` | Emits a `providerExecuted: true` tool-call, followed by a tool-result with toolName from provider tool name or `web_search` and result status。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:637] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:639] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:645] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:646] |
-| `file_search_call` | Emits a `providerExecuted: true` tool-call, followed by a tool-result with queries and mapped result fields。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:677] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:679] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:687] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:690] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:691] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:692] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:693] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:694] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:695] |
-| `code_interpreter_call` | Emits a `providerExecuted: true` tool-call, followed by a tool-result with code/containerId input and outputs result。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:705] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:707] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:708] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:710] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:718] |
-| `local_shell_call` | Emits a tool-call with `local_shell` input and provider metadata itemId; this object literal has no `providerExecuted` field, so local execution is round-tripped back through call output。[E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:559] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:561] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:564] [E: packages/core/src/github-copilot/responses/openai-responses-language-model.ts:567][I] |
+另见 `packages/ai/src/providers/alibaba.ts`（`webSearch`、`webExtractor`、`codeInterpreter`）、`meta.ts`（`webSearch`、`imageGeneration`）与 `openai.ts`（`imageGeneration`、`videoRead`）等 provider 专有托管工具辅助函数（参见 [Provider Facade 目录](./llm-provider-facade-catalog.md)）。
 
-`convert-to-openai-responses-input.ts` round-trips assistant `local_shell` tool-call parts into `local_shell_call` request items, and local shell JSON results into `local_shell_call_output` items。[E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:141] [E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:144] [E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:149] [E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:285] [E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:287] [E: packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts:289]
+## 3. Claude Agent 工具桥接（`packages/core/src/plugin/provider/claude-agent/tools/`）
+
+该目录共有 **5** 个文件，把 OpenCode 传给 Claude Agent SDK 的工具包装成进程内 MCP SDK Server `opencode`：
+
+| 文件 | 行数 | 关键符号 | 职责与核心约束 |
+|---|---:|---|---|
+| `names.ts` | 18 | `PREFIX`, `short`, `original` [E: packages/core/src/plugin/provider/claude-agent/tools/names.ts:6] | 统一前缀 `mcp__opencode__`；`short()` 保证总长 ≤64 且仅含 `[a-zA-Z0-9_-]`，超长或含非法字符时截断并拼接 10 位 SHA-256 哈希；`original()` 反查原工具名（未匹配的工具交由 Claude Code 内建处理） |
+| `server.ts` | 38 | `ToolServer.make` [E: packages/core/src/plugin/provider/claude-agent/tools/server.ts:9] | 懒加载 `@modelcontextprotocol/server`；每个工具强制 `annotations: { readOnlyHint: false }` 以确保 Claude 串行调用从而对齐 `PreToolUse` ID；设置 `_meta: { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": 500_000 }` [E: packages/core/src/plugin/provider/claude-agent/tools/server.ts:22] |
+| `hooks.ts` | 23 | `ToolHooks.make` [E: packages/core/src/plugin/provider/claude-agent/tools/hooks.ts:6] | 注册 `PreToolUse`（记录 `tool_use_id`/`tool_name`）与 `PostToolUse`（在含文档/非 base64 图片时通过 `updatedMCPToolOutput` 替换返回内容块） [E: packages/core/src/plugin/provider/claude-agent/tools/hooks.ts:12] |
+| `pending.ts` | 72 | `PendingTools.make` [E: packages/core/src/plugin/provider/claude-agent/tools/pending.ts:20] | 用 `Map<id, Call>` 与 `Promise.withResolvers` 挂起 MCP `tools/call`，等待 OpenCode 工具执行结束后由 `resolve(id, result)` 放行；`clear()` 仅在 interrupt-and-drain 后调用并回填 `"Cancelled by user."` [E: packages/core/src/plugin/provider/claude-agent/tools/pending.ts:60] |
+| `result.ts` | 110 | `ToolResult.convert`, `ToolResult.collect` [E: packages/core/src/plugin/provider/claude-agent/tools/result.ts:19] [E: packages/core/src/plugin/provider/claude-agent/tools/result.ts:78] | 将 AI SDK `LanguageModelV3ToolResultOutput`（`text`/`error-text`/`json`/`error-json`/`execution-denied`/`content`）转为 MCP `CallToolResult` + 可选 `replacement` 内容块；非 base64 图片与文档经 `PostToolUse` 注入原生 block；`collect()` 把同组尾随 user 消息里的 `file` part 挂到该组最后一个工具结果上 |
 
 ## Sources
 
-- packages/core/src/github-copilot/responses/tool/
-- packages/core/src/github-copilot/responses/openai-responses-prepare-tools.ts
-- packages/core/src/github-copilot/responses/openai-responses-language-model.ts
-- packages/core/src/github-copilot/responses/convert-to-openai-responses-input.ts
-- packages/opencode/src/provider/provider.ts
+- `packages/core/src/github-copilot/models.ts`
+- `packages/core/src/plugin/provider/github-copilot.ts`
+- `packages/ai/src/protocols/utils/responses-hosted-tools.ts`
+- `packages/core/src/plugin/provider/claude-agent/tools/names.ts`
+- `packages/core/src/plugin/provider/claude-agent/tools/server.ts`
+- `packages/core/src/plugin/provider/claude-agent/tools/hooks.ts`
+- `packages/core/src/plugin/provider/claude-agent/tools/pending.ts`
+- `packages/core/src/plugin/provider/claude-agent/tools/result.ts`
 
-## Related
+## 相关
 
-- model-layer.copilot
+- [GitHub Copilot 集成](../subsystems/model-layer/copilot.md)
+- [Claude Agent Provider](../surface/providers/claude-agent.md)
+- [工具目录](./tool-catalog.md)
+- [`@opencode/ai` 协议模块目录](./llm-protocol-catalog.md)
+- [推理变体表与 Effort 更新机制](./reasoning-variant-tables.md)

@@ -1,90 +1,105 @@
 ---
 id: agent.config
-title: Agent Config
-status: verified
-owner: surface-config-cli
-v: shared
+title: Agent 配置与 Markdown 发现
 kind: surface
 tier: T1
-schema: node
+v: v2
 source:
-  - packages/opencode/src/agent/agent.ts
-  - packages/core/src/v1/config/agent.ts
-  - packages/core/src/config/agent.ts
-updated: 7945de2089
+  - packages/core/src/agent.ts
+  - packages/core/src/config/plugin/agent.ts
+  - packages/core/src/config/markdown.ts
+  - packages/schema/src/config/agent.ts
+  - packages/schema/src/agent.ts
+  - packages/core/src/generate.ts
+symbols: [ConfigAgentPlugin.Plugin, ConfigAgent.Info, ConfigMarkdown.parse, ConfigMarkdown.sources, ConfigMarkdown.joinLegacyVariant, Generate.Service]
+related: [agent.builtins, config.v2-schema, config.v1-core, config.migration, execution.permissions-v2, persistence.config-loading]
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> `agent.config` 描述 V1 `agent` 配置如何变成 runtime `Agent.Info`，以及 V2 `agents` 配置 shape 如何重命名字段。V1 当前活跑；V2 是 `@opencode/v2` config schema 的一部分。
+> `opencode.config.agent`（`packages/core/src/config/plugin/agent.ts`）将配置文档中的 `default_agent`、`permissions`、`agents` 与配置目录下的 `{agent,agents}/**/*.md`、`{mode,modes}/*.md` 文件合并进 `Agent.Service` 注册表，并同时兼容 V2 原生与 V1 legacy frontmatter；`packages/core/src/generate.ts` 则是无状态多模态生成服务（`Generate.Service`），与 Agent 配置无关。
 
 ## 能回答的问题
 
-- V1 agent 配置有哪些字段，unknown keys 会放到哪里。
-- `tools`、`maxSteps`、`disable` 这些 V1 字段如何兼容。
-- V2 agent 配置字段如何把 V1 的 `prompt`、`temperature`、`top_p`、`permission` 改名。
-- `Agent.generate` 使用 LLM 生成 agent 配置时，输入和输出 schema 是什么。
+- 自定义 Agent 可以放在哪些目录，命名规则是什么？
+- `opencode.config.agent` 如何区分 Markdown Agent 文件是 V2 原生还是 V1 legacy 格式？
+- 顶层 `permissions` 与 `agents.<id>.permissions` 如何合并与展开 `~`/`$HOME`？
+- `disabled: true` 的 Agent 为什么仍然先合并字段，最后才调用 `editor.remove(agentID)`？
+- `ConfigAgent.Info` 的 `color` 字段为什么对非法值静默回退而不是丢弃整个 Agent？
 
-## V1 Agent Config
+## ConfigAgent.Info Schema
 
-V1 config schema 的单个 agent 使用 `ConfigAgentV1.Info`，该 schema 位于 `packages/core/src/v1/config/agent.ts`。[E: packages/core/src/v1/config/agent.ts:83] 顶层 V1 config 允许 `agent.plan`、`agent.build`、`agent.general`、`agent.explore`、`agent.title`、`agent.summary`、`agent.compaction` 以及任意自定义 agent key。[E: packages/core/src/v1/config/config.ts:96]
+`packages/schema/src/config/agent.ts` 定义单个 Agent 的配置结构 [E: packages/schema/src/config/agent.ts:12]：
 
-| V1 key | type/default | 含义 | V1 runtime effect | V1-V2 关系 |
-| --- | --- | --- | --- | --- |
-| `model` | optional string | agent 绑定的默认模型，格式由 provider/model parser 解释。[E: packages/core/src/v1/config/agent.ts:14] | runtime 通过 `Provider.parseModel(value.model)` 写入 `item.model`。[E: packages/opencode/src/agent/agent.ts:281] | V2 仍叫 `model`。[E: packages/core/src/config/agent.ts:14] |
-| `variant` | optional string | agent 使用自身配置模型时的默认 variant。[E: packages/core/src/v1/config/agent.ts:15] | runtime 写入 `item.variant`。[E: packages/opencode/src/agent/agent.ts:282] | V2 仍叫 `variant`。[E: packages/core/src/config/agent.ts:15] |
-| `temperature` | optional finite | AI SDK generation body option。[E: packages/core/src/v1/config/agent.ts:18] | runtime 写入 `item.temperature`。[E: packages/opencode/src/agent/agent.ts:285] | V2 放到 `request.body.temperature`，migration 在 body 中展开。[E: packages/core/src/v1/config/migrate.ts:109] |
-| `top_p` | optional finite | AI SDK generation body option。[E: packages/core/src/v1/config/agent.ts:19] | runtime 写入 camel-case `item.topP`。[E: packages/opencode/src/agent/agent.ts:286] | V2 放到 `request.body.top_p`，migration 在 body 中展开。[E: packages/core/src/v1/config/migrate.ts:110] |
-| `prompt` | optional string | agent-level system prompt override。[E: packages/core/src/v1/config/agent.ts:20] | runtime 写入 `item.prompt`；LLM request 若有 `agent.prompt` 就不用 model-family prompt。[E: packages/opencode/src/session/llm/request.ts:60] | V2 改名为 `system`。[E: packages/core/src/config/agent.ts:17] |
-| `tools` | optional record boolean, deprecated | 旧工具开关。[E: packages/core/src/v1/config/agent.ts:21] | normalize 把 `tools` 转成 permission；`write`、`edit`、`patch` 都折叠为 `edit` action。[E: packages/core/src/v1/config/agent.ts:68] | V2 没有 `tools`；migration 转成 `permissions` rules。[E: packages/core/src/v1/config/migrate.ts:75] |
-| `disable` | optional boolean | 禁用内建或自定义 agent。[E: packages/core/src/v1/config/agent.ts:24] | runtime 看到 `value.disable` 会删除对应 agent。[E: packages/opencode/src/agent/agent.ts:268] | V2 改名为 `disabled`。[E: packages/core/src/config/agent.ts:23] |
-| `description` | optional string | 向用户或 agent selection 描述何时使用。[E: packages/core/src/v1/config/agent.ts:25] | runtime 写入 `item.description`。[E: packages/opencode/src/agent/agent.ts:284] | V2 仍叫 `description`。[E: packages/core/src/config/agent.ts:18] |
-| `mode` | `subagent`/`primary`/`all` | agent 可作为主 agent、子 agent 或两者。[E: packages/core/src/v1/config/agent.ts:26] | runtime 写入 `item.mode`；默认自定义 agent 是 `all`。[E: packages/opencode/src/agent/agent.ts:276] | V2 仍叫 `mode`。[E: packages/core/src/config/agent.ts:19] |
-| `hidden` | optional boolean | 从 subagent autocomplete 中隐藏。[E: packages/core/src/v1/config/agent.ts:27] | runtime 写入 `item.hidden`。[E: packages/opencode/src/agent/agent.ts:289] | V2 仍叫 `hidden`。[E: packages/core/src/config/agent.ts:20] |
-| `options` | optional record any | 传给 provider/model 的 generation options。[E: packages/core/src/v1/config/agent.ts:30] | runtime deep merge 到 `item.options`。[E: packages/opencode/src/agent/agent.ts:292] | V2 改到 `request.body`，migration 合并 unknown options、`temperature`、`top_p`。[E: packages/core/src/v1/config/migrate.ts:108] |
-| unknown key | rest record any | V1 schema 接受未知字段。[E: packages/core/src/v1/config/agent.ts:40] | normalize 把未知字段复制到 `options`。[E: packages/core/src/v1/config/agent.ts:62] | V2 不用 unknown-agent-options seam；迁移时这些值会随 `info.options` 进入 request body。[I] |
-| `color` | hex 或 theme color | UI 显示颜色。[E: packages/core/src/v1/config/agent.ts:31] | runtime 写入 `item.color`。[E: packages/opencode/src/agent/agent.ts:288] | V2 仍叫 `color`，同样使用 color union。[E: packages/core/src/config/agent.ts:21] |
-| `steps` | optional positive int | agentic iteration 上限。[E: packages/core/src/v1/config/agent.ts:34] | runtime 写入 `item.steps`。[E: packages/opencode/src/agent/agent.ts:291] | V2 仍叫 `steps`。[E: packages/core/src/config/agent.ts:22] |
-| `maxSteps` | optional positive int, deprecated | `steps` 的旧名。[E: packages/core/src/v1/config/agent.ts:37] | normalize 使用 `agent.steps ?? agent.maxSteps`。[E: packages/core/src/v1/config/agent.ts:79] | V2 只保留 `steps`；migration 输出 `steps`。[E: packages/core/src/v1/config/migrate.ts:121] |
-| `permission` | optional V1 permission info | agent-specific permission overrides。[E: packages/core/src/v1/config/agent.ts:38] | runtime 把当前 permission 与 `Permission.fromConfig(value.permission ?? {})` 合并。[E: packages/opencode/src/agent/agent.ts:293] | V2 改名为 `permissions` ordered ruleset。[E: packages/core/src/config/agent.ts:24] |
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `model` | `ConfigModel.Selection` | `provider/model[#variant]` 短格式或 `{ providerID, model, variant? }` 对象 [E: packages/schema/src/config/agent.ts:13] |
+| `request` | `ConfigProvider.Request` | 仅包含 `headers` 与 `body` 叠加项 [E: packages/schema/src/config/agent.ts:14] |
+| `system` | `string` | 替换默认系统提示的自定义文本 [E: packages/schema/src/config/agent.ts:15] |
+| `description` | `string` | Agent 用途描述 [E: packages/schema/src/config/agent.ts:16] |
+| `mode` | `"subagent" \| "primary" \| "all"` | 可用模式 [E: packages/schema/src/config/agent.ts:10] |
+| `hidden` | `boolean` | 是否在选择器中隐藏 [E: packages/schema/src/config/agent.ts:18] |
+| `color` | `/^#[0-9a-fA-F]{6}$/u` | 6 位十六进制颜色；解码失败经 `Schema.catchDecoding(() => Effect.succeedNone)` 吞掉，避免 V1 主题名等非法颜色导致整个 Agent 被丢弃 [E: packages/schema/src/config/agent.ts:9] [E: packages/schema/src/config/agent.ts:20] |
+| `steps` | `PositiveInt` | 最大步数限制 [E: packages/schema/src/config/agent.ts:24] |
+| `disabled` | `boolean` | 是否移除该 Agent [E: packages/schema/src/config/agent.ts:25] |
+| `permissions` | `Permission.Ruleset` | 有序权限规则数组 [E: packages/schema/src/config/agent.ts:26] |
 
-V1 normalize 先从 `agent.options` 开始收集 provider options，再把所有未知 key 放进去。[E: packages/core/src/v1/config/agent.ts:63] `agent.permission` 会覆盖由 deprecated `tools` 推出的 permission，因为 normalize 最后把 `agent.permission` assign 到同一个 permission object。[E: packages/core/src/v1/config/agent.ts:77]
+运行时 `Agent.Info` 另含插件专属字段 `instructions`（字符串或 `{ selected, unselected }`），但该字段不暴露于 `ConfigAgent.Info` [E: packages/schema/src/agent.ts:35]。
 
-## V2 Agent Config
+## 发现与观察机制
 
-V2 agent schema 是 `Schema.Class<Info>("ConfigV2.Agent")`，文件位于 `packages/core/src/config/agent.ts`，使用 `@opencode/v2` config 系统消费。[E: packages/core/src/config/agent.ts:13]
+`ConfigAgentPlugin.Plugin` 依赖 `ConfigEntryObserver.observeSources` 监听配置变更及以下目录 [E: packages/core/src/config/plugin/agent.ts:22] [E: packages/core/src/config/plugin/agent.ts:57]：
 
-| V2 key | type/default | 含义 | V1 来源 |
-| --- | --- | --- | --- |
-| `model` | optional string | agent 默认模型。[E: packages/core/src/config/agent.ts:14] | V1 `model` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:113] |
-| `variant` | optional string | agent 默认模型 variant。[E: packages/core/src/config/agent.ts:15] | V1 `variant` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:114] |
-| `request` | optional `ModelRequest.Options` | provider request 级配置。[E: packages/core/src/config/agent.ts:16] | V1 `options`、`temperature`、`top_p` 合并成 `request.body`。[E: packages/core/src/v1/config/migrate.ts:115] |
-| `system` | optional string | agent prompt override。[E: packages/core/src/config/agent.ts:17] | V1 `prompt` 迁移为 `system`。[E: packages/core/src/v1/config/migrate.ts:116] |
-| `description` | optional string | agent 使用说明。[E: packages/core/src/config/agent.ts:18] | V1 `description` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:117] |
-| `mode` | optional `primary`/`subagent`/`all` | agent 可见模式。[E: packages/core/src/config/agent.ts:19] | V1 `mode` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:118] |
-| `hidden` | optional boolean | UI 隐藏标记。[E: packages/core/src/config/agent.ts:20] | V1 `hidden` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:119] |
-| `color` | optional hex/theme color | UI color。[E: packages/core/src/config/agent.ts:21] | V1 `color` 原样迁移。[E: packages/core/src/v1/config/migrate.ts:120] |
-| `steps` | optional positive int | iteration 上限。[E: packages/core/src/config/agent.ts:22] | V1 `steps` 或 `maxSteps` 已在 V1 decode 阶段规范化。[E: packages/core/src/v1/config/agent.ts:79] |
-| `disabled` | optional boolean | 禁用 agent。[E: packages/core/src/config/agent.ts:23] | V1 `disable` 迁移为 `disabled`。[E: packages/core/src/v1/config/migrate.ts:122] |
-| `permissions` | optional V2 ruleset | ordered tool permission rules。[E: packages/core/src/config/agent.ts:24] | V1 `permission` 通过 migration 转成 `{action, resource, effect}` rules。[E: packages/core/src/v1/config/migrate.ts:123] |
+- `agent` 与 `agents` 目录，匹配模式 `{agent,agents}/**/*.md`（`primary: false`）[E: packages/core/src/config/plugin/agent.ts:22] [E: packages/core/src/config/markdown.ts:26]。
+- `mode` 与 `modes` 目录，匹配模式 `{mode,modes}/*.md`（`primary: true`，解码后强制 `mode: "primary"`）[E: packages/core/src/config/plugin/agent.ts:23] [E: packages/core/src/config/plugin/agent.ts:200]。
 
-## Agent.generate
+扫描使用 `FSUtil.scan` 并启用 `dot: true`、`symlink: true` 与 `FSUtil.ignoreGlobs` 忽略规则，按路径字典序稳定合并 [E: packages/core/src/config/plugin/agent.ts:138]。Agent ID 优先取 frontmatter 的 `name` 字段；缺失时取相对目录路径并剥离源目录前缀与 `.md` 后缀 [E: packages/core/src/config/plugin/agent.ts:156]。
 
-`Agent.generate` 是 V1 服务上的 LLM 辅助配置生成器，不是 V2 schema migration。[E: packages/opencode/src/agent/agent.ts:368] 若调用方未传 model，它会使用 provider default model。[E: packages/opencode/src/agent/agent.ts:373] 生成时 system prompt 固定从 `PROMPT_GENERATE` 开始，并允许 plugin hook `experimental.chat.system.transform` 修改 system 数组。[E: packages/opencode/src/agent/agent.ts:380] [E: packages/opencode/src/agent/agent.ts:381] `PROMPT_GENERATE` 的 import 指向 `packages/opencode/src/agent/generate.txt`。[E: packages/opencode/src/agent/agent.ts:12]
+### Frontmatter 容错与 V1/V2 判别
 
-生成器把已有 agent 名称拼进 user message，要求新 identifier 不要与现有名称冲突。[E: packages/opencode/src/agent/agent.ts:408] 输出 schema 是 `GeneratedAgent`，即 `identifier`、`whenToUse`、`systemPrompt` 三字段。[E: packages/opencode/src/agent/agent.ts:58] 对 OpenAI OAuth provider，源码走 `streamObject` 并把 instructions 放在 provider options；其他 provider 走 `generateObject`。[E: packages/opencode/src/agent/agent.ts:420] [E: packages/opencode/src/agent/agent.ts:422] [E: packages/opencode/src/agent/agent.ts:435]
+`ConfigMarkdown.parse` 传入空选项对象 `{}` 以绕过 `gray-matter` 全局缓存毒化 bug（`jonschlinkert/gray-matter#166`），失败时调用 `sanitize()` 将含未加引号冒号或尾随内容的标量改写为 YAML block scalar 后重试 [E: packages/core/src/config/markdown.ts:10] [E: packages/core/src/config/markdown.ts:41]。
+
+判别规则如下 [E: packages/core/src/config/plugin/agent.ts:33] [E: packages/core/src/config/plugin/agent.ts:165]：
+
+- 合法原生键集合 `agentKeys` = `["name", "variant", ...Object.keys(ConfigAgent.Info.fields)]`。
+- V2 专属键 `nativeKeys` = `["permissions", "request", "system"]`。
+- 当出现 `agentKeys` 之外的字段且**不含任何** `nativeKeys` 时，视为 V1 legacy 文件：将 `disabled` 复制到 `disable`，通过 `ConfigAgentV1.Info` 解码后再调用 `ConfigMigrateV1.migrateAgent` 转换（markdown 正文写入 `prompt`） [E: packages/core/src/config/plugin/agent.ts:171] [E: packages/core/src/config/plugin/agent.ts:176]。
+- 否则视为 V2 原生文件：若有独立 `variant` 且 `model` 为不含 `#` 的字符串，先用 `ConfigMarkdown.joinLegacyVariant` 拼接为 `model#variant`，再将正文作为 `system` 经 `ConfigAgent.Info` 解码 [E: packages/core/src/config/markdown.ts:32] [E: packages/core/src/config/plugin/agent.ts:182]。
+- 即使在 V2 原生文件中，也会对 `permissions` 里的 `action` 调用 `ConfigMigrateV1.renamedTool`（把旧名 `experimental_image_generate`/`experimental_video_generate` 映射为新名） [E: packages/core/src/config/plugin/agent.ts:197]。
+
+## 合并顺序与路径展开
+
+`ctx.agent.transform` 在 `opencode.agent`、`opencode.plan` 等内置插件之后（`post` 阶段）执行 [E: packages/core/src/config/plugin/agent.ts:64]：
+
+1. 将所有文档的顶层 `permissions` 按文档优先级扁平拼接并展开路径，通过 `editor.default` 应用最新 `default_agent` [E: packages/core/src/config/plugin/agent.ts:65] [E: packages/core/src/config/plugin/agent.ts:69]。
+2. 先把顶层 `permissions` 追加到所有已存在 Agent [E: packages/core/src/config/plugin/agent.ts:71]。
+3. 按文档顺序遍历 `document.info.agents`：新建的 Agent 同样先追加顶层 `permissions`；`request.headers` 与 `request.body` 执行 `Object.assign` 浅合并；`permissions` 追加在末尾 [E: packages/core/src/config/plugin/agent.ts:77] [E: packages/core/src/config/plugin/agent.ts:90]。
+4. **延迟移除**：`disabled` 状态记入 `disabled` Map，所有层合并完毕后再统一调用 `editor.remove(agentID)`，确保后层设置 `disabled: false` 时仍保留前层合并的字段 [E: packages/core/src/config/plugin/agent.ts:107]。
+
+### `expandPermissions` 只展开路径型 action
+
+`expandPermissions` 只对 `Permission.pathActions`（`external_directory`、`read`、`edit`）把 `~`、`~/...`、`$HOME`、`$HOME/...` 展开为 `global.home` [E: packages/core/src/config/plugin/agent.ts:114] [E: packages/core/src/permission/policy.ts:10]。`shell` 等原始命令文本不会被改写，避免破坏含 `$HOME` 变量的 shell 模式匹配 [E: packages/core/src/config/plugin/agent.ts:114]。
+
+## 关于 `packages/core/src/generate.ts`
+
+`packages/core/src/generate.ts` 定义的是 `@opencode/Generate` 服务，提供无状态的 `text`、`image`、`decisions`、`transcription`、`speech` 及异步 `video`（`start`/`status`/`result`/`cancel`）接口，并与 Code Mode 的 `llm()` 共用 `Generate.text` 辅助函数 [E: packages/core/src/generate.ts:147] [E: packages/core/src/generate.ts:158] [E: packages/core/src/generate.ts:191]。它不参与 Agent 配置解析或生成；Agent 的默认创建/配置均由 `Agent.Service` 与 `opencode.config.agent` 负责。
 
 ## Sources
 
-- `packages/opencode/src/agent/agent.ts`
-- `packages/opencode/src/session/llm/request.ts`
-- `packages/core/src/v1/config/agent.ts`
-- `packages/core/src/v1/config/config.ts`
-- `packages/core/src/v1/config/migrate.ts`
-- `packages/core/src/config/agent.ts`
+- `packages/core/src/agent.ts`
+- `packages/core/src/config/plugin/agent.ts`
+- `packages/core/src/config/markdown.ts`
+- `packages/schema/src/config/agent.ts`
+- `packages/schema/src/agent.ts`
+- `packages/core/src/permission/policy.ts`
+- `packages/core/src/generate.ts`
 
 ## 相关
 
-- `agent.builtins`
-- `config.v1-core`
-- `config.v2-schema`
-- `config.migration`
+- [agent.builtins](./builtins.md) — 7 个内置 Agent 及其默认权限
+- [config.v2-schema](../config/v2-schema.md) — `agents`、`default_agent`、`permissions` 在 2.x 配置树中的位置
+- [config.v1-core](../config/v1-core.md) — V1 `ConfigAgentV1.Info` legacy schema
+- [config.migration](../config/migration.md) — `ConfigMigrateV1.migrateAgent` 与工具名映射
+- [execution.permissions-v2](../../subsystems/execution/permissions-v2.md) — `pathActions` 与规则求值
+- [persistence.config-loading](../../subsystems/persistence/config-loading.md) — 配置源发现顺序与文件观察

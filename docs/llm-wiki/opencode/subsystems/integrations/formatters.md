@@ -1,125 +1,110 @@
 ---
 id: integrations.formatters
-title: Formatter integration
+title: Formatters 自动格式化管线
 kind: subsystem
 tier: T2
-v: v1
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/format/formatter.ts
-  - packages/opencode/src/format/index.ts
-  - packages/opencode/src/tool/edit.ts
-  - packages/opencode/src/tool/write.ts
-  - packages/opencode/src/tool/apply_patch.ts
-  - packages/core/src/v1/config/formatter.ts
+  - packages/core/src/formatter.ts
+  - packages/core/src/formatter/builtins.ts
+  - packages/core/src/config/plugin/formatter.ts
 symbols:
-  - Formatter.Info
-  - Format.Service
-  - ConfigFormatterV1.Info
+  - Formatter
+  - ConfigFormatterPlugin
+  - Info
+  - make
 related:
   - ref.formatters
-  - tool.edit
+  - execution.file-access-mutation
+  - config.v2-integrations
+  - persistence.config-loading
+  - server.plugin-system
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> Formatter integration 是 V1 live 的文件保存后格式化层；它按扩展名、项目状态和外部工具可用性选择 formatter，在 edit/write/apply_patch 后运行外部命令，然后让 LSP 重新读取 diagnostics。
+> OpenCode 2.x 的 `Formatter`（`@opencode/v2/Formatter`）是一个按 `Location` 隔离的文件后格式化服务，配合 `ConfigFormatterPlugin`（`opencode.config.formatter`）与 26 个内置格式化器定义，在本地文件写入/修改后执行首个匹配且可用的格式化命令。
 
 ## 能回答的问题
 
-- V1 formatter 如何从内建 catalog 和 config 合成最终 formatter map。
-- formatter 是否按文件扩展名匹配，如何检测 prettier/ruff/biome 等是否可用。
-- edit/write/apply_patch 后什么时候触发 formatter。
-- 为什么当前源码内建 formatter 数量是 26，而不是外部提示里的 27。
+- `Formatter.file()` 的匹配、缓存与短路执行规则是什么？
+- 为什么远程环境（`!target.environment.local`）会被直接跳过？
+- `ConfigFormatterPlugin` 如何按优先级合并布尔值与对象形式的 `formatter` 配置？
+- 内置 26 个格式化器的启用探测策略有哪些典型模式（`which`、向上找配置文件、`package.json`/`composer.json` 依赖、`--help` 嗅探）？
 
-## 职责
+## 职责边界
 
-`packages/opencode/src/format/formatter.ts` 定义每个内建 formatter 的 `Info`：`name`、可选 `environment`、`extensions`、必填 `enabled(context)`；运行时 command 由 `enabled` 返回 string array 或 false。[E: packages/opencode/src/format/formatter.ts:11] [E: packages/opencode/src/format/formatter.ts:15] `packages/opencode/src/format/index.ts` 定义 `Format.Service`，负责加载配置、选择 formatter、缓存可用命令、执行格式化命令、提供 status/file API。[E: packages/opencode/src/format/index.ts:21]
-
-当前 HEAD 的 `Formatter` object 我按源码条目计数为 26 个内建 formatter。[I] 起始条目是 `gofmt`，末尾条目是 `dfmt`。[E: packages/opencode/src/format/formatter.ts:18] [E: packages/opencode/src/format/formatter.ts:396] 如果外部引用写 27，应以当前源码为准。
+- **`Formatter.Service`**（Location 级节点）[E: packages/core/src/formatter.ts:104-107]：保存当前活跃的 `Info[]` 格式化器列表，缓存每个对象实例的 `enabled` 探测结果（`WeakMap`），并对本地 `FileAccess.Target` 按扩展名匹配执行 [E: packages/core/src/formatter.ts:31-97]。
+- **`formatter/builtins.ts`**：通过工厂函数 `make()` 构造全部 26 个内置 `Info`（完整清单见 [Formatters 参考表](../../reference/formatters.md)）[E: packages/core/src/formatter/builtins.ts:46-247]。
+- **`ConfigFormatterPlugin`**（`opencode.config.formatter`）[E: packages/core/src/config/plugin/formatter.ts:17-18]：监听 `ConfigEntryObserver` 触发的 `formatter.reload()`，根据合并后的 `info.formatter` 字段注册内置 formatter、覆盖字段或按 `disabled: true` 移除 [E: packages/core/src/config/plugin/formatter.ts:27-56]。
 
 ## 关键文件
 
-| 文件 | 角色 |
-| --- | --- |
-| `packages/opencode/src/format/formatter.ts` | 内建 formatter catalog。 |
-| `packages/opencode/src/format/index.ts` | formatter service、config merge、command execution。 |
-| `packages/opencode/src/tool/edit.ts` | edit tool 修改文件后触发 formatter。 |
-| `packages/opencode/src/tool/write.ts` | write tool 写文件后触发 formatter。 |
-| `packages/opencode/src/tool/apply_patch.ts` | apply_patch 后对 edited files 触发 formatter。 |
-| `packages/core/src/v1/config/formatter.ts` | V1 formatter config schema。 |
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/core/src/formatter.ts` | Location 服务、命令缓存与子进程调用 | `Service`, `Editor`, `Interface`, `node` |
+| `packages/core/src/formatter/builtins.ts` | 26 个内置格式化器定义 | `Info`, `make` |
+| `packages/core/src/config/plugin/formatter.ts` | 配置合并与注册表变换插件 | `ConfigFormatterPlugin.Plugin` |
 
 ## 数据模型
 
-`Formatter.Info` 的 `enabled(ctx)` 可以动态检测项目状态；`Context` 提供 `directory`、`worktree` 和 `experimentalOxfmt`。[E: packages/opencode/src/format/formatter.ts:7] [E: packages/opencode/src/format/formatter.ts:15] V1 formatter config `Entry` 支持 `disabled`、`command`、`environment`、`extensions`，其中 `command` 属于 config entry 而不是内建 `Formatter.Info` 字段。[E: packages/core/src/v1/config/formatter.ts:5] [E: packages/core/src/v1/config/formatter.ts:7]
+`Info`（`packages/core/src/formatter/builtins.ts`）包含四个字段 [E: packages/core/src/formatter/builtins.ts:9-13]：
 
-`Format.Status` 输出 formatter name、extensions、enabled boolean。[E: packages/opencode/src/format/index.ts:14] [E: packages/opencode/src/format/index.ts:17] service state 保存 `commands` cache 和 `formatters` map。[E: packages/opencode/src/format/index.ts:40] [E: packages/opencode/src/format/index.ts:41]
-
-## 内建 formatter 机制
-
-`prettier` 支持多种 web/config 文本扩展，并设置 `BUN_BE_BUN=1` 环境变量；它只有在 package.json deps/devDeps 声明 prettier 且 `Npm.which("prettier")` 能解析到 bin 时启用。[E: packages/opencode/src/format/formatter.ts:38] [E: packages/opencode/src/format/formatter.ts:40] [E: packages/opencode/src/format/formatter.ts:43] [E: packages/opencode/src/format/formatter.ts:78] [E: packages/opencode/src/format/formatter.ts:79]
-
-`oxfmt` 需要 `experimentalOxfmt` 开关，并检查项目依赖里的 `oxfmt`。[E: packages/opencode/src/format/formatter.ts:94] [E: packages/opencode/src/format/formatter.ts:101]
-
-`biome` 会向上找 `biome.json` 或 `biome.jsonc` 配置文件。[E: packages/opencode/src/format/formatter.ts:144]
-
-`clang-format` 只有在项目内能找到 `.clang-format` 且 PATH 上有 `clang-format` 时启用。[E: packages/opencode/src/format/formatter.ts:170] [E: packages/opencode/src/format/formatter.ts:172]
-
-`ruff` 会检测 Python 项目配置或依赖；`uv` formatter 会在 ruff 已启用时跳过，避免两个 Python formatter 同时处理同一文件。[E: packages/opencode/src/format/formatter.ts:193] [E: packages/opencode/src/format/formatter.ts:206] [E: packages/opencode/src/format/formatter.ts:240]
+- `name: string`：唯一名称，`editor.set()` 按 `name` 原地替换或追加 [E: packages/core/src/formatter.ts:38-41]。
+- `environment?: Record<string, string>`：传给子进程的附加环境变量（如 `prettier` / `oxfmt` / `biome` 设置 `BUN_BE_BUN: "1"`）[E: packages/core/src/formatter/builtins.ts:79] [E: packages/core/src/formatter/builtins.ts:92] [E: packages/core/src/formatter/builtins.ts:106]。
+- `extensions: readonly string[]`：带点号扩展名列表（如 `[".ts", ".tsx"]`）。
+- `enabled: Effect.Effect<string[] | false>`：惰性启用探测；返回含 `$FILE` 占位符的参数数组或 `false`。
 
 ## 控制流
 
-### 初始化与 config merge
+### 1. 配置合并（`ConfigFormatterPlugin.resolve`）
 
-1. 如果 `cfg.formatter` 是 `false` 或 undefined，service 不启用任何 formatter。[E: packages/opencode/src/format/index.ts:120]
-2. service 先载入所有 built-in formatter 到 map。[E: packages/opencode/src/format/index.ts:130]
-3. 如果顶层 `cfg.formatter === true`，service 跳过 object merge，保留刚载入的 built-in map；如果顶层是 object，每个 record 会与同名 built-in 用 `mergeDeep` 合并。[E: packages/opencode/src/format/index.ts:134] [E: packages/opencode/src/format/index.ts:149]
-4. Python formatter 有联动禁用：config 中 `ruff` 或 `uv` 任一被 disabled 时，service 删除两者；运行时 `uv` 的 enabled predicate 也会在 `ruff.enabled(context)` 成功时跳过。[E: packages/opencode/src/format/index.ts:139] [E: packages/opencode/src/format/index.ts:141] [E: packages/opencode/src/format/formatter.ts:240]
-5. `item.disabled` 为真时删除 formatter。[E: packages/opencode/src/format/index.ts:145]
-6. custom formatter 如果没有 command 且没有同名 built-in，就会得到 `info.command ?? false` 的 enabled 函数，运行时等价于不可用；如果有同名 built-in 且未覆盖 command，就复用 built-in enabled。[E: packages/opencode/src/format/index.ts:151] [E: packages/opencode/src/format/index.ts:155]
+1. `entries` 按从低到高优先级归约 [E: packages/core/src/config/plugin/formatter.ts:64-76]。
+2. 若某文档的 `info.formatter` 为布尔值（`true`/`false`），直接重置此前所有结果 [E: packages/core/src/config/plugin/formatter.ts:66]。
+3. 若为对象，则将各同名条目的字段浅合并，其中 `environment` 单独再做一层浅合并 [E: packages/core/src/config/plugin/formatter.ts:68-73]。
+4. 若最终结果为假值（`undefined` 或 `false`），直接返回且不注册任何内置 formatter；为 `true` 时仅注册全部 26 个内置 formatter；为对象时先注册全部内置 formatter，再对配置项执行 `disabled` 移除或覆盖 `extensions` / `environment` / `command`（未指定 `command` 且有内置同名项时复用 `builtIn.enabled`）[E: packages/core/src/config/plugin/formatter.ts:29-56]。
 
-### 文件格式化
+### 2. 文件格式化执行（`Formatter.file`）
 
-1. `file(file)` 调用内部 `formatFile(file)`。[E: packages/opencode/src/format/index.ts:188]
-2. `formatFile` 先按 `path.extname(file)` 查找可用 formatter；没有匹配就返回 false。[E: packages/opencode/src/format/index.ts:73]
-3. `getFormatter` 先用 extension 过滤候选 formatter，再并行检查 `getCommand(item)` 是否可用。[E: packages/opencode/src/format/index.ts:57] [E: packages/opencode/src/format/index.ts:61]
-4. `getCommand` 把结果写入 `commands[name]`；只有缓存到 truthy command array 时才跳过 `enabled()`。缓存为 `false` 或 `undefined` 都会重新跑 `enabled()`，因此 disabled formatter 仍可能被反复检测。[E: packages/opencode/src/format/index.ts:43] [E: packages/opencode/src/format/index.ts:45] [E: packages/opencode/src/format/index.ts:46]
-5. 执行命令时会把 command parts 里的 `$FILE` 替换成当前文件路径。[E: packages/opencode/src/format/index.ts:82]
-6. child process cwd 是 `InstanceState.directory`，环境变量使用 formatter 自己的 environment，开启 `extendEnv: true`，并忽略 stdin/stdout/stderr。[E: packages/opencode/src/format/index.ts:83] [E: packages/opencode/src/format/index.ts:86] [E: packages/opencode/src/format/index.ts:90]
-7. service 会遍历所有匹配 formatter；spawn error 或 non-zero exit 都只写 log，循环结束后只要存在匹配 formatter 就返回 true，只有没有 formatter 时返回 false。[E: packages/opencode/src/format/index.ts:78] [E: packages/opencode/src/format/index.ts:80] [E: packages/opencode/src/format/index.ts:95] [E: packages/opencode/src/format/index.ts:106] [E: packages/opencode/src/format/index.ts:114]
+1. 若 `!target.environment.local`，立即返回 `false`——formatter 是服务端自身子进程，只操作服务端磁盘 [E: packages/core/src/formatter.ts:57-59]。
+2. 使用 `path.extname(target.absolute)` 筛选 `formatter.extensions.includes(extension)` 的格式化器 [E: packages/core/src/formatter.ts:60-61]。
+3. 逐个调用 `command(formatter)`：结果非 `false` 时缓存进 `WeakMap<Info, string[] | false>`；返回 `false` 则不缓存（允许后续工具安装后生效） [E: packages/core/src/formatter.ts:49-54]。
+4. 将命令参数中首个 `$FILE` 替换为 `target.absolute`（`argument.replace("$FILE", filepath)`），在 `cwd: location.directory` 下运行子进程（`stdin/stdout/stderr` 全为 `"ignore"`）[E: packages/core/src/formatter.ts:66-77]。
+5. 只要某格式化器退出码为 `0` 即**短路返回 `true`**；执行抛错或非零退出码仅记日志并继续尝试下一个匹配格式化器 [E: packages/core/src/formatter.ts:80-97]。
 
-### 调用点
+### 3. 内置格式化器探测模式
 
-1. `edit` tool 创建新文件后调用 `format.file(filePath)`。[E: packages/opencode/src/tool/edit.ts:112]
-2. `edit` tool 修改已有文件后也调用 `format.file(filePath)`。[E: packages/opencode/src/tool/edit.ts:156]
-3. `write` tool 写文件后调用 `format.file(filePath)`。[E: packages/opencode/src/tool/write.ts:65]
-4. `apply_patch` 对每个 edited file 调用 `format.file(file)`。[E: packages/opencode/src/tool/apply_patch.ts:253]
-5. formatter 之后，edit/write/apply_patch 会继续触发 LSP diagnostics 或 touch flow。[E: packages/opencode/src/tool/edit.ts:197] [E: packages/opencode/src/tool/write.ts:75] [E: packages/opencode/src/tool/apply_patch.ts:269]
+26 个内置格式化器按固定顺序返回（例如 `oxfmt` 在 `prettier` 与 `biome` 之前，`ruff` 在 `uv` 之前）[E: packages/core/src/formatter/builtins.ts:219-244]：
+
+- **直接可执行文件探测**（`executable()` 经 `which(name, undefined, input.bin)`）：`gofmt`、`mix`、`zig`、`ktlint`、`rubocop`、`standardrb`、`htmlbeautifier`、`dart`、`terraform`、`latexindent`、`gleam`、`shfmt`、`nixfmt`、`rustfmt`、`ormolu`、`cljfmt`、`dfmt`。
+- **向上查找配置 + 可执行文件**：`clang-format`（`.clang-format`）、`ocamlformat`（`.ocamlformat`）、`biome`（`biome.json` / `biome.jsonc` + `npm.which("@biomejs/biome")`）。
+- **向上查找依赖清单**：`prettier` / `oxfmt`（`package.json` 的 `dependencies` / `devDependencies` + `npm.which`）、`pint`（`composer.json` 的 `laravel/pint` → `./vendor/bin/pint`）。
+- **内容嗅探 + `--help` 探测**：`ruff`（检查 `pyproject.toml` 含 `[tool.ruff]`、独立 ruff 配置或依赖文本）、`air`（跑 `air --help` 校验首行含 `R language` 和 `formatter`）、`uv`（跑 `uv format --help` 确认退出码 0）。
 
 ## 设计动机与权衡
 
-Formatter selection 是“先扩展名，再项目能力检测”：扩展名过滤降低不相关 formatter 的检测成本，enabled predicate 让 formatter 只在项目确实使用该工具时出现。[I] 这个策略体现在 `getFormatter` 的 extension filter 和 `getCommand` 的 enabled predicate 调用顺序。[E: packages/opencode/src/format/index.ts:57] [E: packages/opencode/src/format/index.ts:43]
+- **默认不启用内置 formatter**：只有当配置中显式设置了 `formatter: true` 或对象时才挂载内置列表 [E: packages/core/src/config/plugin/formatter.ts:29-31]，避免未预期修改用户仓库格式。
+- **只缓存成功探测结果**：`command()` 仅在 `result !== false` 时写入 `WeakMap` [E: packages/core/src/formatter.ts:53]，且每次配置重载会重建 `Info` 对象自然失效旧缓存。
+- **首个成功即短路**：像 `oxfmt` / `prettier` / `biome` 或 `ruff` / `uv` 重叠扩展名时只跑排在前面的首个可用工具，避免双倍子进程开销与互相覆盖格式 [E: packages/core/src/formatter.ts:89-90]。
 
-format command 以外部 child process 运行，而不是嵌入 formatter library；这保持语言工具链与项目配置一致，但也意味着 command 必须在 PATH 或 package manager 环境中可用。[I] 源码通过 `appProcess.run(ChildProcess.make(...))` 执行 command，并把 stdin/stdout/stderr 设为 ignore。[E: packages/opencode/src/format/index.ts:84] [E: packages/opencode/src/format/index.ts:86] [E: packages/opencode/src/format/index.ts:90]
+## Gotchas
 
-## 易踩坑
-
-- 当前源码里内建 formatter 是 26 个，不要把旧说明的 27 当事实。[I]
-- `cfg.formatter` 未设置时不是“全部默认启用”，而是直接返回空 formatter map。[E: packages/opencode/src/format/index.ts:120]
-- `ruff` 与 `uv` 的互斥分两层：config disabled 任一会删除两者，`uv` enabled 会在 ruff 可用时跳过。[E: packages/opencode/src/format/index.ts:139] [E: packages/opencode/src/format/formatter.ts:240]
-- `$FILE` 替换发生在 shell command parts 上；formatter command 不是自动获得 stdin 内容。[E: packages/opencode/src/format/index.ts:82] [E: packages/opencode/src/format/index.ts:90]
-- 格式化失败不会让 edit/write/apply_patch 直接失败；service 记录 log，并且在存在匹配 formatter 的路径上最终仍返回 true。[E: packages/opencode/src/format/index.ts:95] [E: packages/opencode/src/format/index.ts:106] [E: packages/opencode/src/format/index.ts:114]
+- `argument.replace("$FILE", filepath)` 只替换单个参数字符串里**第一次**出现的 `$FILE` [E: packages/core/src/formatter.ts:66]。
+- `path.extname()` 只返回最后一段扩展名（例如 `.html.erb` 返回 `.erb`），尽管 `htmlbeautifier` 列表同时写了 `".erb"` 和 `".html.erb"`，实际匹配靠的是 `".erb"` [E: packages/core/src/formatter.ts:60] [E: packages/core/src/formatter/builtins.ts:173]。
+- `pint` 返回相对路径 `./vendor/bin/pint` 并依赖 `cwd: location.directory`，若文件位于子包而 `location.directory` 是仓库根且无根级 `vendor/bin/pint`，会执行失败 [E: packages/core/src/formatter/builtins.ts:206] [E: packages/core/src/formatter.ts:71]。
+- 仅 `ruff` / `prettier` / `oxfmt` / `biome` / `clang-format` / `ocamlformat` / `pint` 会向上查找到 `worktree` 根；其余工具只要 `PATH` 或 `global.bin` 中存在即生效。
 
 ## Sources
 
-- packages/opencode/src/format/formatter.ts
-- packages/opencode/src/format/index.ts
-- packages/opencode/src/tool/edit.ts
-- packages/opencode/src/tool/write.ts
-- packages/opencode/src/tool/apply_patch.ts
-- packages/core/src/v1/config/formatter.ts
+- `packages/core/src/formatter.ts`
+- `packages/core/src/formatter/builtins.ts`
+- `packages/core/src/config/plugin/formatter.ts`
 
 ## 相关
 
-- ref.formatters
-- tool.edit
+- [Formatters 参考表](../../reference/formatters.md)
+- [File Access & Mutation](../execution/file-access-mutation.md)
+- [Config v2 Integrations](../../surface/config/v2-integrations.md)
+- [Config Loading](../persistence/config-loading.md)
+- [Plugin System](../server/plugin-system.md)

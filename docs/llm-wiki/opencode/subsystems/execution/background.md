@@ -1,91 +1,118 @@
 ---
 id: execution.background
-title: 后台 jobs(ephemeral)
+title: 后台作业系统
 kind: subsystem
 tier: T2
-v: shared
+v: v2
 source:
-  - packages/opencode/src/background/job.ts
-  - packages/core/src/background-job.ts
-  - packages/opencode/src/tool/task.ts
-  - packages/opencode/src/effect/runtime-flags.ts
-  - packages/core/src/tool/builtins.ts
+  - packages/core/src/job.ts
+  - packages/core/src/job/list.ts
+  - packages/core/src/job/recovery.ts
+  - packages/core/src/job/sql.ts
+  - packages/core/src/session/background.ts
+  - packages/core/src/session/background-result.ts
 symbols:
-  - BackgroundJob.Service
-  - BackgroundJob.make
-  - TaskTool
+  - Job.Service
+  - Job.make
+  - Job.BlockingParent
+  - Job.Recovery
+  - JobList.read
+  - JobList.item
+  - RecoverySchema
+  - OutstandingItem
+  - JobTable
+  - SessionBackground.outstanding
+  - SessionBackground.blocking
+  - SessionBackground.pendingInbox
+  - SessionBackground.pendingInboxTree
+  - SessionBackground.list
+  - BackgroundResult.render
 related:
-  - tool.task
+  - execution.shell-v2
+  - session-v2.subagents-background
+  - session-v2.inbox
+  - persistence.database
+  - spine.v2-event-sourcing
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Background jobs 是一个进程内、非 durable 的 job registry：core 提供 `BackgroundJob.make` 引擎，V1 用 `packages/opencode/src/background/job.ts` 包成 instance-scoped service，当前主要由 V1 `task` tool 的 experimental background subagents 使用；V2 builtins 尚未移植 task/background leaf。
+> `Job.Service`（全局单例）是 OpenCode 2.x 统一管理异步工作（shell 命令、subagent、codemode、image、video）的内存注册表与 SQLite `job` 持久化 outbox；`SessionBackground` 则在其上计算会话树中仍在运行、阻塞空闲结算或等待晋升的后台工作与收件箱项。
 
 ## 能回答的问题
 
-- background job 状态为什么重启后会丢？
-- V1 wrapper 如何把 core engine 变成 instance-scoped service？
-- `TaskTool` 的 foreground/background 模式怎样使用 job registry？
-- `extend`、`promote`、`waitForPromotion` 分别做什么？
-- V2 当前是否有 background subagent tool？
+- `Job.Service` 的 `start` → `block` → `background` / `backgroundAll` → `completeBackground` 生命周期如何与 SQLite `job` 表协作，保证重启后通知不丢失？
+- 三种取消语义（`"caller"`、`"quiet"`、`"teardown"`）对 outbox 表、完成通知与 `settledListeners` 有何不同影响？
+- `hold` / `awaitHeld` / `unhold` 与 `prepareSubagentReport` / `recordSubagentReport` 如何支撑子代理跨轮次延迟汇报且保证每代最多汇报一次？
+- `SessionBackground.outstanding` 与 `SessionBackground.blocking` 的区别是什么，为什么持久化 shell（`ShellPersistent`）在两者中处理相反？
 
-## V1
+## 职责边界
 
-V1 wrapper re-export core `BackgroundJob` 类型，并用 `InstanceState.make(() => CoreBackgroundJob.make)` 为每个 instance 创建一个 registry [E: packages/opencode/src/background/job.ts:6] [E: packages/opencode/src/background/job.ts:21]。wrapper 的 service 方法只是把 `list/get/start/extend/wait/waitForPromotion/promote/cancel` 转发到当前 instance 的 core registry [E: packages/opencode/src/background/job.ts:22] [E: packages/opencode/src/background/job.ts:30]。
+- `Job.Service` 统一维护进程内 `Active` 状态表与 `job` 表（outbox），发布 `Job.Event.Updated`，但不解释具体工具的业务输出，只持有 `Recovery` JSON 载荷供重启恢复使用 [E: packages/core/src/job.ts:319] [E: packages/core/src/job.ts:330] [E: packages/core/src/job/recovery.ts:45]。
+- `JobList.read()` 将 SQLite outbox 行与内存实时状态（进度、状态、标题）按 `notification_id` 合并，避免前端轮询 [E: packages/core/src/job/list.ts:113]。
+- `SessionBackground` 是纯查询编排层，负责递归遍历会话父子树（带 `parents` 缓存与环路保护）回答 `outstanding`、`blocking`、`pendingInbox` 和 `list` [E: packages/core/src/session/background.ts:42] [E: packages/core/src/session/background.ts:218] [E: packages/core/src/session/background.ts:264]。
+- `BackgroundResult.render()` 提供统一的 `<background-result ...>...</background-result>` 包裹格式 [E: packages/core/src/session/background-result.ts:3]。
 
-`TaskTool` 取得 `BackgroundJob.Service`，并只在 `params.background === true` 且 runtime flag `experimentalBackgroundSubagents` 开启时允许真正 background；否则会报 `Background subagents require OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`。`experimentalBackgroundSubagents` 由 `enabledByExperimental("OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS")` 驱动：若该变量已设置，用它的布尔值；未设置时才回落到 umbrella `OPENCODE_EXPERIMENTAL`。因此显式 `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=false` 不会被 umbrella 覆盖。[E: packages/opencode/src/tool/task.ts:85] [E: packages/opencode/src/tool/task.ts:97] [E: packages/opencode/src/tool/task.ts:98] [E: packages/opencode/src/tool/task.ts:100] [E: packages/opencode/src/effect/runtime-flags.ts:11] [E: packages/opencode/src/effect/runtime-flags.ts:12] [E: packages/opencode/src/effect/runtime-flags.ts:13] [E: packages/opencode/src/effect/runtime-flags.ts:43]。tool 参数里的 `background` 字段只有在 `Parameters` schema 中存在，旧 json schema 在未开实验 flag 时退回 `BaseParameters`，避免模型看到 background 字段 [E: packages/opencode/src/tool/task.ts:58] [E: packages/opencode/src/tool/task.ts:362] [E: packages/opencode/src/tool/task.ts:366]。
+## 关键文件
 
-`runTask` 在 child assistant `info.error` 或最后一条 error tool part 时 `Effect.fail`，消息含 `task_id`，因此 job 会 settle 成 error，而不是静默完成并返回空串。[E: packages/opencode/src/tool/task.ts:213] [E: packages/opencode/src/tool/task.ts:218] [E: packages/opencode/src/tool/task.ts:222]
+| 文件 | 角色 |
+|---|---|
+| `packages/core/src/job.ts` | `Job.Service`、`Job.make`、`BlockingParent`、状态机、outbox 写入与 subagent 事务性汇报 |
+| `packages/core/src/job/recovery.ts` | `RecoverySchema`（5 类：`codemode` / `shell` / `image` / `video` / `subagent`）与 `OutstandingItem` |
+| `packages/core/src/job/list.ts` | `JobList.read()` 与 `JobList.item()` 列表投影合并 |
+| `packages/core/src/job/sql.ts` | `JobTable`（主键 `notification_id`，按 `session_id` / `child_session_id` / `id` 建索引） |
+| `packages/core/src/session/background.ts` | `outstanding`、`blocking`、`pendingInbox`、`pendingInboxTree`、`list` |
+| `packages/core/src/session/background-result.ts` | `<background-result>` XML 标签渲染 |
 
-Task 启动时使用 child session id 作为 job id，`background.start({ id: nextSession.id, type: id, ... })`，其中模块常量 `id = "task"` [E: packages/opencode/src/tool/task.ts:24] [E: packages/opencode/src/tool/task.ts:284] [E: packages/opencode/src/tool/task.ts:285] [E: packages/opencode/src/tool/task.ts:286] [E: packages/opencode/src/tool/task.ts:289] [E: packages/opencode/src/tool/task.ts:296]。如果同一 job 仍 running，`background.extend({ id: nextSession.id, run })` 返回 true 后会返回 background updated output；core `extend` 把新 run 接到 previous tail 后执行 [E: packages/opencode/src/tool/task.ts:267] [E: packages/core/src/background-job.ts:263] [E: packages/core/src/background-job.ts:267] [E: packages/core/src/background-job.ts:282] [E: packages/core/src/background-job.ts:283]。
+## 数据模型
 
-Foreground task 不是绕过 background registry；它同样 start job，然后 race `background.wait(...)` 与 `background.waitForPromotion(...)`。如果 job 被 promote 成 background，foreground call 返回 background started output [E: packages/opencode/src/tool/task.ts:284] [E: packages/opencode/src/tool/task.ts:334] [E: packages/opencode/src/tool/task.ts:335] [E: packages/opencode/src/tool/task.ts:336] [E: packages/opencode/src/tool/task.ts:338]。
+- **`JobTable`（outbox）**：以 `notification_id` 为主键，记录 `id`、`session_id`（subagent 为 `parentSessionID`）、`child_session_id`、`kind`、`title`、`status`、`output`、`error`、JSON `recovery` 与时间戳 [E: packages/core/src/job/sql.ts:7]。
+- **`RecoverySchema` 五种载荷**：`codemode`、`shell`（含 `ShellPersistent.fields`）、`image`、`video`（含可选 `target` 上下文与 `authorizedExternal`）、`subagent`（含可选 `outstanding` 快照与 `afterSeq` 游标） [E: packages/core/src/job/recovery.ts:10] [E: packages/core/src/job/recovery.ts:45]。
+- **内存 `Active` 结构**：每个运行代际持有独立的 `scope: Scope.Closeable`、单调递增 `generation`、`done` / `backgrounded` / `acknowledged` 三个 Deferred、可选 `held` Deferred、`blockingSessions` 引用计数 Map，以及 `isBackgrounded` / `settling` / `consumed` / `reported` / `cancelledByCaller` 标志位 [E: packages/core/src/job.ts:86]。
+- **消费上限**：无 `notificationID` 的已消费作业在内存最多保留 `COMPLETED_LIMIT = 25` 条，按首次消费时间 FIFO 淘汰 [E: packages/core/src/job.ts:68] [E: packages/core/src/job.ts:334]。
 
-## V2
+## 核心控制流
 
-Core background job engine 在 `packages/core/src/background-job.ts`，但它的 service tag 是 `@opencode/BackgroundJob`，不是 `@opencode/v2/...` [E: packages/core/src/background-job.ts:99]。V2 static built-in layer merge `ApplyPatchTool`、`BashTool`、`EditTool`、read/search/write、Question、Skill、Todo、Web tools 等 Location-scoped tools，没有 `TaskTool` entry [E: packages/core/src/tool/builtins.ts:35] [E: packages/core/src/tool/builtins.ts:46]。因此 V2 core 当前没有等价的 model-facing background task tool；只有可复用的 process-local engine 与 V1 wrapper 使用它 [I]。
+1. **启动与持久化先行（`start` / `rehydrate`）**：`create()` 在 `SynchronizedRef.modifyEffect` 内创建作业；若 `persist && isBackgrounded`，先写入 `job` 表再 fork `input.run` fiber，确保不存在无持久化标记的运行窗口 [E: packages/core/src/job.ts:532]。`rehydrate()` 用于启动恢复时按既有 `notificationID` 装回内存（`persist: false`），保留原 `time_created` [E: packages/core/src/job.ts:873]。
+2. **阻塞等待与转后台（`block` / `background` / `backgroundAll`）**：
+   - `block()` 将 `sessionID` 计入 `blockingSessions`（除非外层设置了不同的 `BlockingParent`），同时竞速 `done` 与 `backgrounded` 两个 Deferred；若命中 `finished` 则调用 `consume()` [E: packages/core/src/job.ts:587]。
+   - `background()` 为可恢复作业分配 `notificationID`、落库 outbox 并触发 `backgrounded` 解除所有阻塞等待者；`backgroundAll()` 批量把某会话正在阻塞的同类或全部前台作业转后台 [E: packages/core/src/job.ts:634] [E: packages/core/src/job.ts:653]。
+3. **结算与重启保护（`settle`）**：
+   - 若作业成功退出但存在 `held`，则阻塞等待 `held` 解锁（报告被确认或作业被取消）后才真正结算为 `completed` [E: packages/core/src/job.ts:388]。
+   - 当中断导致 `status === "cancelled"` 且 `active.scope.state._tag === "Closed"`（即服务器/注册表关闭 teardown），`settle()` **不**修改状态也不落库，保留 `running` 的 outbox 行交由下一进程恢复 [E: packages/core/src/job.ts:423]。
+   - 否则若未 `consumed` 且非 `settling`，持久化终态到 `job` 表并解决 `done`、关闭该代 `scope` [E: packages/core/src/job.ts:439]。
+4. **三种取消模式（`cancelInternal`）**：
+   - `"caller"`（`cancel(id)`）：标记 `cancelledByCaller = true`，保存 `cancelled` outbox 行以便发取消通知 [E: packages/core/src/job.ts:683]。
+   - `"quiet"`（`cancel(id, { quiet: true })`）：删除 outbox 行、标记 `quiet: true`，在唤醒等待者后立即从内存抹除，且通知 `settledListeners`（让 held 祖先重新判断是否只剩已取消子工作） [E: packages/core/src/job.ts:706] [E: packages/core/src/job.ts:734]。
+   - `"teardown"`（`cancelSession()`）：标记 `cancelledByCaller = false`，不发通知，取消运行中作业后直接删除 SQL 中该会话作为 `session_id` 或 `child_session_id` 的所有行，并通知 `settledListeners` [E: packages/core/src/job.ts:707] [E: packages/core/src/job.ts:766]。
+5. **Subagent 单次事务汇报**：
+   - `prepareSubagentReport(id, boundGeneration)` 原子地将 `reported` 置为 `true`（运行中同时置 `settling: true`），保证每代最多汇报一次 [E: packages/core/src/job.ts:929]。
+   - `recordSubagentReport()` 在 `Bus.publish` 的 `BEGIN IMMEDIATE` 提交回调内调用，因此**纯写 SQL、绝不触碰 `state.jobs`**，避免锁顺序反转死锁 [E: packages/core/src/job.ts:963]。
+   - 通知被会话接纳后调用 `completeBackground(notificationID)` 删除 outbox 行并解除 `acknowledged` 与运行中的 `held` [E: packages/core/src/job.ts:901]。
+6. **会话树查询（`SessionBackground`）**：
+   - `outstanding()` 返回本会话及后代所有**运行中**后台任务，**包含**持久化 shell（因为停止子代理时必须一并终止它拥有的全部 shell），并可并入尚持有执行权的 `active` 子代理（排除已 `cancelled` 者） [E: packages/core/src/session/background.ts:42]。
+   - `blocking()` 按固定顺序返回：未确认后台作业（**跳过** `ShellPersistent`）→ 子树内待晋升 inbox 提示 → 活跃且非 stopping/非 cancelled 的后代会话；若 `active` 传入为 `Effect`，特意在查询 inbox 之后再求值，防止并发结算与晋升漏判 [E: packages/core/src/session/background.ts:218] [E: packages/core/src/session/background.ts:234]。
 
-## Core 数据模型
+## Gotchas
 
-| 实体 | 字段 | 说明 | 证据 |
-|---|---|---|---|
-| `Info` | `id`, `type`, `title?`, `status`, `started_at`, `completed_at?`, `output?`, `error?`, `metadata?` | 对外可见 job snapshot | [E: packages/core/src/background-job.ts:9] [E: packages/core/src/background-job.ts:18] |
-| `Active` | `info`, `done`, `scope`, `token`, `pending`, `next`, `output?`, `tail`, `promoted`, `onPromote?` | 运行中 job 内部状态 | [E: packages/core/src/background-job.ts:21] [E: packages/core/src/background-job.ts:31] |
-| `StartInput` | `id?`, `type`, `title?`, `metadata?`, `onPromote?`, `run` | 启动 job 的 effect payload | [E: packages/core/src/background-job.ts:64] [E: packages/core/src/background-job.ts:70] |
-| `ExtendInput` | `id`, `run` | 追加同一 job 后续 run | [E: packages/core/src/background-job.ts:73] [E: packages/core/src/background-job.ts:75] |
-
-## Core 控制流
-
-1. `make` 创建 `SynchronizedRef<Map<string, Active>>` 和 service scope [E: packages/core/src/background-job.ts:120] [E: packages/core/src/background-job.ts:122] [E: packages/core/src/background-job.ts:123]。
-2. `make` 的状态只有进程内 `SynchronizedRef<Map<string, Active>>` 和当前 `Scope.Scope`，没有数据库或 event-store dependency [E: packages/core/src/background-job.ts:121] [E: packages/core/src/background-job.ts:122] [E: packages/core/src/background-job.ts:123]。因此 registry 是 process-local、非 durable [I]。
-3. `start` 在 uninterruptibleMask 内生成 id、timestamps、deferreds 和 closeable scope；同 id running job 存在时返回 existing snapshot，不重复启动 [E: packages/core/src/background-job.ts:202] [E: packages/core/src/background-job.ts:205] [E: packages/core/src/background-job.ts:207] [E: packages/core/src/background-job.ts:208] [E: packages/core/src/background-job.ts:214] [E: packages/core/src/background-job.ts:217]。
-4. 新 job 会 fork `restore(input.run)` 到 job scope，完成后调用 `settle`；tail deferred 保证 extend 能串行 [E: packages/core/src/background-job.ts:180] [E: packages/core/src/background-job.ts:182] [E: packages/core/src/background-job.ts:243] [E: packages/core/src/background-job.ts:249]。
-5. `extend` 只对 running job 生效，增加 `pending` 与 `next` sequence，并 fork 一个等待 previous tail 后执行的新 run [E: packages/core/src/background-job.ts:263] [E: packages/core/src/background-job.ts:269] [E: packages/core/src/background-job.ts:270] [E: packages/core/src/background-job.ts:282] [E: packages/core/src/background-job.ts:283]。
-6. `settle` 用 token 和 sequence 防旧 run 覆盖新 job；只有所有 pending run 完成后才把 status 设为 `completed|cancelled|error` [E: packages/core/src/background-job.ts:136] [E: packages/core/src/background-job.ts:138] [E: packages/core/src/background-job.ts:143] [E: packages/core/src/background-job.ts:146]。
-7. `promote` 会把 `metadata.background` 设为 true，succeed `promoted` deferred，并执行 `onPromote` [E: packages/core/src/background-job.ts:321] [E: packages/core/src/background-job.ts:323] [E: packages/core/src/background-job.ts:332] [E: packages/core/src/background-job.ts:333]。
-8. `cancel` 把 running job 标为 `cancelled`，succeed done，并 close job scope [E: packages/core/src/background-job.ts:347] [E: packages/core/src/background-job.ts:349] [E: packages/core/src/background-job.ts:355] [E: packages/core/src/background-job.ts:356]。
-
-## 设计动机与权衡
-
-这个 registry 的可观测状态来自进程内 Map 和 Scope，没有持久化层 [E: packages/core/src/background-job.ts:121] [E: packages/core/src/background-job.ts:123]。这让 V1 background subagent 实现轻量，代价是进程重启后无法恢复 job status 或 live work [I]。
-
-## Gotcha
-
-- `background=true` 是 V1 task experimental flag 行为，不是 V2 default core agent 行为。
-- `waitForPromotion` 对已经 metadata.background 的 job 立即返回；对不存在或非 running job 会 `Effect.never` [E: packages/core/src/background-job.ts:305] [E: packages/core/src/background-job.ts:306]。
-- `output` 保存的是 sequence 最大的成功 run 输出，而不是拼接所有 run 输出 [E: packages/core/src/background-job.ts:138] [E: packages/core/src/background-job.ts:139] [E: packages/core/src/background-job.ts:140]。
-- Background jobs 没有 SQLite 表；不要在 V2 database schema 里找 job persistence。
+- `hold()` 允许在首次保存 `afterSeq` 时将游标写入 `recovery`；若作业已在后台则同步 `persistBackground` 持久化，保障重启后仍保留报告游标 [E: packages/core/src/job.ts:831]。
+- `Job.cancelInternal` 全程运行在 `Effect.uninterruptible` 下，防止内存已标为 cancelled 后中断导致 waiter 挂死或底层取消 hook 未执行；而 `job.cancel` hook 的异常会被 `Effect.ignoreCause` 吞掉，保证作业终态必定收敛 [E: packages/core/src/job.ts:725] [E: packages/core/src/job.ts:760]。
+- `JobList.read()` 会忽略 `RecoverySchema` 解码失败的历史脏行，且对内存中已 `consumed` 或 `settling` 的项不重复补充 [E: packages/core/src/job/list.ts:132] [E: packages/core/src/job/list.ts:155]。
 
 ## Sources
 
-- packages/opencode/src/background/job.ts
-- packages/core/src/background-job.ts
-- packages/opencode/src/tool/task.ts
-- packages/opencode/src/effect/runtime-flags.ts
-- packages/core/src/tool/builtins.ts
+- `packages/core/src/job.ts`
+- `packages/core/src/job/list.ts`
+- `packages/core/src/job/recovery.ts`
+- `packages/core/src/job/sql.ts`
+- `packages/core/src/session/background.ts`
+- `packages/core/src/session/background-result.ts`
 
 ## 相关
 
-- [Task 工具](../../surface/tools/task.md)
+- [Shell 工具执行（V2）](./shell-v2.md)
+- [子代理与后台执行](../session-v2/subagents-background.md)
+- [会话 Inbox](../session-v2/inbox.md)
+- [数据库与迁移](../persistence/database.md)
+- [事件溯源](../../spine/v2-event-sourcing.md)

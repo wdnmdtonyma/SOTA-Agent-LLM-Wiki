@@ -1,173 +1,173 @@
 ---
 id: integrations.acp
-title: ACP server integration
+title: ACP 协议适配器（Agent Client Protocol）
 kind: subsystem
 tier: T2
-v: v1
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/acp/service.ts
-  - packages/opencode/src/acp/agent.ts
-  - packages/opencode/src/acp/tool.ts
-  - packages/opencode/src/acp/session.ts
-  - packages/opencode/src/acp/event.ts
-  - packages/opencode/src/acp/content.ts
-  - packages/opencode/src/acp/permission.ts
-  - packages/opencode/src/acp/directory.ts
-  - packages/opencode/src/acp/config-option.ts
-  - packages/opencode/src/acp/usage.ts
-  - packages/opencode/src/cli/cmd/acp.ts
-  - packages/opencode/package.json
+  - packages/cli/src/acp/agent.ts
+  - packages/cli/src/acp/capabilities.ts
+  - packages/cli/src/acp/catalog.ts
+  - packages/cli/src/acp/child.ts
+  - packages/cli/src/acp/client.ts
+  - packages/cli/src/acp/compaction.ts
+  - packages/cli/src/acp/config-option.ts
+  - packages/cli/src/acp/connection.ts
+  - packages/cli/src/acp/content.ts
+  - packages/cli/src/acp/directories.ts
+  - packages/cli/src/acp/elicitation.ts
+  - packages/cli/src/acp/error.ts
+  - packages/cli/src/acp/permission.ts
+  - packages/cli/src/acp/prompt.ts
+  - packages/cli/src/acp/replay.ts
+  - packages/cli/src/acp/service.ts
+  - packages/cli/src/acp/sessions.ts
+  - packages/cli/src/acp/tool.ts
+  - packages/cli/src/acp/translate.ts
+  - packages/cli/src/acp/turn.ts
 symbols:
-  - ACP.init
-  - Agent
-  - ACPService.make
-  - ACPSession.Service
-  - ACPEvent.Subscription
-  - ACPTool.toToolKind
-  - UsageService.buildUsage
-  - UsageService.contextTokens
-  - DEFAULT_VARIANT_VALUE
-  - restoreSession
-  - sendConfigOptionUpdate
+  - ACP
+  - ACPCapabilities
+  - ACPCatalog
+  - ACPChild
+  - ACPClient
+  - ACPCompaction
+  - ACPConnection
+  - ACPDirectories
+  - ACPElicitation
+  - ACPError
+  - ACPPermission
+  - ACPPrompt
+  - ACPReplay
+  - ACPService
+  - ACPSessions
+  - ACPTranslate
+  - ACPTurn
 related:
-  - cli.opencode-yargs
-  - sdk.overview
+  - cli.commands
+  - server.http-server
+  - integrations.question
+  - execution.permissions-v2
+  - integrations.mcp-client
+  - session-v2.compaction
+  - session-v2.subagents-background
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> ACP integration 是 V1 opencode CLI/runtime 作为 Agent Client Protocol server 的 stdio + NDJSON host；它启动本地 opencode server，创建 `@opencode-ai/sdk/v2` client，并把 ACP RPC 映射到 opencode session API。
+> OpenCode 2.x 的 ACP 适配器（`packages/cli/src/acp/`）基于 `@agentclientprotocol/sdk` 实现，通过 `@opencode/client/effect`（`OpenCodeClient`）将标准 ACP JSON-RPC 请求/通知桥接到 OpenCode 服务端，并支持自定义 `_session/steering`、子会话更新投影（`opencode/child-session-updates`）、表单 elicitation、压缩状态流式转发与跨回合后台事件消费者。
 
 ## 能回答的问题
 
-- `opencode acp` 命令如何启动 ACP server。
-- opencode 暴露了哪些 ACP request/notification。
-- ACP session 与 opencode SDK session 如何映射。
-- MCP server、slash command、permission、tool update 在 ACP bridge 中如何转换。
-- prompt 结束前如何 drain session updates，以及 ACP usage 如何计入 cache write。
-- load/resume/fork 如何从 durable session 与 message history 恢复 model / variant / mode。
-- effort 选项里的 `"default"` 哨兵如何处理；换模型时何时发 `config_option_update`。
-- reasoning chunk 的 ACP `messageId` 用 part id 还是 message id。
-- 为什么 ACP 节点不属于 V2 core 默认执行路径。
+- `ACP.connect()` 注册了哪些 ACP 请求、通知与扩展方法，如何保证请求响应后再派发后续更新（`ACPConnection.Responded`）？
+- `ACPTurn` 如何通过单连接单事件流 + `backgroundTurn` 在回合结束后继续接收子代理、后台 shell 与未决权限/表单结算事件？
+- `ACPElicitation` 对表单做了哪些安全过滤（禁采集凭据、禁 `when` 条件、禁 `external` 字段）以及如何处理不可展示的 `question`？
+- `ACPCatalog`、`ACPSessions` 如何与服务端事件流保持模型、模式、命令、MCP 与 `Goal` 同步，且避免本地切换回声震荡？
+- `ACPPermission` 如何为 `patch` / 文件工具生成权限预览 diff 和完成态 diff，以及如何把错误映射为 ACP `RequestError`？
 
-## 职责
+## 职责边界
 
-`packages/opencode/src/cli/cmd/acp.ts` 是 yargs CLI 的 ACP 入口，它启动 opencode server，创建 `@opencode-ai/sdk/v2` 的 `createOpencodeClient` client，然后把 stdin/stdout 包装成 `@agentclientprotocol/sdk` 的 NDJSON stream。[E: packages/opencode/src/cli/cmd/acp.ts:9] [E: packages/opencode/src/cli/cmd/acp.ts:25] [E: packages/opencode/src/cli/cmd/acp.ts:27] [E: packages/opencode/src/cli/cmd/acp.ts:55]
-
-`packages/opencode/src/acp/agent.ts` 实现 ACP Agent 侧 connection object，把 protocol method 转发给 `ACPService`。[E: packages/opencode/src/acp/agent.ts:24] `packages/opencode/src/acp/service.ts` 是核心 bridge：它维护 ACP session snapshot、调用 opencode SDK session API、注册 MCP servers、发送 command list、处理 prompt/cancel/fork/config option。[E: packages/opencode/src/acp/service.ts:75]
-
-ACP SDK 依赖来自 `@agentclientprotocol/sdk`，这是 package dependency，不是手写协议 parser。[E: packages/opencode/package.json:57]
+- **连接与协议层**：`agent.ts` 绑定 13 个标准请求/通知与 `_session/steering` 扩展 [E: packages/cli/src/acp/agent.ts:69-125]；`connection.ts` 拦截 JSON-RPC 响应写回时机触发 `Responded` 栅栏 [E: packages/cli/src/acp/connection.ts:36-44]；`capabilities.ts` 解析客户端能力（`opencode/child-session-updates`、`elicitation.form`、`session.compaction`）[E: packages/cli/src/acp/capabilities.ts:7-13]。
+- **目录与会话层**：`catalog.ts` 维护按 `cwd` 缓存的模型/模式/命令/技能/provider 快照并订阅重载 [E: packages/cli/src/acp/catalog.ts:44-49] [E: packages/cli/src/acp/catalog.ts:98-119]；`sessions.ts` 管理已挂载会话、选择回声去重、MCP 注册与 `Location` 重启后的 `restoreMcp()` [E: packages/cli/src/acp/sessions.ts:68-183]；`directories.ts` 把 `additionalDirectories` 转换为 `external_directory` 权限规则并持久化在 `session.metadata["opencode.acp.additionalDirectories"]` [E: packages/cli/src/acp/directories.ts:12] [E: packages/cli/src/acp/directories.ts:71-75]。
+- **服务与回放层**：`service.ts` 实现全部 ACP 业务方法（含关闭未发过 prompt 的空会话时自动删除）[E: packages/cli/src/acp/service.ts:117-126]；`replay.ts` 分页读取历史消息（每页 200 条）重放为 ACP `SessionUpdate` [E: packages/cli/src/acp/replay.ts:16-37]。
+- **回合执行与翻译层**：`turn.ts` 管理单会话并发保护、订阅交接、串行 `askQueue` 与中断排空（默认 5 秒 `CancelDrainTimeout`）[E: packages/cli/src/acp/turn.ts:48]；`translate.ts` 为纯函数状态机 `fold()` [E: packages/cli/src/acp/translate.ts:95-138]；`compaction.ts`、`child.ts`、`tool.ts`、`content.ts`、`prompt.ts` 负责各类载荷转换。
+- **人机交互与错误层**：`permission.ts`、`elicitation.ts` 处理权限与表单；`client.ts` 与 `error.ts` 将服务端错误分类转换为 JSON-RPC `RequestError`（`provider.quota` 映射到自定义码 `-32003`）[E: packages/cli/src/acp/error.ts:122-123]。
 
 ## 关键文件
 
-| 文件 | 角色 |
-| --- | --- |
-| `packages/opencode/src/cli/cmd/acp.ts` | `opencode acp` CLI 入口、stdio/NDJSON wiring、`createOpencodeClient` client 创建。 |
-| `packages/opencode/src/acp/agent.ts` | ACP Agent method table 和 error mapping。 |
-| `packages/opencode/src/acp/service.ts` | session bridge、directory snapshot、prompt/command/MCP/config mapping。 |
-| `packages/opencode/src/acp/session.ts` | ACP-side session snapshot store。 |
-| `packages/opencode/src/acp/event.ts` | V1 global event stream 到 ACP session update 的转换；`runUntilIdle` 在 end turn 前 drain updates。 |
-| `packages/opencode/src/acp/usage.ts` | assistant token/cost 到 ACP `Usage` 与 `usage_update` 的转换，cache write 计入 used/total。 |
-| `packages/opencode/src/acp/tool.ts` | opencode tool part 到 ACP tool call update 的转换。 |
-| `packages/opencode/src/acp/content.ts` | ACP prompt content 与 opencode prompt part/chunk 互转。 |
-| `packages/opencode/src/acp/permission.ts` | ACP permission request/reply queue。 |
-| `packages/opencode/src/acp/directory.ts` | provider/model/agent/command snapshot builder。 |
-| `packages/opencode/src/acp/config-option.ts` | ACP `SessionConfigOption` builder：model / effort / mode select。`DEFAULT_VARIANT_VALUE = "default"` 是无显式 variant override 的哨兵。 |
+| 模块 | 文件 | 职责 / 关键符号 |
+|---|---|---|
+| 入口与连接 | `agent.ts`, `connection.ts`, `capabilities.ts` | `ACP.connect`, `ACPConnection.Responded`, `ACPCapabilities.parse` |
+| 目录与选项 | `catalog.ts`, `config-option.ts` | `ACPCatalog.make`, `builtinCommands`（含 `compact`）, `configOptions`, `parseModelSelection` |
+| 服务与会话 | `service.ts`, `sessions.ts`, `directories.ts`, `replay.ts` | `ACPService.make`, `ACPSessions.make`, `ACPDirectories.activate`, `ACPReplay.history` |
+| 回合与翻译 | `turn.ts`, `translate.ts`, `prompt.ts`, `content.ts`, `child.ts`, `compaction.ts`, `tool.ts` | `ACPTurn.make`, `ACPTranslate.fold`, `ACPPrompt.prepare`, `ACPChild.project`, `ACPCompaction.apply`, `canonicalName` |
+| 交互与错误 | `permission.ts`, `elicitation.ts`, `client.ts`, `error.ts` | `ACPPermission.ask`, `withCompletedDiffs`, `ACPElicitation.requestedSchema`, `ACPClient.classify`, `ACPError.toRequestError` |
 
-## 数据模型
+（以上文件均位于 `packages/cli/src/acp/` 下。）
 
-ACP session snapshot `Info` 包含 ACP session id、cwd、MCP server list、createdAt、model、variant、modeId、knownParts。[E: packages/opencode/src/acp/session.ts:24] snapshot store 是内存 `Map`，通过 `Ref.make(new Map())` 创建；它不是持久化 database。[E: packages/opencode/src/acp/session.ts:100]
+## 协议表面与数据模型
 
-`Directory.Snapshot` 包含 directory、providers、modelOptions、`variantsByModel`、availableModes、defaultModeID、availableCommands、optional defaultModel。[E: packages/opencode/src/acp/directory.ts:33] 这个 snapshot 是 ACP client 可见的目录能力视图，来自 opencode provider、agent、command、config 组合加载。[E: packages/opencode/src/acp/directory.ts:120]
+### 注册的 ACP 方法
 
-ACP service 的初始化响应声明 protocol version 1、loadSession/MCP/prompt/session capabilities、auth methods、agent info。[E: packages/opencode/src/acp/service.ts:113] MCP capabilities 同时声明 `http` 和 `sse`。[E: packages/opencode/src/acp/service.ts:116]
+- 标准请求：`initialize`、`authenticate`（仅 `opencode-login`）、`session/new`、`session/load`、`session/list`、`session/delete`、`session/resume`、`session/close`、`session/fork`、`session/set_config_option`、`session/set_mode`、`session/prompt` [E: packages/cli/src/acp/agent.ts:69-116]。
+- 标准通知：`session/cancel` [E: packages/cli/src/acp/agent.ts:117-118]。
+- 扩展请求：`_session/steering`（在无运行回合时返回 `{ outcome: "promptRequired", reason: "noRunningTurn" }` 而不启动新回合）[E: packages/cli/src/acp/agent.ts:122-125] [E: packages/cli/src/acp/turn.ts:594-610]。
+- 扩展能力与通知：`agentCapabilities._meta["opencode/child-session-updates"] = true`、`_meta.steering.supported = true`；子会话更新使用 `opencode/session/child_update` 通知 [E: packages/cli/src/acp/service.ts:148-152] [E: packages/cli/src/acp/child.ts:3]；`Goal` 变更经 `client.rpc(Goal.Definition)` 订阅后以 `session_info_update._meta["opencode/goal"]` 发出 [E: packages/cli/src/acp/sessions.ts:105-119]。
+
+### 工具名归一化与 V1 历史兼容
+
+`tool.ts` 的 `V1Aliases` 将旧名 `bash → shell`、`task → subagent`、`apply_patch → patch`，`filePath()` 回退读取历史 `input.filePath`，以便 `session/load` 重放迁移后的旧会话 [E: packages/cli/src/acp/tool.ts:174-189]。
 
 ## 控制流
 
-### 启动
+### 1. 初始化与 `session/new` / `load` / `close`
 
-1. CLI command 名是 `acp`，描述是启动 ACP server。[E: packages/opencode/src/cli/cmd/acp.ts:10] [E: packages/opencode/src/cli/cmd/acp.ts:11]
-2. handler 设置 `OPENCODE_CLIENT = "acp"`，然后启动本地 opencode server。[E: packages/opencode/src/cli/cmd/acp.ts:23] [E: packages/opencode/src/cli/cmd/acp.ts:25]
-3. handler 用 `createOpencodeClient` 创建 SDK client，baseUrl 指向本地 server，auth header 来自 `ServerAuth`。[E: packages/opencode/src/cli/cmd/acp.ts:27] [E: packages/opencode/src/cli/cmd/acp.ts:29]
-4. stdout 被包装成 `WritableStream`，stdin 被包装成 `ReadableStream`，然后传入 `ndJsonStream(input, output)`。[E: packages/opencode/src/cli/cmd/acp.ts:32] [E: packages/opencode/src/cli/cmd/acp.ts:45] [E: packages/opencode/src/cli/cmd/acp.ts:55]
-5. `ACP.init({ sdk })` 创建 AgentSideConnection 使用的 agent handler。[E: packages/opencode/src/cli/cmd/acp.ts:56] [E: packages/opencode/src/cli/cmd/acp.ts:58]
+1. `ACP.connect()` 创建 `Deferred` 栅栏 `ready`（因为请求可能在服务构建完之前分发）并绑定 `ACPConnection.Responded` 服务到每个请求 context [E: packages/cli/src/acp/agent.ts:28-44]。
+2. `initialize` 声明支持 HTTP MCP 与 stdio MCP（拒绝 `sse` 与 `acp` 类型 [E: packages/cli/src/acp/service.ts:288-296]）、`embeddedContext`/`image` prompt、`additionalDirectories`/`close`/`delete`/`fork`/`list`/`resume` 会话能力，以及可选的 `terminal-auth` 元数据 [E: packages/cli/src/acp/service.ts:132-154]。
+3. `ACPCatalog.load()` 在冷 `Location` 上以 `25 ms` 间隔（最多 5 秒）轮询等待 `plugin.list` 非空且 `model`/`agent` 均就绪；并提前订阅事件流（`model/agent/command/skill/provider.updated`）以合并并发重载请求 [E: packages/cli/src/acp/catalog.ts:53-70] [E: packages/cli/src/acp/catalog.ts:134-143]。
+4. `attach()` 挂接会话范围，等 `ACPConnection.Responded` 完成后才推送 `available_commands_update` 并合并 `catalog.changes` 与远端 `selected` 队列持续推送 `config_option_update` [E: packages/cli/src/acp/sessions.ts:187-226]。
+5. `sessions.select()` 在向服务端发切换请求前先乐观更新 `selection` 并压入 `pending` 队列，过滤掉对应回声以防震荡；请求失败则回滚到最新 `pending` 或 `confirmed` 值 [E: packages/cli/src/acp/sessions.ts:246-274]。
+6. `closeSession()` 对空闲会话也会调用 `session.interrupt`（防止后台任务悬挂），若该会话从未发过 prompt 且服务端消息列表为空则自动 `session.remove` [E: packages/cli/src/acp/service.ts:117-126] [E: packages/cli/src/acp/turn.ts:615-621]。
 
-### ACP method table
+### 2. 回合执行、`backgroundTurn` 交接与中断排空
 
-`Agent` class 暴露 12 个 request/response RPC：`initialize`、`authenticate`、`newSession`、`loadSession`、`listSessions`、`resumeSession`、`closeSession`、`unstable_forkSession`、`setSessionConfigOption`、`setSessionMode`、`unstable_setSessionModel`、`prompt`。[E: packages/opencode/src/acp/agent.ts:35] [E: packages/opencode/src/acp/agent.ts:79] `cancel` 单独实现为 notification handler。[E: packages/opencode/src/acp/agent.ts:83]
+1. `ACPTurn.prompt()` 同步检查 `FiberMap.hasUnsafe(turns, sessionId)` 拒绝同会话并发 prompt，并监听 `AbortSignal` 把 `$/cancel_request` 视作 `Fiber.interrupt` [E: packages/cli/src/acp/turn.ts:577-591]。
+2. `open()` 检查 `backgrounds` `WeakMap`：若上回合留下了活着的 `followBackground` 消费者，则发送 `"prompt"` 标记让其排空并无缝复用同一个事件订阅、`askQueue` 和子会话深度表 [E: packages/cli/src/acp/turn.ts:96-116]。
+3. `ACPPrompt.prepare()` 解析内容块：含 `annotations.audience: ["assistant"]` 的文本作为 `synthetic` 先发（`resume: false`），`["user"]` 作为 `ignored` 丢弃；不可读的 `file://` 退化为 markdown 链接文本；首词匹配 `/compact` 时启动压缩，匹配命令时调 `session.command`，匹配技能 ID 时附加 `skills` 参数 [E: packages/cli/src/acp/content.ts:17-63] [E: packages/cli/src/acp/prompt.ts:24-46]。
+4. `consume()` 等待 `server.connected` 后进入 `ACPTranslate.fold()` 循环：将文本/推理/工具/压缩/重试/子会话事件转为 `Output`；在有嵌套 listener 时，通过共享 `seen` `WeakSet` 与 `listeners` 深度表确保每个权限/表单只由**最近**的父会话 listener 弹窗 [E: packages/cli/src/acp/turn.ts:132-145] [E: packages/cli/src/acp/turn.ts:213-226]。
+5. 所有提问（权限与表单）进入每条订阅独有的串行 `askQueue` 逐个向客户端请求，并和 `settled`（他处已答）及 `cancelled`（本回合取消）竞速 [E: packages/cli/src/acp/turn.ts:174-209]。
+6. 回合中断时 `windDown()` 通知取消并调服务端 `interrupt`，最多等待 `CancelDrainTimeout`（默认 `5 seconds`，高于 shell 工具 SIGKILL 的 3 秒宽限）让服务端收尾，超时则强制中断消费协程并用 `ACPTranslate.abandon()` 把挂起工具标记为 `Cancelled` [E: packages/cli/src/acp/turn.ts:48] [E: packages/cli/src/acp/turn.ts:428-439]。
+7. `handoff()` 在响应写回客户端后启动 `followBackground` 持续监听子会话/后台 shell/延迟权限结算事件；`settle()` 上报 `usage_update`（累加子代理会话花费，并发 4）并映射 `stopReason`（`cancelled` / `max_tokens` / `refusal` / `end_turn`）[E: packages/cli/src/acp/turn.ts:460-544] [E: packages/cli/src/acp/translate.ts:519-527]。
 
-所有 handler 经过 `run(effect)` 执行，并把非 ACP `RequestError` 转成 internal error。[E: packages/opencode/src/acp/agent.ts:88]
+### 3. 权限预览与 Form Elicitation
 
-### Session bridge
-
-1. `newSession` 先读取 directory snapshot，选择默认 model、variant、mode。[E: packages/opencode/src/acp/service.ts:164] [E: packages/opencode/src/acp/service.ts:165] [E: packages/opencode/src/acp/service.ts:167]
-2. service 通过 SDK `session.create` 创建 backing session，并把 MCP servers、model、variant、modeId 写入 ACP snapshot store。[E: packages/opencode/src/acp/service.ts:172] [E: packages/opencode/src/acp/service.ts:186] [E: packages/opencode/src/acp/service.ts:192]
-3. 创建或加载 session 后，service 调用 `registerMcpServers`，再调用 `sendAvailableCommands` 给 ACP client 推送 slash command list。[E: packages/opencode/src/acp/service.ts:196]
-4. `listSessions` 同时读取 SDK session list 和内存 live ACP session list，合并后按 `updatedAt` 倒序分页。[E: packages/opencode/src/acp/service.ts:249] [E: packages/opencode/src/acp/service.ts:271] [E: packages/opencode/src/acp/service.ts:280]
-5. `loadSession` / `resumeSession` / `forkSession` 都先 `sdk.session.get`（fork 用 fork 返回的 session）再 `sdk.session.messages`，然后用 `restoreSession(snapshot, backing, messages)` 填 model / variant / modeId，再 `session.load`。[E: packages/opencode/src/acp/service.ts:213] [E: packages/opencode/src/acp/service.ts:221] [E: packages/opencode/src/acp/service.ts:297] [E: packages/opencode/src/acp/service.ts:309] [E: packages/opencode/src/acp/service.ts:364] [E: packages/opencode/src/acp/service.ts:380] [E: packages/opencode/src/acp/service.ts:1089] `restoreSession` 优先 durable `Session.model` / `Session.agent`（须仍在当前 snapshot 里），否则回落到 message history，再否则默认 model / 第一个 variant / `defaultModeID`。[E: packages/opencode/src/acp/service.ts:1094] [E: packages/opencode/src/acp/service.ts:1120] [E: packages/opencode/src/acp/service.ts:1133] [E: packages/opencode/src/acp/service.ts:1141] `resumeSession` 不 `replayMessages`；`loadSession` 与 `forkSession` 才会 replay。[E: packages/opencode/src/acp/service.ts:238] [E: packages/opencode/src/acp/service.ts:325] [E: packages/opencode/src/acp/service.ts:397]
-6. `closeSession` 和 `cancel` 都会调用 `abortBackingSession`，后者使用 SDK session abort API 停止 backing session。[E: packages/opencode/src/acp/service.ts:336] [E: packages/opencode/src/acp/service.ts:347] [E: packages/opencode/src/acp/service.ts:357]
-7. `setSessionConfigOption` 的 `model` 路径与 `unstable_setSessionModel` 在写入 ACP snapshot 后调用 `sendConfigOptionUpdate`，向 client 推 `sessionUpdate: "config_option_update"`。`selectModelVariant` 先用 payload 的 `selected.variant`；仅当 `sameModel(selected.model, current.model)` 且 `hasVariant` 仍成立时才保留 `current.variant`；否则回落到该模型 `selectVariant`。换模型且未带 variant 时不会把旧 effort 带到新模型。[E: packages/opencode/src/acp/service.ts:418] [E: packages/opencode/src/acp/service.ts:429] [E: packages/opencode/src/acp/service.ts:485] [E: packages/opencode/src/acp/service.ts:917] [E: packages/opencode/src/acp/service.ts:924] [E: packages/opencode/src/acp/service.ts:925] [E: packages/opencode/src/acp/service.ts:945] [E: packages/opencode/src/acp/service.ts:956] effort 选项把 `"default"` 视为合法值：`hasVariant` 在 `variant === DEFAULT_VARIANT_VALUE` 时为真，即使 variants map 没有这个 key；`buildEffortSelectOption` 始终把 `"default"` 并进 options，且 currentValue 为 `"default"` 时不再 `selectVariant` 成别的档。[E: packages/opencode/src/acp/config-option.ts:3] [E: packages/opencode/src/acp/config-option.ts:64] [E: packages/opencode/src/acp/config-option.ts:68] [E: packages/opencode/src/acp/service.ts:438] [E: packages/opencode/src/acp/service.ts:930] effort / mode 路径只把新 `configOptions` 放进 RPC 返回值，不另发 `config_option_update`。[E: packages/opencode/src/acp/service.ts:441] [E: packages/opencode/src/acp/service.ts:455]
-
-### Prompt 与 slash command
-
-1. `prompt` 读取 current ACP session、directory snapshot、model、variant、mode，并把 ACP content 转成 opencode prompt parts。[E: packages/opencode/src/acp/service.ts:510] [E: packages/opencode/src/acp/service.ts:518]
-2. 如果 prompt 文本被 `detectSlashCommand` 识别为 `/name args`，service 会进入 command path；否则调用 `sdk.session.prompt`。三条 SDK 调用都包在 `runUntilIdle` 里：先发 request，再等到该 session 的 `session.status` 变成 `idle`，避免 ACP `end_turn` 早于 in-flight session updates。[E: packages/opencode/src/acp/service.ts:91] [E: packages/opencode/src/acp/service.ts:519] [E: packages/opencode/src/acp/service.ts:524] [E: packages/opencode/src/acp/service.ts:550] [E: packages/opencode/src/acp/service.ts:573] [E: packages/opencode/src/acp/service.ts:826] [E: packages/opencode/src/acp/event.ts:74] [E: packages/opencode/src/acp/event.ts:95]
-3. command path 会在 snapshot.availableCommands 中查找命令，命中普通命令时调用 `sdk.session.command`。[E: packages/opencode/src/acp/service.ts:546] [E: packages/opencode/src/acp/service.ts:551]
-4. `/compact` 是 special case，会调用 `sdk.session.summarize`。[E: packages/opencode/src/acp/service.ts:570] [E: packages/opencode/src/acp/service.ts:574]
-5. 普通 prompt、已知 command 和 `/compact` 结束后都会 `sendUsageUpdate`，再构造 `promptResponse`。`UsageService.buildUsage` 把 cache write 算进 `totalTokens`，并在非零时暴露 `cachedWriteTokens`。[E: packages/opencode/src/acp/service.ts:542] [E: packages/opencode/src/acp/service.ts:566] [E: packages/opencode/src/acp/service.ts:588] [E: packages/opencode/src/acp/service.ts:846] [E: packages/opencode/src/acp/usage.ts:90] [E: packages/opencode/src/acp/usage.ts:98] [E: packages/opencode/src/acp/usage.ts:101]
-
-### MCP server 转换
-
-1. `registerMcpServers` 对 ACP session 的 MCP server list 去重，然后逐个调用 SDK MCP add API。[E: packages/opencode/src/acp/service.ts:1010] [E: packages/opencode/src/acp/service.ts:1026] [E: packages/opencode/src/acp/service.ts:1034]
-2. ACP MCP config 被映射成 opencode remote/local MCP config；remote 保留 url、headers，local 保留 command、environment。[E: packages/opencode/src/acp/service.ts:1065] [E: packages/opencode/src/acp/service.ts:1069] [E: packages/opencode/src/acp/service.ts:1075]
-3. 去重 key 由稳定 JSON string 生成，`stableStringify` 对 object key 排序。[E: packages/opencode/src/acp/service.ts:1061] [E: packages/opencode/src/acp/service.ts:1084]
-
-### Event 与 tool update
-
-1. `ACPEvent.Subscription` 跟踪 abort controller、shell output snapshots、tool start set、per-session idle waiters、permission handler。[E: packages/opencode/src/acp/event.ts:39] [E: packages/opencode/src/acp/event.ts:44]
-2. subscription 读取 `sdk.global.event`，把 payload 交给 `handle` 转成 ACP session update。[E: packages/opencode/src/acp/event.ts:153] [E: packages/opencode/src/acp/event.ts:163]
-3. `runUntilIdle(sessionId, request)` 先 `waitUntilConnected`，再登记 idle waiter，执行 request，然后 await `session.status === "idle"`。`handle` 按序处理 events，idle 只在 `session.status` 到达时 resolve，所以 prompt RPC 会在 updates drain 完后才返回。[E: packages/opencode/src/acp/event.ts:74] [E: packages/opencode/src/acp/event.ts:85] [E: packages/opencode/src/acp/event.ts:93] [E: packages/opencode/src/acp/event.ts:96] [E: packages/opencode/src/acp/event.ts:184]
-4. `message.part.updated` 中 tool part 被交给 `ACPTool`；pending state 生成 `ToolCall`，running/completed/error state 生成 `ToolCallUpdate`。[E: packages/opencode/src/acp/event.ts:191] [E: packages/opencode/src/acp/tool.ts:124] [E: packages/opencode/src/acp/tool.ts:140]
-5. reasoning replay / live thought delta 的 ACP `messageId` 用 **part id**，不是 assistant message id：replay 里 `part.type === "reasoning"` 时写 `part.id`；live `agent_thought_chunk` 写 `props.partID`。普通 text chunk 仍用 `message.info.id` / `props.messageID`。[E: packages/opencode/src/acp/event.ts:137] [E: packages/opencode/src/acp/event.ts:236] [E: packages/opencode/src/acp/event.ts:251]
-6. running 的 `bash` tool 才会取 `shellOutputSnapshot`；相同 output 用本地 map 去重后发 `tool_call_update`。`part.tool === "shell"` 不走这条 snapshot 路径。[E: packages/opencode/src/acp/event.ts:344] [E: packages/opencode/src/acp/event.ts:346] [E: packages/opencode/src/acp/event.ts:361]
-7. `UsageService.contextTokens` 把 `tokens.input + cache.read + cache.write` 当作 used context；`usage_update.used` 走这条路径，不再只计 cache read。[E: packages/opencode/src/acp/usage.ts:86] [E: packages/opencode/src/acp/usage.ts:87] [E: packages/opencode/src/acp/usage.ts:214]
-8. `ACPTool.toToolKind` 把 bash/shell 归为 execute，把 webfetch 归为 fetch，把 edit/apply_patch/patch/write 归为 edit，把 grep/glob/context 等归为 search。[E: packages/opencode/src/acp/tool.ts:38] [E: packages/opencode/src/acp/tool.ts:46] [E: packages/opencode/src/acp/tool.ts:49] [E: packages/opencode/src/acp/tool.ts:55]
+- **权限（`permission.ts`）**：`permissionPreviews()` 对 `patch` 直接从原始 `hunks` + `Patch.derive()` 计算 diff（因 Core 展示 diff 裁过缩进会导致 `applyPatch` 失败），其他文件工具从 `metadata.files` 反向/正向应用补丁；完成态 `withCompletedDiffs()` 跳过 `execute`（同一脚本可能多次改同一文件）[E: packages/cli/src/acp/permission.ts:90-146]。仅当 `save` 非空时提供 `allow_always` 选项 [E: packages/cli/src/acp/permission.ts:74]。
+- **表单（`elicitation.ts`）**：仅当客户端支持 `elicitation.form` 且 `metadata.kind` 为 `"question"` 或 `"websearch.provider"` 时尝试转换；屏蔽含 `password|secret|token|api[_ -]?key|credential|private[_ -]?key` 的非选择/允许自定义输入字段（带选项且含敏感词的 `custom` 会被降级为 `custom: false`）；拒绝含 `external`、`when` 条件、无默认值的隐藏必填项，或 `custom` 与 `required` / 键名 `<key>_custom` 冲突的字段 [E: packages/cli/src/acp/elicitation.ts:19-63] [E: packages/cli/src/acp/elicitation.ts:113-142]。若无法展示且属于 `question`，携带 `UnshownQuestionMessage` 取消表单让模型继续而非中断回合 [E: packages/cli/src/acp/elicitation.ts:35-69]。
 
 ## 设计动机与权衡
 
-ACP bridge 复用 V1 opencode server host 和 SDK client，而不是直接调用 core V2 runner。[I] 这个判断来自 CLI handler 启动 `Server.listen` 后创建 `createOpencodeClient` client，并把 ACP service 的 `sdk` 依赖传入。[E: packages/opencode/src/cli/cmd/acp.ts:25] [E: packages/opencode/src/cli/cmd/acp.ts:27] [E: packages/opencode/src/acp/service.ts:75]
+- **`ACPConnection.Responded` 栅栏**：避免 `available_commands_update` 或 `followBackground` 通知抢在 `session/new` / `session/prompt` 自身 JSON-RPC 响应之前抵达客户端，导致客户端状态机乱序 [E: packages/cli/src/acp/connection.ts:36-44] [E: packages/cli/src/acp/sessions.ts:206-209]。
+- **共享 `seen` + 最近 listener 投影**：当客户端同时 attach 了父会话与子会话时，避免同一个子代理的权限请求在两处重复弹窗 [E: packages/cli/src/acp/turn.ts:132-145] [E: packages/cli/src/acp/turn.ts:213-226]。
+- **拒绝表单采集凭据**：ACP `form` mode 不具备加密/隐藏输入语义，因此 `elicitation.ts` 宁可降级或取消也不透出密钥输入框 [E: packages/cli/src/acp/elicitation.ts:19-21]。
+- **`execute` 跳过完成态 diff 重建**：脚本内可能多次编辑同一文件，用磁盘最终状态反推每次修改会产生失真预览 [E: packages/cli/src/acp/permission.ts:95]。
 
-Directory snapshot 把 provider/model/agent/command 聚合成 ACP client 可消费的能力列表，减少 client 多次 round-trip。[I] snapshot builder 并行加载 provider、agent、default agent、command、default model，然后构造统一 snapshot。[E: packages/opencode/src/acp/directory.ts:120] [E: packages/opencode/src/acp/directory.ts:62]
+## Gotchas
 
-permission bridge 把 opencode permission ask 变成 ACP `requestPermission`，并用 per-session queue 防止多个 permission prompt 相互覆盖。[E: packages/opencode/src/acp/permission.ts:20] [E: packages/opencode/src/acp/permission.ts:39]
-
-## 易踩坑
-
-- `opencode acp` 是 V1 yargs CLI 命令；`packages/cli` 的新 host binary 名是 `lildax`。[E: packages/opencode/src/cli/cmd/acp.ts:9] [I]
-- ACP protocol transport 走 stdio + NDJSON stream；CLI 同时会启动本地 opencode HTTP server 供 SDK client 调用。[E: packages/opencode/src/cli/cmd/acp.ts:25] [E: packages/opencode/src/cli/cmd/acp.ts:55]
-- `cancel` 在 agent method table 中是 notification，不计入 12 个 request/response RPC。[E: packages/opencode/src/acp/agent.ts:83]
-- ACP session snapshot store 是内存 map；`loadSession`/`resumeSession` 使用 SDK `session.get` 和 `session.messages` 读取既有 session，但 ACP snapshot 本身不是 durable store。恢复顺序是 durable session 字段先于 message history。[E: packages/opencode/src/acp/session.ts:100] [E: packages/opencode/src/acp/service.ts:297] [E: packages/opencode/src/acp/service.ts:301] [E: packages/opencode/src/acp/service.ts:1120]
-- effort 的 `"default"` 是持久化哨兵，不是 variants map 里必须存在的 key；把它当成非法 effort 会让 `setSessionConfigOption` 误报 `InvalidEffortError`。[E: packages/opencode/src/acp/service.ts:930] [E: packages/opencode/src/acp/service.ts:438]
-- prompt content 支持 text、image、resource_link、resource text/file 等块；Zed 的 `zed://` link 会被转换成 file path 资源。[E: packages/opencode/src/acp/content.ts:31] [E: packages/opencode/src/acp/content.ts:173]
-- `prompt` / `session.command` / `session.summarize` 都先 `runUntilIdle` 再返回 `end_turn`；没有 event subscription 时 `runUntilIdle` 退化成直接执行 request。[E: packages/opencode/src/acp/service.ts:91] [E: packages/opencode/src/acp/service.ts:92] [E: packages/opencode/src/acp/event.ts:74]
+- `ACP` `prompt` 遇到 `command`（非 `compact`）时不会等待 `session.inbox.delivered` 匹配而是提交后立即返回 `"succeeded"` [E: packages/cli/src/acp/turn.ts:452-454] [E: packages/cli/src/acp/turn.ts:552-559]。
+- `ACPDirectories.rules()` 会同时对原始拼写路径和 `FSUtil.resolve` 真实路径生成 `external_directory` 放行规则（且拒绝含 `*`/`?` 的目录）[E: packages/cli/src/acp/directories.ts:16-22] [E: packages/cli/src/acp/directories.ts:71-75]。
+- `ACPSessions` 仅在 `catalog.commands` 变化时重发 `available_commands_update`，未把 `skills` 单独加入该比较条件 [E: packages/cli/src/acp/sessions.ts:161]。
+- `ACPCompaction` 在客户端不支持 `session.compaction` 时降级为 `session_info_update._meta["opencode/compaction"]`；在子会话且客户端未开启 `childSessionUpdates` 时也会避免发送标准压缩更新以免被误认为父会话压缩 [E: packages/cli/src/acp/compaction.ts:36-41] [E: packages/cli/src/acp/compaction.ts:104-114]。
 
 ## Sources
 
-- packages/opencode/src/acp/service.ts
-- packages/opencode/src/acp/agent.ts
-- packages/opencode/src/acp/tool.ts
-- packages/opencode/src/acp/session.ts
-- packages/opencode/src/acp/event.ts
-- packages/opencode/src/acp/content.ts
-- packages/opencode/src/acp/permission.ts
-- packages/opencode/src/acp/directory.ts
-- packages/opencode/src/acp/config-option.ts
-- packages/opencode/src/acp/usage.ts
-- packages/opencode/src/cli/cmd/acp.ts
-- packages/opencode/package.json
+- `packages/cli/src/acp/agent.ts`
+- `packages/cli/src/acp/capabilities.ts`
+- `packages/cli/src/acp/catalog.ts`
+- `packages/cli/src/acp/child.ts`
+- `packages/cli/src/acp/client.ts`
+- `packages/cli/src/acp/compaction.ts`
+- `packages/cli/src/acp/config-option.ts`
+- `packages/cli/src/acp/connection.ts`
+- `packages/cli/src/acp/content.ts`
+- `packages/cli/src/acp/directories.ts`
+- `packages/cli/src/acp/elicitation.ts`
+- `packages/cli/src/acp/error.ts`
+- `packages/cli/src/acp/permission.ts`
+- `packages/cli/src/acp/prompt.ts`
+- `packages/cli/src/acp/replay.ts`
+- `packages/cli/src/acp/service.ts`
+- `packages/cli/src/acp/sessions.ts`
+- `packages/cli/src/acp/tool.ts`
+- `packages/cli/src/acp/translate.ts`
+- `packages/cli/src/acp/turn.ts`
 
 ## 相关
 
-- cli.opencode-yargs
-- sdk.overview
+- [CLI 命令列表](../../surface/cli/commands.md)
+- [HTTP Server](../server/http-server.md)
+- [Question / Form](question.md)
+- [Permissions v2](../execution/permissions-v2.md)
+- [MCP Client](mcp-client.md)
+- [Compaction](../session-v2/compaction.md)
+- [Subagents & Background](../session-v2/subagents-background.md)

@@ -1,82 +1,120 @@
 ---
 id: tui.keybindings
-title: TUI Keybindings 与 mode stack
+title: Keymap、快捷键配置与命令面板
 kind: subsystem
 tier: T2
 v: na
-source: [packages/tui/src/keymap.tsx, packages/tui/src/config/keybind.ts]
-symbols: [registerOpencodeKeymap, createOpencodeModeStack, TuiKeybind.Definitions, TuiKeybind.CommandMap]
-related: [ref.keybinds, tui.dialog-kit, tui.prompt]
+source:
+  - packages/tui/src/context/keymap.tsx
+  - packages/tui/src/config/keybind.ts
+  - packages/tui/src/component/command-palette.tsx
+  - packages/tui/src/app.tsx
+symbols: [Keymap, COMMAND_PALETTE_COMMAND, TuiKeybind, Definitions, LeaderDefault, BindingValueSchema, CommandPaletteDialog]
+related: [tui.architecture, tui.dialog-kit, tui.prompt, tui.feature-plugins, config.tui, ref.keybinds, tui.cli-rs]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> TUI keybinding 层把 opencode command ids 映射到 `@opentui/keymap`：默认 leader 是 `ctrl+x`，mode stack 用 keymap data field 控制 layer 可见性，完整绑定细表在 `ref.keybinds`。
+> TUI 快捷键系统构建在 `@opentui/keymap` `0.9.18`（及 Solid 绑定 `@opentui/keymap/solid`）之上，`packages/tui/src/context/keymap.tsx` 统一封装输入模式栈、Leader 序列（默认 `ctrl+x`、`2000ms` 超时）、命令层稳定化与 Textarea 键位桥接；`TuiKeybind.Definitions` 定义了 `253` 条命名快捷键，`CommandPaletteDialog` 则聚合所有 `palette: true` 命令、设置项与按 ID 实时检索的会话 [E: package.json:72] [E: packages/tui/src/context/keymap.tsx:100] [E: packages/tui/src/config/keybind.ts:43] [E: packages/tui/src/component/command-palette.tsx:24]。
 
 ## 能回答的问题
 
-- Keybinding config schema 接受哪些写法？
-- leader token、mode stack、managed textarea layer 怎么接入 OpenTUI keymap？
-- `Definitions` 与 `CommandMap` 为什么分开？
-- 为什么 dialog/autocomplete/prompt 要 push 临时 mode？
-- 终端 suspend disabled 时为什么会改写 `ctrl+z`？
+- `Keymap.Provider` 注册了哪些 `@opentui/keymap` 插件与扩展（如别名展开、Leader 序列、`key:after` 拦截）？
+- `Keymap.createLayer()` 如何区分 `mode: "global"` 与局部输入模式（`base` / `modal` / `autocomplete`），并避免每次响应式重算重建命令对象？
+- `TuiKeybind.Definitions` 的默认快捷键 Schema 支持哪些写法（字符串、对象、数组、`false`/`"none"`）？
+- `CommandPaletteDialog` 除了注册命令外还展示哪两类结果（设置项与直搜会话）？
+- `TextareaBindings` 为何单独桥接 37 个编辑器命令？
 
-## Config schema
+## 职责边界
 
-`BindingValueSchema` 接受 `false`、`"none"`、单个 binding item 或 binding item array；binding item 可以是 string、KeyStroke object，或带 `key/event/preventDefault/fallthrough` 的 binding object。[E: packages/tui/src/config/keybind.ts:8] [E: packages/tui/src/config/keybind.ts:19] [E: packages/tui/src/config/keybind.ts:20] [E: packages/tui/src/config/keybind.ts:21] [E: packages/tui/src/config/keybind.ts:22] [E: packages/tui/src/config/keybind.ts:27] [E: packages/tui/src/config/keybind.ts:29] [E: packages/tui/src/config/keybind.ts:30] [E: packages/tui/src/config/keybind.ts:31] [E: packages/tui/src/config/keybind.ts:32] `LeaderDefault` 是 `ctrl+x`。[E: packages/tui/src/config/keybind.ts:41]
+- **所属层**：客户端输入分发与命令注册层（`v: na`）。全量键位默认表见 [ref.keybinds](../../reference/keybinds.md)，配置文件写法见 [config.tui](../../surface/config/tui.md)。
+- **全局与局部解耦**：`Keymap` 既接收宿主 `App()` / `SessionFrame` / `Dialog` 注册的层，也经 `Plugin.Context.keymap` 暴露给内置与外部 TUI 插件（见 [tui.feature-plugins](./feature-plugins.md) 和 [plugin-api.tui](../../surface/plugin-api/tui.md)）。
 
-`Definitions` 是 config-facing key 名和默认 binding/description 的表；当前源码从 `leader` 开始，覆盖 app、diff、editor/theme/sidebar/session、model/provider/agent、message scrolling、prompt/input/history、dialog/autocomplete/permission、terminal、tips/plugin/which-key 等分组。[E: packages/tui/src/config/keybind.ts:45] [E: packages/tui/src/config/keybind.ts:240] `CommandMap` 把这些 config-facing snake_case keys 映射到 runtime command ids，例如 `command_list -> command.palette.show`、`session_compact -> session.compact`、`input_submit -> input.submit`。[E: packages/tui/src/config/keybind.ts:256] [E: packages/tui/src/config/keybind.ts:266] [E: packages/tui/src/config/keybind.ts:306] [E: packages/tui/src/config/keybind.ts:366]
+## 关键文件
 
-`parse()` 会拒绝 unknown key，然后对每个 Definition 使用 override 或 default 进行 Schema decode。[E: packages/tui/src/config/keybind.ts:449] [E: packages/tui/src/config/keybind.ts:455] [E: packages/tui/src/config/keybind.ts:449] [E: packages/tui/src/config/keybind.ts:455]
+| 文件 | 角色 |
+| --- | --- |
+| `packages/tui/src/context/keymap.tsx` | 532 行 `Keymap` 门面：`Provider`、`TextareaBindings`、`createLayer()`、`use()`、命令对象稳定化 [E: packages/tui/src/context/keymap.tsx:66] [E: packages/tui/src/context/keymap.tsx:464] |
+| `packages/tui/src/config/keybind.ts` | 373 行 `TuiKeybind`：Effect `BindingValueSchema`、`LeaderDefault = "ctrl+x"` 与 `253` 条 `Definitions` [E: packages/tui/src/config/keybind.ts:28] |
+| `packages/tui/src/component/command-palette.tsx` | 159 行 `CommandPaletteDialog`：汇总命令、设置项与按 ID 远端/本地查会话 [E: packages/tui/src/component/command-palette.tsx:24] |
+| `packages/tui/src/app.tsx` | 注册 `appCommands`、选区最高优先级拦截器（`priority: 101`）与受 `media.viewer()` 门控的绑定层 [E: packages/tui/src/app.tsx:609] [E: packages/tui/src/app.tsx:1371] |
 
-## Runtime registration
+## 数据模型
 
-`registerOpencodeKeymap(keymap, renderer, config)` 是 app root 调用的全局 keymap installer。[E: packages/tui/src/keymap.tsx:214] [I] 它创建 opencode mode stack，注册 comma bindings、key aliases、base layout fallback、timed leader、escape clears pending sequence、backspace pops pending sequence，并为 focused managed textarea 注册 input commands。[E: packages/tui/src/keymap.tsx:215] [E: packages/tui/src/keymap.tsx:216] [E: packages/tui/src/keymap.tsx:217] [E: packages/tui/src/keymap.tsx:218] [E: packages/tui/src/keymap.tsx:221] [E: packages/tui/src/keymap.tsx:227] [E: packages/tui/src/keymap.tsx:228] [E: packages/tui/src/keymap.tsx:229]
+### 模块扩展（`@opentui/keymap` `Command`）
 
-key aliases 把 `enter` 转 `return`、`esc` 转 `escape`、`pgdown` 转 `pagedown`、`pgup` 转 `pageup`；format helpers 再把 output display 中的 `pageup/pagedown/delete/meta` 显示成 `pgup/pgdn/del/alt` 等更短标签。[E: packages/tui/src/keymap.tsx:113] [E: packages/tui/src/keymap.tsx:114] [E: packages/tui/src/keymap.tsx:115] [E: packages/tui/src/keymap.tsx:116] [E: packages/tui/src/keymap.tsx:196] [E: packages/tui/src/keymap.tsx:197] [E: packages/tui/src/keymap.tsx:198] [E: packages/tui/src/keymap.tsx:201]
+`keymap.tsx` 通过 TypeScript module augmentation 给 `@opentui/keymap` 的 `Command` 增加两个可选字段：`opencode?: KeymapCommand` 与 `slash?: { name: string; aliases?: string[]; arguments?: true }`，让 slash 命令与命令面板复用同一份命令注册源 [E: packages/tui/src/context/keymap.tsx:32]。
 
-`inputCommands` 是 managed textarea layer 的 allowlist，包含 movement、selection、delete、undo/redo、word movement、select all、submit 等 input command ids。[E: packages/tui/src/keymap.tsx:136] [E: packages/tui/src/keymap.tsx:173] managed layer 只在 `renderer.currentFocusedEditor` 是 `TextareaRenderable` 且不是 `InputRenderable` 时启用。[E: packages/tui/src/keymap.tsx:175] [E: packages/tui/src/keymap.tsx:177] [E: packages/tui/src/keymap.tsx:229] [E: packages/tui/src/keymap.tsx:231]
+### `BindingValueSchema`
 
-## Mode stack
+每条配置项接受以下值之一 [E: packages/tui/src/config/keybind.ts:8]：
 
-`createOpencodeModeStack()` 在 keymap data 上设置 `opencode.mode = "base"`，并注册 custom layer field `mode(value, ctx)`，要求 ctx data 中的 mode 等于 layer 声明值。[E: packages/tui/src/keymap.tsx:53] [E: packages/tui/src/keymap.tsx:54] [E: packages/tui/src/keymap.tsx:56] [E: packages/tui/src/keymap.tsx:58] `push(mode)` 会压入带 Symbol id 的 stack item，返回 disposer；disposer 只移除自己的 entry，然后把当前 mode 更新为 stack top 或 base。[E: packages/tui/src/keymap.tsx:66] [E: packages/tui/src/keymap.tsx:73] [E: packages/tui/src/keymap.tsx:75] [E: packages/tui/src/keymap.tsx:77] [E: packages/tui/src/keymap.tsx:83] [E: packages/tui/src/keymap.tsx:84] [E: packages/tui/src/keymap.tsx:85]
+- `false` 或 `"none"`：显式解绑。
+- 字符串（支持逗号分隔多绑定，如 `"ctrl+c,ctrl+d,<leader>q"`）。
+- `KeyStroke` 对象（`{ name, ctrl?, shift?, meta?, super?, hyper? }`）。
+- `BindingObject`（`{ key, event?: "press" | "release", preventDefault?, fallthrough?, ... }`）。
+- 以上单条元素的数组。
 
-Autocomplete popup 显示时 push `autocomplete` mode；Dialog stack 非空时 push `modal` mode；这使 base prompt/session bindings 不会抢走 popup/modal 的快捷键。[E: packages/tui/src/component/prompt/autocomplete.tsx:109] [E: packages/tui/src/component/prompt/autocomplete.tsx:111] [E: packages/tui/src/ui/dialog.tsx:81] [E: packages/tui/src/ui/dialog.tsx:83] [I]
+## 控制流
 
-## Config resolve
+### 1. `Keymap.Provider` 初始化扩展链
 
-TUI config `Info` 包含 `keybinds?: TuiKeybind.KeybindOverrides`、`leader_timeout?: LeaderTimeout`、`mouse?: boolean` 等字段。[E: packages/tui/src/config/index.tsx:61] [E: packages/tui/src/config/index.tsx:64] [E: packages/tui/src/config/index.tsx:67] [E: packages/tui/src/config/index.tsx:74] `resolve(input, options)` 会先复制 keybind overrides；如果 host 禁用 terminal suspend，就把 `terminal_suspend` 设 `"none"`，并在用户未覆盖 `input_undo` 时把 `ctrl+z` 加进 input undo binding。[E: packages/tui/src/config/index.tsx:102] [E: packages/tui/src/config/index.tsx:103] [E: packages/tui/src/config/index.tsx:104] [E: packages/tui/src/config/index.tsx:105] [E: packages/tui/src/config/index.tsx:106] [E: packages/tui/src/config/index.tsx:107]
+在 `createDefaultOpenTuiKeymap(renderer)` 上按顺序挂载 7 组 addon/拦截器 [E: packages/tui/src/context/keymap.tsx:69]：
 
-最终 resolved config 用 `createBindingLookup(toBindingConfig(parse(keybinds)), { commandMap, bindingDefaults })`，并填充 `leader_timeout` 默认 2000、`mouse` 默认 true。[E: packages/tui/src/config/index.tsx:123] [E: packages/tui/src/config/index.tsx:124] [E: packages/tui/src/config/index.tsx:125] [E: packages/tui/src/config/index.tsx:127] [E: packages/tui/src/config/index.tsx:128]
+1. `registerCommaBindings(keymap)`（逗号分隔多绑定）。
+2. 自定义 binding expander：把别名 `enter→return`、`esc→escape`、`pgdown→pagedown`、`pgup→pageup` 归一化 [E: packages/tui/src/context/keymap.tsx:83]。
+3. `registerBaseLayoutFallback(keymap)`（非美式键盘布局回退）。
+4. `registerEscapeClearsPendingSequence(keymap)`（`Escape` 清空未完结按键序列）。
+5. `registerBackspacePopsPendingSequence(keymap)`（`Backspace` 退回序列上一步）。
+6. `registerEditBufferCommands(keymap, renderer)` 与 `registerTextareaMappingSuspension(keymap, renderer)`。
+7. 若配置了 `leader`（默认 `"ctrl+x"`），注册 `registerTimedLeader()`（超时取 `config.leader?.timeout ?? config.leader_timeout ?? 2000` ms），并追加 `key:after` 拦截器：当 `sequence-miss` 且首键 token 为 `"leader"` 时调用 `context.consume()`，防止失败的 leader 组合把末键字符敲进输入框 [E: packages/tui/src/context/keymap.tsx:100]。
 
-## Slash commands 与 command palette
+### 2. 命令层装配与稳定化（`createLayer`）
 
-`useCommandSlashes()` 从 keymap 中读取 reachable 且 namespace 为 `palette` 的 command entries，过滤 hidden 和 command palette 本身；有 `slashName` 的 command 会映射成 `/name` entry，aliases 映射成 `/alias`，onSelect dispatch 原 command。[E: packages/tui/src/keymap.tsx:260] [E: packages/tui/src/keymap.tsx:264] [E: packages/tui/src/keymap.tsx:265] [E: packages/tui/src/keymap.tsx:266] [E: packages/tui/src/keymap.tsx:49] [E: packages/tui/src/keymap.tsx:50] [E: packages/tui/src/keymap.tsx:276] [E: packages/tui/src/keymap.tsx:283] [E: packages/tui/src/keymap.tsx:284] [E: packages/tui/src/keymap.tsx:286]
+- **交互域隔离**：`createLayer()` 读取外层 `useInteractivity()`；当所在面板失活时整层自动 `enabled: false` [E: packages/tui/src/context/keymap.tsx:224]。
+- **模式默认**：除显式 `mode: "global"` 外，其余层默认归入 `MODE.base`（`"base"`）[E: packages/tui/src/context/keymap.tsx:43] [E: packages/tui/src/context/keymap.tsx:234]。弹窗与自动补全通过 `keymap.mode.push("autocomplete")` / `mode: "modal"` 抢占按键 [E: packages/tui/src/component/prompt/autocomplete.tsx:128]。
+- **对象稳定化**：`stable` Map 按 `command.id` 缓存命令对象；`sameData()` 只比对非函数字段，函数闭包则原地 `Object.assign` 更新，避免 Solid 响应式重算导致 `@opentui/keymap` 反复重建整层 [E: packages/tui/src/context/keymap.tsx:229] [E: packages/tui/src/context/keymap.tsx:285]。
+- **绑定回退优先级**：命名命令若 `bind !== false`，优先使用 `config.keybinds.get(command.id)` 的用户/默认配置；无配置项时才回退到 `command.bind` 字符串 [E: packages/tui/src/context/keymap.tsx:274]。
 
-Session screen 和 Prompt 都把自己的 commands 注册到 namespace `palette`；slash autocomplete 调 `useCommandSlashes()`，因此可以混合全局/session/prompt commands。[E: packages/tui/src/routes/session/index.tsx:1089] [E: packages/tui/src/routes/session/index.tsx:1098] [E: packages/tui/src/routes/session/index.tsx:1102] [E: packages/tui/src/component/prompt/index.tsx:557] [E: packages/tui/src/component/prompt/index.tsx:562] [E: packages/tui/src/component/prompt/index.tsx:563] [E: packages/tui/src/component/prompt/autocomplete.tsx:447] [I]
+### 3. `CommandPaletteDialog` 检索聚合
+
+打开命令面板（默认 `ctrl+p`、`ctrl+shift+p`、`super+k`）时 [E: packages/tui/src/config/keybind.ts:57]：
+
+- **空查询**：先列 `suggested: true` 的推荐项（分类标为 `"Suggested"`），再列全部 `palette: true` 命令（排除自身 `command.palette.show`）[E: packages/tui/src/component/command-palette.tsx:94] [E: packages/tui/src/component/command-palette.tsx:126]。
+- **有查询**：合并三路结果——① `sessionOptions()`（把输入解析为 session ID 或本地匹配后，未缓存时调用 `client.api.session.get` 远程查询）、② 全部命令、③ `DialogConfig` 导出的全部 `settings`（可直接跳进对应设置项）[E: packages/tui/src/component/command-palette.tsx:34] [E: packages/tui/src/component/command-palette.tsx:114]。
+- 过滤阈值固定 `filterThreshold={0.7}`，开启 `searchInTitle` 与 `flat={true}` [E: packages/tui/src/component/command-palette.tsx:142]。
+
+### 4. `TextareaBindings`
+
+`TextareaBindings` 仅当 `renderer.currentFocusedEditor` 是 `TextareaRenderable` 且**不是**单行 `InputRenderable` 时启用，通过 `createTextareaBindings()` 把 `37` 个 `input.*` 快捷键映射到编辑器动作 [E: packages/tui/src/context/keymap.tsx:133]。
 
 ## 设计动机与权衡
 
-用 `Definitions` 表示用户配置面、用 `CommandMap` 表示 runtime command ids，使 config key 可以稳定为 snake_case，同时内部 command namespace 可保持 dot notation。[E: packages/tui/src/config/keybind.ts:45] [E: packages/tui/src/config/keybind.ts:256] [I] mode stack 选择 stack/disposer 模型，是为了让 autocomplete、modal、plugin mode 等临时 layer 可嵌套并按 cleanup 顺序恢复 base mode。[E: packages/tui/src/keymap.tsx:62] [E: packages/tui/src/keymap.tsx:80] [I]
+- **保留已废弃键位名**：`TuiKeybind.Definitions` 刻意保留 `diff.toggle`/`diff.expand`/`session.share`/`session.unshare`/`model.dialog.usage` 等已移除功能键位（默认 `"none"` 并标注 Deprecated），避免旧用户 `cli.json` 触发严格校验报错 [E: packages/tui/src/config/keybind.ts:75] [E: packages/tui/src/config/keybind.ts:128] [E: packages/tui/src/config/keybind.ts:166]。
+- **Leader 失败吞键**：宁可吞掉无效的 `<leader>z` 也不让 `"z"` 漏入代码编辑器或提示框，保证误触快捷键不会污染输入草稿 [E: packages/tui/src/context/keymap.tsx:107]。
 
 ## Gotcha
 
-- 用户提示里提到约 230 binds；当前源码 `Definitions` 从 line 45 到 237，实际 key 名数量应以 `Object.keys(Definitions)` 为准，完整细表归档在 `ref.keybinds`。[E: packages/tui/src/config/keybind.ts:45] [E: packages/tui/src/config/keybind.ts:240] [I]
-- `@opentui/keymap` 的 binding parser、sequence resolver 和 layer internals 是 external dependency，不在 opencode repo；本页只核 opencode 注册哪些 addons 和如何使用 API。[E: packages/tui/src/keymap.tsx:9] [E: packages/tui/src/keymap.tsx:10] [U]
+- `app.exit` 层仅在提示框未聚焦或当前输入为空时生效；非空输入按 `ctrl+c` 会先走 `prompt.clear` 清空输入 [E: packages/tui/src/app.tsx:1395]。
+- `dispatch(id, input)` 通过闭包变量 `invocation` 暂存 `input` 参数并在 `finally` 中恢复，支持在一次命令调用内部同步传参而不污染 `@opentui/keymap` 的签名 [E: packages/tui/src/context/keymap.tsx:70]。
+- `command.suggested` 支持布尔值或返回布尔值的函数（如 `"session.list"` 仅在已有会话时推荐，`"provider.connect"` 仅在未连接时推荐）[E: packages/tui/src/component/command-palette.tsx:17] [E: packages/tui/src/app.tsx:819] [E: packages/tui/src/app.tsx:1066]。
 
 ## Sources
 
-- `packages/tui/src/keymap.tsx`
+- `package.json`
+- `packages/tui/src/context/keymap.tsx`
 - `packages/tui/src/config/keybind.ts`
-- `packages/tui/src/config/index.tsx`
+- `packages/tui/src/component/command-palette.tsx`
 - `packages/tui/src/component/prompt/autocomplete.tsx`
-- `packages/tui/src/ui/dialog.tsx`
-- `packages/tui/src/routes/session/index.tsx`
-- `packages/tui/src/component/prompt/index.tsx`
+- `packages/tui/src/app.tsx`
 
 ## 相关
 
-- `ref.keybinds`：完整 keybind default/description/command id 表。
-- `tui.dialog-kit`：modal mode 与 dialog select bindings。
-- `tui.prompt`：prompt/input/autocomplete bindings。
+- [tui.architecture](./architecture.md)
+- [tui.dialog-kit](./dialog-kit.md)
+- [tui.prompt](./prompt.md)
+- [tui.feature-plugins](./feature-plugins.md)
+- [config.tui](../../surface/config/tui.md)
+- [ref.keybinds](../../reference/keybinds.md)
+- [tui.cli-rs](./cli-rs.md)

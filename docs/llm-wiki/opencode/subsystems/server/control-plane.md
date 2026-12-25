@@ -1,131 +1,130 @@
 ---
 id: server.control-plane
-title: Control Plane
+title: Control Plane：Workerd 宿主、Hibernation 机器链路、插件 RPC 与 Browser Tunnel
 kind: subsystem
 tier: T2
-v: shared
+v: v2
 source:
-  - packages/opencode/src/control-plane/types.ts
-  - packages/opencode/src/control-plane/adapters/index.ts
-  - packages/opencode/src/control-plane/adapters/worktree.ts
-  - packages/opencode/src/control-plane/workspace.ts
-  - packages/core/src/control-plane/move-session.ts
-  - packages/core/src/integration.ts
-  - packages/core/src/credential.ts
-  - packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts
-  - packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts
-  - packages/opencode/src/server/routes/instance/httpapi/handlers/control-plane.ts
-  - packages/opencode/src/server/shared/workspace-routing.ts
-  - packages/opencode/src/server/proxy-util.ts
-  - packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts
-  - packages/opencode/src/server/routes/instance/httpapi/middleware/workspace-routing.ts
+  - packages/server/src/workerd.ts
+  - packages/server/src/workerd-machine-link.ts
+  - packages/sdk/src/workerd.ts
+  - packages/core/src/rpc.ts
+  - packages/core/src/experimental/browser-tunnel.ts
 symbols:
-  - Workspace
-  - WorkspaceAdapter
-  - WorktreeAdapter
-  - MoveSession
-  - Integration
-  - Credential
+  - ServerWorkerd
+  - WorkerdMachineLink
+  - OpenCodeWorkerd
+  - Rpc
+  - BrowserTunnelGateway
+  - MAX_WS_FRAME_BYTES
 related:
-  - execution.worktree
-  - model-layer.credential-v2
-  - integrations.integration-v2
+  - server.http-server
+  - server.embedded-public-api
+  - execution.machines-environments
+  - integrations.artifacts-automations
+  - integrations.image
+  - server.plugin-system
+  - tool.browser
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> `server.control-plane` 描述 workspace adapter orchestration、remote workspace sync/session warp，以及 V2 core 的 `MoveSession`。
+> OpenCode 2.x 的控制面基础设施由四块组成：`ServerWorkerd` 与 `OpenCodeWorkerd`（在 Cloudflare Durable Object / workerd 上以零空闲成本运行完整服务端与 SQLite），`WorkerdMachineLink`（基于 `WebSocketPair` 与 WebSocket Hibernation 的加密机器链路托管），`Rpc`（Location 级插件自定义强类型 RPC 与 `rpc.<id>.<event>` 事件），以及 `BrowserTunnelGateway`（单次 30 秒升级票据与保留端口网关）。
 
-需要避免的命名陷阱: HEAD 已用 `packages/core/src/integration.ts` 的 `@opencode/v2/Integration` 承载 provider authentication registry；它不是 workspace remote connector，也不是 control-plane adapter。[E: packages/core/src/integration.ts:196][E: packages/core/src/integration.ts:221][E: packages/core/src/integration.ts:404][I]
+## 能回答的问题
 
-## V1
+- `ServerWorkerd.replacements()` 替换或禁用了哪些本地依赖，为何 `events.persist` 强制为 `true` 且 `keepWarm: 0`？
+- `WorkerdMachineLink` 如何在 Durable Object 休眠（hibernation）与唤醒间安全保存并恢复加密链路状态（2,048 字节附件限制、单实例 `claimed` 防 nonce 复用）？
+- `Rpc.Service` 如何校验 Standard Schema / Effect Schema / JSON Schema，以及如何把异常与 `rpc.<id>.<event>` 事件映射到 Location 总线？
+- `BrowserTunnelGateway` 如何签发与原子消费单次升级票据并维护本地保留端口集合？
 
-### Adapter contract
+## 职责边界
 
-`WorkspaceInfo` 包含 id、type、name、branch、directory、extra、projectID。[E: packages/opencode/src/control-plane/types.ts:7][E: packages/opencode/src/control-plane/types.ts:8][E: packages/opencode/src/control-plane/types.ts:9][E: packages/opencode/src/control-plane/types.ts:10][E: packages/opencode/src/control-plane/types.ts:11][E: packages/opencode/src/control-plane/types.ts:12][E: packages/opencode/src/control-plane/types.ts:13][E: packages/opencode/src/control-plane/types.ts:14] `Target` union 只有 local `{ type: "local"; directory }` 和 remote `{ type: "remote"; url; headers? }` 两类。[E: packages/opencode/src/control-plane/types.ts:30][E: packages/opencode/src/control-plane/types.ts:32][E: packages/opencode/src/control-plane/types.ts:33][E: packages/opencode/src/control-plane/types.ts:36][E: packages/opencode/src/control-plane/types.ts:37][E: packages/opencode/src/control-plane/types.ts:38] `WorkspaceAdapter` 方法是 configure、create、optional list、remove、target。[E: packages/opencode/src/control-plane/types.ts:46][E: packages/opencode/src/control-plane/types.ts:49][E: packages/opencode/src/control-plane/types.ts:50][E: packages/opencode/src/control-plane/types.ts:56][E: packages/opencode/src/control-plane/types.ts:57][E: packages/opencode/src/control-plane/types.ts:58]
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/server/src/workerd.ts` | workerd / Durable Object 运行时配置文件与 `fetch` + `alarm` 入口 | `ServerWorkerd.create`, `routes`, `serve`, `serverOptions`, `replacements`, `Handler` |
+| `packages/server/src/workerd-machine-link.ts` | workerd `WebSocketPair` 升级、Hibernation 附件持久化与唤醒恢复 | `WorkerdMachineLink.make`, `serve`, `carrier`, `isUpgrade`, `TAG`, `Hibernation` |
+| `packages/sdk/src/workerd.ts` | `@opencode/sdk/workerd` Promise 门面，整合 `OpenCode.Interface` + `fetch` + `alarm` + `Hibernation` | `OpenCodeWorkerd.create`, `CreateOptions`, `Interface` |
+| `packages/core/src/rpc.ts` | Location 级插件自定义 RPC 注册、调用、错误编解码与事件发布 | `Rpc.Service`, `define`, `eventDefinition`, `node` |
+| `packages/core/src/experimental/browser-tunnel.ts` | Global 级实验性浏览器隧道票据签发/单次消费与保留端口登记 | `BrowserTunnelGateway.Service`, `MAX_WS_FRAME_BYTES`, `node` |
 
-内建 adapter registry 只有 `worktree: WorktreeAdapter`。[E: packages/opencode/src/control-plane/adapters/index.ts:5][E: packages/opencode/src/control-plane/adapters/index.ts:6] `getAdapter` 先查 per-project custom map，再查 builtin；都没有就抛 unknown adapter error。[E: packages/opencode/src/control-plane/adapters/index.ts:11][E: packages/opencode/src/control-plane/adapters/index.ts:12][E: packages/opencode/src/control-plane/adapters/index.ts:15][E: packages/opencode/src/control-plane/adapters/index.ts:18] `registerAdapter(projectID, type, adapter)` 把 custom adapter 写入 project-scoped map。[E: packages/opencode/src/control-plane/adapters/index.ts:37][E: packages/opencode/src/control-plane/adapters/index.ts:38][E: packages/opencode/src/control-plane/adapters/index.ts:39][E: packages/opencode/src/control-plane/adapters/index.ts:40]
+## 1. Workerd 运行时 Profile（`ServerWorkerd`）
 
-`WorktreeAdapter` 配置 schema 包含 name、branch、directory。[E: packages/opencode/src/control-plane/adapters/worktree.ts:5][E: packages/opencode/src/control-plane/adapters/worktree.ts:6][E: packages/opencode/src/control-plane/adapters/worktree.ts:7][E: packages/opencode/src/control-plane/adapters/worktree.ts:8] 它的 `configure` 调 `svc.makeWorktreeInfo({ detached: true })`，`create` 调 `svc.createFromInfo(...)`，`list` 调 `svc.list()` 并映射成 type `worktree`，`target` 返回 local target。[E: packages/opencode/src/control-plane/adapters/worktree.ts:31][E: packages/opencode/src/control-plane/adapters/worktree.ts:35][E: packages/opencode/src/control-plane/adapters/worktree.ts:45][E: packages/opencode/src/control-plane/adapters/worktree.ts:50][E: packages/opencode/src/control-plane/adapters/worktree.ts:61][E: packages/opencode/src/control-plane/adapters/worktree.ts:67][E: packages/opencode/src/control-plane/adapters/worktree.ts:72][E: packages/opencode/src/control-plane/adapters/worktree.ts:89][E: packages/opencode/src/control-plane/adapters/worktree.ts:92][E: packages/opencode/src/control-plane/adapters/worktree.ts:93]
+### 服务替换矩阵（`ServerWorkerd.replacements`）
 
-### Workspace service
+| 原服务 | 替换 / 配置 | 原因 |
+|---|---|---|
+| `Database.node` | `sqliteLayer({ storage: options.storage })` | 使用 Durable Object 注入的 SQLite [E: packages/server/src/workerd.ts:172] |
+| `Identity.node` | `Identity.kvNode` | 节点密钥改存 KV [E: packages/server/src/workerd.ts:172] |
+| `MachinesFlag.node` | `MachinesFlag.inline(options.config?.content)` | 直接解析内联配置，避免唤醒休眠 socket 时启动 config Location 与空闲清扫定时器 [E: packages/server/src/workerd.ts:173-175] |
+| `Workspace.node` | `keepWarm: 0`, `pollInterval: null`, `storage.setAlarm` / `deleteAlarm` | 禁用后台轮询，改由 DO `alarm()` 休眠空闲远程工作区 [E: packages/server/src/workerd.ts:178-184] |
+| `EnvironmentHost` / `CrossSpawnSpawner` | `unavailableLayer` / `unavailableSpawnerLayer` | 无本地执行平面，裸 Location 报带类型错误 [E: packages/server/src/workerd.ts:190-191] |
+| `Npm` / `BlobStore` / `VideoGeneration` | `unsupportedLayer` | 无包安装与本地磁盘（`blobs/`）[E: packages/server/src/workerd.ts:189-192] |
+| `ConfigPluginSource` | `ConfigPluginSource.empty` | 仅预编译插件（内置 + SDK），禁止磁盘扫描/npm 安装 [E: packages/server/src/workerd.ts:195] |
+| `Image.node` | 可选 `Image.configured(options.image)` | 注入宿主缩放器（如 Cloudflare Images）；缺省时报 `ResizerUnavailableError` 并原图透传 [E: packages/server/src/workerd.ts:92] [E: packages/server/src/workerd.ts:195] |
 
-`Workspace` service tag 是 `@opencode/Workspace`，接口包含 create、sessionWarp、list、syncList、get、remove、status、isSyncing、waitForSync、startWorkspaceSyncing。[E: packages/opencode/src/control-plane/workspace.ts:131][E: packages/opencode/src/control-plane/workspace.ts:132][E: packages/opencode/src/control-plane/workspace.ts:133][E: packages/opencode/src/control-plane/workspace.ts:134][E: packages/opencode/src/control-plane/workspace.ts:135][E: packages/opencode/src/control-plane/workspace.ts:136][E: packages/opencode/src/control-plane/workspace.ts:137][E: packages/opencode/src/control-plane/workspace.ts:138][E: packages/opencode/src/control-plane/workspace.ts:139][E: packages/opencode/src/control-plane/workspace.ts:140][E: packages/opencode/src/control-plane/workspace.ts:146][E: packages/opencode/src/control-plane/workspace.ts:149] connection status literals now come from shared `WorkspaceEvent.ConnectionStatus` schema。[E: packages/opencode/src/control-plane/workspace.ts:36][E: packages/opencode/src/control-plane/workspace.ts:44][E: packages/opencode/src/control-plane/workspace.ts:45]
+此外，`serverOptions()` 强制设 `fs.filewatcher: false`、`events.persist: true`（不可关闭：DO 被驱逐后靠持久化事件日志重放恢复中断回合）与 `models.fetch: false` [E: packages/server/src/workerd.ts:155-166]。
 
-`create(input)` generates a workspace id, obtains adapter/config, inserts `WorkspaceTable`, passes auth/workspace/OTEL env to `WorkspaceAdapterRuntime.create`, then waits for status/startSync race completion。[E: packages/opencode/src/control-plane/workspace.ts:493][E: packages/opencode/src/control-plane/workspace.ts:494][E: packages/opencode/src/control-plane/workspace.ts:495][E: packages/opencode/src/control-plane/workspace.ts:514][E: packages/opencode/src/control-plane/workspace.ts:515][E: packages/opencode/src/control-plane/workspace.ts:529][E: packages/opencode/src/control-plane/workspace.ts:530][E: packages/opencode/src/control-plane/workspace.ts:538][E: packages/opencode/src/control-plane/workspace.ts:539][E: packages/opencode/src/control-plane/workspace.ts:553]
+### 启动顺序（`ServerWorkerd.serve`）
 
-`syncList(project)` 先用当前 workspace names 建 set，再并发调用 `registeredAdapters(project.id)` 中每个 adapter 的 `list`，最后只插入 name 不在 set 中的 discovered workspace。[E: packages/opencode/src/control-plane/workspace.ts:728][E: packages/opencode/src/control-plane/workspace.ts:729][E: packages/opencode/src/control-plane/workspace.ts:730][E: packages/opencode/src/control-plane/workspace.ts:731][E: packages/opencode/src/control-plane/workspace.ts:738][E: packages/opencode/src/control-plane/workspace.ts:745][E: packages/opencode/src/control-plane/workspace.ts:759]
+1. 先建立 `WorkerdMachineLink.make(options)`，确保唤醒恢复的既有机器链路立即上线 [E: packages/server/src/workerd.ts:132-133]。
+2. 再调用 `ServerFetch.serve(context, ServerFetch.middleware(options))`，使重启恢复中的 Session 可立即访问已恢复的机器 [E: packages/server/src/workerd.ts:136]。
+3. 返回的 `Handler` 优先把 `machine.link` WebSocket 升级交由 `link(request)` 处理（绕过 Effect web handler，因为后者会重建 `Response` 并丢失 workerd 特有的 `webSocket` 属性），其余请求走 HTTP handler [E: packages/server/src/workerd.ts:140-143] [E: packages/server/src/workerd.ts:138-149]。
 
-### Local and remote target execution
+## 2. Workerd Machine Link 与 WebSocket Hibernation
 
-`runInWorkspace` 没有 workspaceID 时执行 local function；有 workspaceID 时加载 workspace 并取 adapter target。[E: packages/opencode/src/control-plane/workspace.ts:253][E: packages/opencode/src/control-plane/workspace.ts:264][E: packages/opencode/src/control-plane/workspace.ts:266][E: packages/opencode/src/control-plane/workspace.ts:269] local target 用 `InstanceStore.Service.provide({ directory: target.directory }, input.local())` 切 directory。[E: packages/opencode/src/control-plane/workspace.ts:271][E: packages/opencode/src/control-plane/workspace.ts:272][E: packages/opencode/src/control-plane/workspace.ts:273] remote target 执行 caller 构造的 HTTP request，并在 non-2xx 或 decode failure 时 log warning 后返回 fallback。[E: packages/opencode/src/control-plane/workspace.ts:276][E: packages/opencode/src/control-plane/workspace.ts:285][E: packages/opencode/src/control-plane/workspace.ts:287][E: packages/opencode/src/control-plane/workspace.ts:292][E: packages/opencode/src/control-plane/workspace.ts:295][E: packages/opencode/src/control-plane/workspace.ts:299][E: packages/opencode/src/control-plane/workspace.ts:302]
+- **跨站检查与鉴权**：`isUpgrade()` 仅匹配 `GET`、`Upgrade: websocket`、精确路径 `MACHINE_LINK_PATH` 且未被 `RequestSite.rejected()` 拦截的请求；跳过 Basic 密码（凭握手验签），关闭 `machines` flag 时返回 `404` [E: packages/server/src/workerd-machine-link.ts:141-143] [E: packages/server/src/workerd-machine-link.ts:227] [E: packages/server/src/workerd-machine-link.ts:391-395]。
+- **握手并发槽**：使用 `Semaphore.makeUnsafe(MAX_HANDSHAKES)` 限制握手并发，满载或 scope 已关闭返回 `503` [E: packages/server/src/workerd-machine-link.ts:144] [E: packages/server/src/workerd-machine-link.ts:227-229]。
+- **Hibernation 安全机制**：
+  - 所有可休眠 socket 均打标 `TAG = "opencode-machine-link"` [E: packages/server/src/workerd-machine-link.ts:42]。
+  - 进程内用 `claimed = new WeakMap<State, WeakSet<HibernatableSocket>>()` 记录已被某个活 `make` 实例接管的 socket，防止同一个 DO 误启动第二个实例后用相同密钥/nonce 重复加密 [E: packages/server/src/workerd-machine-link.ts:110-116]。
+  - **空闲才持久化附件**：`keeper()` 仅在 `!busy` 且链路空闲时把 `{ v: 1, ...Link.Resumable }`（剥离 `processes` 与 `links` 以满足 workerd 2,048 字节附件上限）同步写入 `serializeAttachment()`；有在途工作时清掉附件并挂起一个 `KEEPALIVE = 25_000` ms 的 `setInterval` 阻止 DO 休眠 [E: packages/server/src/workerd-machine-link.ts:42] [E: packages/server/src/workerd-machine-link.ts:148-161] [E: packages/server/src/workerd-machine-link.ts:300-334]。
+  - 唤醒时立即枚举 `state.getWebSockets(TAG)`，用 `Link.resume(..., { budgets: Mux.WORKERD_BUDGETS })` 无重连恢复在线；若遇到已关闭或附件缺失/版本不符的 socket，清空附件并以 `CLOSE` 关闭（worker 自动重连发完整 hello）[E: packages/server/src/workerd-machine-link.ts:183-208] [E: packages/server/src/workerd-machine-link.ts:300-303]。
+  - `webSocketClose()` 显式回送合法关闭码（否则 workerd 端对端会看到 `1006`）[E: packages/server/src/workerd-machine-link.ts:273-276]。
+  - `carrier()` 显式设置 `socket.binaryType = "arraybuffer"`（适配 workerd 2026+ 兼容日期默认返回 `Blob` 的变更）[E: packages/server/src/workerd-machine-link.ts:371-372]。
 
-Remote workspace sync 通过 `GET /global/event` 建 SSE stream，request accept 是 `text/event-stream`，非 2xx 抛 `WorkspaceSyncHttpError`。[E: packages/opencode/src/control-plane/workspace.ts:190][E: packages/opencode/src/control-plane/workspace.ts:191][E: packages/opencode/src/control-plane/workspace.ts:194][E: packages/opencode/src/control-plane/workspace.ts:195] SSE parser 识别 `data`、`id`、`retry` 字段，JSON parse 失败时产生 `type: "sse.message"` fallback。[E: packages/opencode/src/control-plane/workspace.ts:203][E: packages/opencode/src/control-plane/workspace.ts:210][E: packages/opencode/src/control-plane/workspace.ts:222][E: packages/opencode/src/control-plane/workspace.ts:223][E: packages/opencode/src/control-plane/workspace.ts:224][E: packages/opencode/src/control-plane/workspace.ts:237][E: packages/opencode/src/control-plane/workspace.ts:240]
+## 3. 插件强类型 RPC（`packages/core/src/rpc.ts`）
 
-sync loop 对 payload type `"sync"` 且带 `syncEvent` 的事件调用 `events.replay(payload.syncEvent, { publish: true, ownerID: space.id })`。[E: packages/opencode/src/control-plane/workspace.ts:401][E: packages/opencode/src/control-plane/workspace.ts:402] replay 没失败时，代码继续把同一个 event 通过 `GlobalBus.emit("event", { directory, project, workspace, payload })` 发出。[E: packages/opencode/src/control-plane/workspace.ts:414][E: packages/opencode/src/control-plane/workspace.ts:416][E: packages/opencode/src/control-plane/workspace.ts:417][E: packages/opencode/src/control-plane/workspace.ts:418][E: packages/opencode/src/control-plane/workspace.ts:419][E: packages/opencode/src/control-plane/workspace.ts:420]
+- Location 级服务 `@opencode/Rpc`，以 `Map<string, Array<{ definition, handlers }>>` 存栈（后注册者覆盖先注册者，`call()` 取 `.at(-1)`）[E: packages/core/src/rpc.ts:45-50] [E: packages/core/src/rpc.ts:108]。
+- **多 Schema 支持**：`parse()` / `encode()` 自动适配 Effect `Schema`、Standard Schema（`~standard`）以及 JSON Schema Draft 2020-12（经 `SchemaRepresentation.fromJsonSchemaDocument` 编译并缓存于 `WeakMap`）[E: packages/core/src/rpc.ts:199-227]。
+- **调用生命周期与错误规范化**：
+  - `close` 打开 `closed` `Deferred`；任何运行中调用都与 `closed` 竞速（`Effect.raceFirst`），确保路由缓存失效时立即释放 Location [E: packages/core/src/rpc.ts:39] [E: packages/core/src/rpc.ts:133-134]。
+  - 系统错误码：`rpc.unavailable`、`rpc.method_not_found`、`rpc.invalid_input`、`rpc.internal`、`rpc.invalid_output` [E: packages/core/src/rpc.ts:108-135]；业务错误必须通过 `callContext.error(type, message, data)` 抛出且已在 `method.errors` 中声明，否则视为 defect（`Effect.die`）[E: packages/core/src/rpc.ts:41-43] [E: packages/core/src/rpc.ts:231-236]。
+- **事件映射**：每个注册事件对应 Bus 上的 ephemeral 事件类型 `rpc.<definition.id>.<name>`，经 `events.emit()` 编码后发布到当前 Location，由 `client.events.subscribe()` 订阅并还原类型 [E: packages/core/src/rpc.ts:90-100] [E: packages/core/src/rpc.ts:158-166] [E: packages/core/src/rpc.ts:188-197]。
 
-### Session warp
+## 4. Browser Tunnel Gateway（`packages/core/src/experimental/browser-tunnel.ts`）
 
-`sessionWarp` 先查 session 当前 workspace；如果 source 是 remote target，就先 `syncHistory(previous, target.url, target.headers)`；如果 source 是 local target，则 `prompt.cancel(input.sessionID)`。[E: packages/opencode/src/control-plane/workspace.ts:559][E: packages/opencode/src/control-plane/workspace.ts:561][E: packages/opencode/src/control-plane/workspace.ts:568][E: packages/opencode/src/control-plane/workspace.ts:573][E: packages/opencode/src/control-plane/workspace.ts:574][E: packages/opencode/src/control-plane/workspace.ts:584] `copyChanges` 为真且当前 session 有 workspaceID 时，会从 source workspace 取 `/vcs/diff/raw` 或 local `vcs.diffRaw()`，再在目标 workspace apply patch。[E: packages/opencode/src/control-plane/workspace.ts:593][E: packages/opencode/src/control-plane/workspace.ts:595][E: packages/opencode/src/control-plane/workspace.ts:597][E: packages/opencode/src/control-plane/workspace.ts:599][E: packages/opencode/src/control-plane/workspace.ts:611][E: packages/opencode/src/control-plane/workspace.ts:613][E: packages/opencode/src/control-plane/workspace.ts:615]
+- Global 级服务 `@opencode/BrowserTunnelGateway`，复用 `@opencode/plugin-browser/experimental/{stream,tunnel-host}` 的 `EgressPolicy.createPinStore()` 与 `MAX_WS_FRAME_BYTES` [E: packages/core/src/experimental/browser-tunnel.ts:4-12] [E: packages/core/src/experimental/browser-tunnel.ts:59]。
+- **票据机制**：默认 `DEFAULT_TTL = Duration.seconds(30)`（最低 1s），待消费上限 `MAX_PENDING_TICKETS = 2_048`；`issueTicket()` 生成 32 字节随机 `base64url` 票据并按 `sessionID\0connectionID\0generation` 索引；`consumeTicket()` 校验 `sessionID`、`connectionID`、`protocol` 与 `location` 全匹配后立即删除（原子单次使用，不可重放）；`revokeAttachment()` 可批量撤销某次挂载的所有票据 [E: packages/core/src/experimental/browser-tunnel.ts:14-15] [E: packages/core/src/experimental/browser-tunnel.ts:45-46] [E: packages/core/src/experimental/browser-tunnel.ts:80-131]。
+- **保留端口**：`addReservedLocalPort` / `removeReservedLocalPort` 维护本机保留端口集合（例如 `ServerProcess.start()` 会登记自身监听端口），防止浏览器隧道反向代理回连 OpenCode 自身 [E: packages/core/src/experimental/browser-tunnel.ts:137-145] [E: packages/server/src/process.ts:207-212]。
 
-目标 workspaceID 为 null 时，`session.setWorkspace(... workspaceID: undefined)` 后返回。[E: packages/opencode/src/control-plane/workspace.ts:623][E: packages/opencode/src/control-plane/workspace.ts:624][E: packages/opencode/src/control-plane/workspace.ts:626] 目标是 local target 时，只更新 session workspaceID 后返回。[E: packages/opencode/src/control-plane/workspace.ts:637][E: packages/opencode/src/control-plane/workspace.ts:639][E: packages/opencode/src/control-plane/workspace.ts:640][E: packages/opencode/src/control-plane/workspace.ts:642] 目标是 remote target 时，代码读取该 session 的 event rows、按 10 条切 chunk、POST `/sync/replay`，再 POST `/sync/steal`，最后更新 session workspaceID。[E: packages/opencode/src/control-plane/workspace.ts:645][E: packages/opencode/src/control-plane/workspace.ts:664][E: packages/opencode/src/control-plane/workspace.ts:671][E: packages/opencode/src/control-plane/workspace.ts:672][E: packages/opencode/src/control-plane/workspace.ts:695][E: packages/opencode/src/control-plane/workspace.ts:696][E: packages/opencode/src/control-plane/workspace.ts:712]
+## 设计动机与权衡
 
-### HTTP routes
+- **workerd 无 ping 与无发送缓冲探测**：`workerd` 原生 socket 不支持 ping 或查询未发字节数，因此 `WorkerdMachineLink` 无空闲超时与背压上限，仅在对端或平台关闭 socket 时感知断开 [E: packages/server/src/workerd-machine-link.ts:141]。
+- **Standard Schema 只解析一次**：`Rpc` 的 `read()` 对 Standard Schema 直接透传已解析结果，避免发布端与订阅端二次执行转换 [E: packages/core/src/rpc.ts:256-257]。
+- **单向票据隔离**：`BrowserTunnelGateway` 把票据严格绑定到 `(sessionID, connectionID, generation, location, protocol)` 五元组，杜绝跨会话重放 [E: packages/core/src/experimental/browser-tunnel.ts:110-121]。
 
-Workspace API root 是 `/experimental/workspace`，paths 是 adapter、root list/create、sync-list、status、remove `/:id`、warp。[E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:12][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:40][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:41][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:42][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:43][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:44][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:45][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:46] create 是 `POST` 到 `WorkspacePaths.list`，remove 是 `DELETE` 到 `WorkspacePaths.remove`，warp 返回 `NoContent`。[E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:73][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:105][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:117][E: packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts:120]
+## Gotchas
 
-Control-plane move-session route 在 opencode server package 中声明，root 是 `/experimental/control-plane`，endpoint 是 `POST /experimental/control-plane/move-session`，success 是 `HttpApiSchema.NoContent`。[E: packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts:6][E: packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts:19][E: packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts:22][E: packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts:24] Handler 从 V2 core `MoveSession.Service` 取 service，并调用 `service.moveSession(ctx.payload)`。[E: packages/opencode/src/server/routes/instance/httpapi/handlers/control-plane.ts:8][E: packages/opencode/src/server/routes/instance/httpapi/handlers/control-plane.ts:10][E: packages/opencode/src/server/routes/instance/httpapi/handlers/control-plane.ts:15]
-
-### Remote workspace HTTP proxy
-
-`WorkspaceRoutingMiddleware` 对 remote target 走 `workspaceProxyURL` + `HttpApiProxy`；`/experimental/workspace`、`GET /session` 和 `/console` 留在 host control plane，不转发。[E: packages/opencode/src/server/shared/workspace-routing.ts:6][E: packages/opencode/src/server/shared/workspace-routing.ts:8][E: packages/opencode/src/server/routes/instance/httpapi/middleware/workspace-routing.ts:90][E: packages/opencode/src/server/routes/instance/httpapi/middleware/workspace-routing.ts:128][E: packages/opencode/src/server/routes/instance/httpapi/middleware/workspace-routing.ts:131]
-
-`workspaceProxyURL` 复制 target path/search/hash，但删除 `workspace` 与 host `directory` query。host directory 对 remote sandbox 无意义，去掉后 remote 回退到自己的 project root。`ProxyUtil.headers` 同样删除 `x-opencode-directory`，避免 header 把 host cwd 带进 remote。[E: packages/opencode/src/server/shared/workspace-routing.ts:31][E: packages/opencode/src/server/shared/workspace-routing.ts:36][E: packages/opencode/src/server/shared/workspace-routing.ts:43][E: packages/opencode/src/server/proxy-util.ts:17]
-
-proxied HTTP 若 upstream status ≥ 500，middleware 会 buffer 最多 2000 字符 body，用 `Effect.logError("workspace proxy upstream error")` 打到 host log，再原样转发（保留 content-type，方便 client 解析 structured error）。[E: packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts:105][E: packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts:106][E: packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts:109][E: packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts:113][E: packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts:115]
-
-## V2
-
-`ControlPlaneMoveSession` 的 input 包含 `sessionID`、`destination.directory`、optional `moveChanges`，service interface 返回 `Effect<void, Error>`。[E: packages/core/src/control-plane/move-session.ts:16][E: packages/core/src/control-plane/move-session.ts:17][E: packages/core/src/control-plane/move-session.ts:21][E: packages/core/src/control-plane/move-session.ts:22][E: packages/core/src/control-plane/move-session.ts:23][E: packages/core/src/control-plane/move-session.ts:24][E: packages/core/src/control-plane/move-session.ts:63][E: packages/core/src/control-plane/move-session.ts:64] `moveSession` 先读取 current session；missing session 返回 `SessionV2.NotFoundError`，destination directory 与当前 directory 相同则直接 return。[E: packages/core/src/control-plane/move-session.ts:77][E: packages/core/src/control-plane/move-session.ts:78][E: packages/core/src/control-plane/move-session.ts:79][E: packages/core/src/control-plane/move-session.ts:80][E: packages/core/src/control-plane/move-session.ts:81]
-
-移动前它解析 source/destination project；如果 destination project id 不等于 current session project id，抛 `DestinationProjectMismatchError`。[E: packages/core/src/control-plane/move-session.ts:83][E: packages/core/src/control-plane/move-session.ts:84][E: packages/core/src/control-plane/move-session.ts:85][E: packages/core/src/control-plane/move-session.ts:86] 当 `moveChanges` 为真且 source/destination project directory 不同，它 capture git patch，再在 destination directory apply patch。[E: packages/core/src/control-plane/move-session.ts:89][E: packages/core/src/control-plane/move-session.ts:90][E: packages/core/src/control-plane/move-session.ts:93][E: packages/core/src/control-plane/move-session.ts:95][E: packages/core/src/control-plane/move-session.ts:99][E: packages/core/src/control-plane/move-session.ts:102]
-
-移动核心事件是 `SessionEvent.Moved`，payload 包含 sessionID、新 `Location.Ref.make({ directory })`、destination project 相对 subdirectory、timestamp。[E: packages/core/src/control-plane/move-session.ts:106][E: packages/core/src/control-plane/move-session.ts:107][E: packages/core/src/control-plane/move-session.ts:108][E: packages/core/src/control-plane/move-session.ts:109][E: packages/core/src/control-plane/move-session.ts:110] 如果移动过 patch，source directory 会执行 `git.change.discard({ index: "preserve", untracked: "remove" })`。[E: packages/core/src/control-plane/move-session.ts:113][E: packages/core/src/control-plane/move-session.ts:120][E: packages/core/src/control-plane/move-session.ts:121][E: packages/core/src/control-plane/move-session.ts:123][E: packages/core/src/control-plane/move-session.ts:124][E: packages/core/src/control-plane/move-session.ts:125] `node` 的 deps 是 Git、EventV2、ProjectV2、SessionStore。[E: packages/core/src/control-plane/move-session.ts:144][E: packages/core/src/control-plane/move-session.ts:147]
-
-`packages/core/src/integration.ts` 的 integration interface 是 provider credential/auth registry: 它提供 registry transform/reload/get/list、connection active/resolve/key/oauth/update/remove，以及 attempt status/complete/cancel。[E: packages/core/src/integration.ts:196][E: packages/core/src/integration.ts:367][E: packages/core/src/integration.ts:368][E: packages/core/src/integration.ts:369][E: packages/core/src/integration.ts:374][E: packages/core/src/integration.ts:380][E: packages/core/src/integration.ts:404][E: packages/core/src/integration.ts:418][E: packages/core/src/integration.ts:458][E: packages/core/src/integration.ts:466][E: packages/core/src/integration.ts:476][E: packages/core/src/integration.ts:484][E: packages/core/src/integration.ts:505] `connection.key` 调 `credentials.create(...)` 存 credential；OAuth begin/status/complete/cancel 都围绕 attempt state 运作。[E: packages/core/src/integration.ts:410][E: packages/core/src/integration.ts:418][E: packages/core/src/integration.ts:428][E: packages/core/src/integration.ts:476][E: packages/core/src/integration.ts:484][E: packages/core/src/integration.ts:505] 因此它不是 workspace adapter/remote target 的实现点。[I]
-
-## V1 / V2 对照
-
-| 维度 | V1 workspace control plane | V2 core control plane |
-| --- | --- | --- |
-| Workspace orchestration | `Workspace` service 管 adapter、workspace create/syncList/sessionWarp/status。[E: packages/opencode/src/control-plane/workspace.ts:131][E: packages/opencode/src/control-plane/workspace.ts:149] | `MoveSession` 管 directory-level session move。[E: packages/core/src/control-plane/move-session.ts:63] |
-| Built-in adapter | Builtin map 只有 `worktree`。[E: packages/opencode/src/control-plane/adapters/index.ts:5] | `MoveSession.Destination` 接 destination directory；是否存在其他 V2 adapter registry 不由本节点 source 证明。[E: packages/core/src/control-plane/move-session.ts:16][I] |
-| Remote behavior | Adapter target 可以是 remote URL/headers，Workspace 用 HTTP/SSE routes 同步。[E: packages/opencode/src/control-plane/types.ts:36][E: packages/opencode/src/control-plane/workspace.ts:190] | 已读 core move-session path 覆盖 directory equality check、optional git patch 和 `SessionEvent.Moved` publish。[E: packages/core/src/control-plane/move-session.ts:81][E: packages/core/src/control-plane/move-session.ts:89][E: packages/core/src/control-plane/move-session.ts:102][E: packages/core/src/control-plane/move-session.ts:106][I] |
-
-## Design notes
-
-V1 workspace control plane 把 local worktree 与 remote opencode instance 都收敛成 adapter target union；local path 用 `InstanceStore.provide`，remote path 用 HTTP/SSE。[E: packages/opencode/src/control-plane/types.ts:30][E: packages/opencode/src/control-plane/workspace.ts:272][E: packages/opencode/src/control-plane/workspace.ts:276] V2 `MoveSession` 更小，它把 session location change 表达成 core event，并可选择搬运 git patch。[E: packages/core/src/control-plane/move-session.ts:89][E: packages/core/src/control-plane/move-session.ts:106][I]
+- `workerd` 中 `OpenCodeWorkerd` 若传入 `state`，请务必在 DO 构造函数 `ctx.blockConcurrencyWhile` 内仅创建一次实例 [E: packages/sdk/src/workerd.ts:29]。
+- `WorkerdMachineLink` 在附件序列化失败（超 2,048 字节或抛错）时会清空附件并返回 `false`，下次唤醒时 socket 将以 1008 关闭迫使 worker 重连 [E: packages/server/src/workerd-machine-link.ts:332-334]。
+- `BrowserTunnelGateway.hostForLocation()` 对 `issueTicket` 做了 `Effect.orDie`，若待消费票据触及 `2_048` 上限会直接 die [E: packages/core/src/experimental/browser-tunnel.ts:84-86] [E: packages/core/src/experimental/browser-tunnel.ts:152]。
 
 ## Sources
 
-- `packages/opencode/src/control-plane/types.ts`
-- `packages/opencode/src/control-plane/adapters/index.ts`
-- `packages/opencode/src/control-plane/adapters/worktree.ts`
-- `packages/opencode/src/control-plane/workspace.ts`
-- `packages/core/src/control-plane/move-session.ts`
-- `packages/core/src/integration.ts`
-- `packages/core/src/credential.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/groups/workspace.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/groups/control-plane.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/handlers/control-plane.ts`
-- `packages/opencode/src/server/shared/workspace-routing.ts`
-- `packages/opencode/src/server/proxy-util.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/middleware/proxy.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/middleware/workspace-routing.ts`
+- `packages/server/src/workerd.ts`
+- `packages/server/src/workerd-machine-link.ts`
+- `packages/sdk/src/workerd.ts`
+- `packages/core/src/rpc.ts`
+- `packages/core/src/experimental/browser-tunnel.ts`
 
-## Related
+## 相关
 
-- [execution.worktree](../execution/worktree.md)
-- [model-layer.credential-v2](../model-layer/credential-v2.md)
-- [integrations.integration-v2](../integrations/integration-v2.md)
+- [HTTP Server](http-server.md)
+- [Embedded Public API](embedded-public-api.md)
+- [Machines & Environments](../execution/machines-environments.md)
+- [Artifacts & Automations](../integrations/artifacts-automations.md)
+- [Image Normalization](../integrations/image.md)
+- [Plugin System](plugin-system.md)
+- [Browser 工具](../../surface/tools/browser.md)

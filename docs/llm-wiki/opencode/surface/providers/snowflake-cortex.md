@@ -1,97 +1,70 @@
 ---
 id: provider.snowflake-cortex
-title: Snowflake Cortex Provider
+title: Snowflake Cortex Provider 插件
 kind: surface
 tier: T1
-v: shared
-source: [packages/opencode/src/plugin/snowflake-cortex.ts, packages/opencode/src/plugin/index.ts, packages/opencode/src/provider/provider.ts, packages/core/src/open.ts, packages/core/src/plugin/provider/snowflake-cortex.ts, packages/core/src/plugin/provider.ts, packages/core/src/plugin/internal.ts, packages/core/src/aisdk.ts]
-symbols: [SnowflakeCortexAuthPlugin, SnowflakeCortexPlugin, cortexFetch, ProviderPlugins]
-related: [provider.resolution, provider.auth-accounts, model-layer.provider-registry-v1]
+v: v2
+source:
+  - packages/core/src/plugin/provider/snowflake-cortex.ts
+symbols:
+  - SnowflakeCortexPlugin
+related:
+  - provider.resolution
+  - provider.auth-accounts
+  - provider.catalog
+  - model-layer.auth
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Snowflake Cortex provider 同时有 V1 provider/auth plugin surface 和 V2 AISDK provider plugin：V1 provider loader 解析 account/token 并设置 Cortex base URL，内建 `SnowflakeCortexAuthPlugin` 提供 external-browser OAuth；V2 `SnowflakeCortexPlugin` 在 AISDK `sdk` hook 中设置 token、usage 和 Cortex fetch compatibility shim。
+# Snowflake Cortex Provider 插件
+
+> `SnowflakeCortexPlugin`（`opencode.provider.snowflake.cortex`）是 OpenCode 2.x 针对 Snowflake Cortex Chat Completions 端点的内置插件，提供 PAT/环境变量/外部浏览器 OAuth PKCE 三种认证方式、账户域名规范化、Claude 显式缓存兼容声明、400 `"conversation complete"` SSE 归一化与一次性的 401 令牌刷新重试。
 
 ## 能回答的问题
 
-- `snowflake-cortex` provider 从哪些位置找 account 和 token?
-- External Browser OAuth 如何启动本地 callback server 与 PKCE flow?
-- OAuth refresh 发生在 loader 阶段还是 fetch 阶段?
-- Snowflake Cortex fetch shim 改写了哪些 request/response?
-- 手动 PAT/API token method 和 OAuth method 有什么区别?
-- V2 provider plugin 在哪里接入 AISDK SDK 初始化？
+- Snowflake Cortex 支持哪三种认证方式？`SNOWFLAKE_ACCOUNT` 为什么不算作令牌？
+- 浏览器 OAuth 登录如何处理 PKCE、可选 `role` scope 以及无回调场景下的手动粘贴重定向？
+- 插件对 `snowflake-cortex` 的 Provider `settings` 与模型 `compatibility` 做了哪些改写？
+- 为什么插件需要拦截 HTTP 400 `"conversation complete"` 和 HTTP 401 重试？
 
-## 注册位置
+## 1. 认证方法（`integrationID = "snowflake-cortex"`）
 
-V1 plugin host 把 `SnowflakeCortexAuthPlugin` 作为 internal plugin 装入内建 plugin 列表；这意味着它不需要用户从 npm 安装 plugin。[E: packages/opencode/src/plugin/index.ts:24][E: packages/opencode/src/plugin/index.ts:67][E: packages/opencode/src/plugin/index.ts:82]
+插件通过 `ctx.integration.transform` 注册三类认证入口 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:81]：
 
-provider registry 的 per-provider loader key 是 `"snowflake-cortex"`；它读取 env、V1 auth storage 和 provider config options。[E: packages/opencode/src/provider/provider.ts:902][E: packages/opencode/src/provider/provider.ts:907][E: packages/opencode/src/provider/provider.ts:907]
+| 方法类型 | ID / 环境变量 | 表单字段 | 行为要点 |
+|---|---|---|---|
+| `key` | 默认 key 方法 | `account`（必填，占位 `myorg-myaccount`） | 粘贴 PAT 或 bearer token，账户存入 `metadata.account` |
+| `env` | `SNOWFLAKE_CORTEX_TOKEN`, `SNOWFLAKE_CORTEX_PAT` | 无 | 环境变量令牌优先于已保存凭证；`SNOWFLAKE_ACCOUNT` 仅用于拼接端点，不作为令牌 |
+| `oauth` | `browser`（`Login with Snowflake (External Browser)`） | `account`（必填）+ `role`（可选） | `clientID = "LOCAL_APPLICATION"`，使用 `Basic` header（`clientID:clientID`）请求 `/oauth/token-request` [E: packages/core/src/plugin/provider/snowflake-cortex.ts:57] |
 
-V2 core plugin registry 把 `SnowflakeCortexPlugin` 放进 `ProviderPlugins`，当前 internal plugin startup 在 `packages/core/src/plugin/internal.ts` 中遍历 `ProviderPlugins` 并 `add()` 每个 provider plugin；AISDK 初始化通过 `ctx.aisdk.sdk(...)` 注册 hook，`AISDK.language()` 会运行 `service.runSDK({ model, package, options })` 取得 plugin 返回的 SDK。[E: packages/core/src/plugin/provider.ts:22][E: packages/core/src/plugin/provider.ts:36][E: packages/core/src/plugin/provider.ts:59][E: packages/core/src/plugin/internal.ts:33][E: packages/core/src/plugin/internal.ts:81][E: packages/core/src/plugin/internal.ts:118][E: packages/core/src/plugin/provider/snowflake-cortex.ts:70][E: packages/core/src/aisdk.ts:216]
+- **OAuth PKCE 与 Loopback**：使用 `OauthLoopback.pkce(48)` 与随机 `state` 在 `127.0.0.1:0` 监听回调；若传入 `role`，合规标识符（`/^[-_A-Za-z0-9]+$/`）编码为 `refresh_token session:role:<role>`，其余字符使用 `refresh_token session:role-encoded:<encodeURIComponent(role)>` [E: packages/core/src/plugin/provider/snowflake-cortex.ts:144]。同时挂接 `OauthRedirect.submit` 支持远端环境粘贴重定向 URL。
+- **刷新策略**：令牌默认寿命 fallback 为 `600s`，响应缺失 `refresh_token` 时沿用请求里的旧值或直接报错 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:68]。若检测到 `envToken()` 已设置，`refresh` 直接透传原凭证而不发起网络请求，确保环境变量覆盖不会因旧 OAuth 过期而阻断 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:102]。
 
-## Credential Precedence
+## 2. 账户规范化与端点改写
 
-Snowflake account precedence 是 `SNOWFLAKE_ACCOUNT` env、API auth metadata account、OAuth auth accountId、provider option account。[E: packages/opencode/src/provider/provider.ts:908][E: packages/opencode/src/provider/provider.ts:908][E: packages/opencode/src/provider/provider.ts:908][E: packages/opencode/src/provider/provider.ts:908][E: packages/opencode/src/provider/provider.ts:916]
+- **`normalizeAccount`**：去除首尾空白、`http(s)://` 协议、尾部斜杠及 `.snowflakecomputing.com` 后缀 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:238]。
+- **账户解析优先级**：`process.env.SNOWFLAKE_ACCOUNT ?? saved.value.metadata?.account ?? configured?.account` [E: packages/core/src/plugin/provider/snowflake-cortex.ts:171]；订阅 `ProviderRefresh.onSwitch(integrationID, ...)` 在账号切换导致 `account.value` 变化时重载 Provider。
+- **Provider 与 Model 变换**：
+  - 从 `provider.settings` 中剥离 `account` 与 `token`（防止作为原生 provider option 下发），将 `token` 字符串映射到 `apiKey`，并用 `endpoint()` 把 `${SNOWFLAKE_ACCOUNT}` 替换为规范化账户（默认模板 `https://${SNOWFLAKE_ACCOUNT}.snowflakecomputing.com/api/v2/cortex/v1`） [E: packages/core/src/plugin/provider/snowflake-cortex.ts:178]。
+  - 为该 Provider 下所有模型默认设置 `compatibility.maxTokensField = "max_completion_tokens"`；对 ID 含 `"claude"` 的模型额外默认设置 `compatibility.cacheFormat = "anthropic"`（Cortex Chat Completions 仅通过显式 `cache_control` 断点缓存 Claude 请求），并同步替换模型级 `settings.baseURL` 占位符 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:191]。
 
-token precedence 是 `SNOWFLAKE_CORTEX_TOKEN`/`SNOWFLAKE_CORTEX_PAT` env，其次 V1 API auth key，其次 OAuth access token，其次 provider option token/apiKey。[E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:917][E: packages/opencode/src/provider/provider.ts:917]
+## 3. Session HTTP 与 Retry Hooks
 
-V2 `SnowflakeCortexPlugin` 不解析 account/baseURL；它只在 AISDK `sdk` hook 中给 providerID `snowflake-cortex` 的 model 设置 token。token precedence 是 `SNOWFLAKE_CORTEX_TOKEN`、`SNOWFLAKE_CORTEX_PAT`、`evt.options.token`、`evt.options.apiKey`。[E: packages/core/src/plugin/provider/snowflake-cortex.ts:70][E: packages/core/src/plugin/provider/snowflake-cortex.ts:72][E: packages/core/src/plugin/provider/snowflake-cortex.ts:73][E: packages/core/src/plugin/provider/snowflake-cortex.ts:74][E: packages/core/src/plugin/provider/snowflake-cortex.ts:75][E: packages/core/src/plugin/provider/snowflake-cortex.ts:76][E: packages/core/src/plugin/provider/snowflake-cortex.ts:77]
+三个 hook 均限定 `{ providerID: "snowflake-cortex" }`：
 
-如果 account 或 token 缺失，V1 loader 返回 `autoload: false`，并让 `getModel()` 抛带 missing credentials 的错误。[E: packages/opencode/src/provider/provider.ts:925][E: packages/opencode/src/provider/provider.ts:925][E: packages/opencode/src/provider/provider.ts:925][E: packages/opencode/src/provider/provider.ts:926]
-
-有 account/token 时 base URL 是 `https://${account}.snowflakecomputing.com/api/v2/cortex/v1`，options 至少包含 `baseURL` 和 `apiKey`；config source 会 `autoload: true`。[E: packages/opencode/src/provider/provider.ts:933][E: packages/opencode/src/provider/provider.ts:936][E: packages/opencode/src/provider/provider.ts:1000]
-
-## External Browser OAuth
-
-plugin auth provider id 是 `snowflake-cortex`；prompts 要求 account，并可选 role。[E: packages/opencode/src/plugin/snowflake-cortex.ts:267][E: packages/opencode/src/plugin/snowflake-cortex.ts:270][E: packages/opencode/src/plugin/snowflake-cortex.ts:273][E: packages/opencode/src/plugin/snowflake-cortex.ts:277][E: packages/opencode/src/plugin/snowflake-cortex.ts:284][E: packages/opencode/src/plugin/snowflake-cortex.ts:285]
-
-OAuth method label 是 `Login with Snowflake (External Browser)`，authorize 会 normalize account、start local OAuth server、generate PKCE、generate state、build authorize URL、wait callback，并用 `openUrl(url)` 打开 browser（只允许 http/https）。[E: packages/opencode/src/plugin/snowflake-cortex.ts:6][E: packages/opencode/src/plugin/snowflake-cortex.ts:460][E: packages/opencode/src/plugin/snowflake-cortex.ts:461][E: packages/opencode/src/plugin/snowflake-cortex.ts:463][E: packages/opencode/src/plugin/snowflake-cortex.ts:464][E: packages/opencode/src/plugin/snowflake-cortex.ts:467][E: packages/opencode/src/plugin/snowflake-cortex.ts:468][E: packages/opencode/src/plugin/snowflake-cortex.ts:469][E: packages/opencode/src/plugin/snowflake-cortex.ts:471][E: packages/opencode/src/plugin/snowflake-cortex.ts:472][E: packages/opencode/src/plugin/snowflake-cortex.ts:473][E: packages/core/src/open.ts:5]
-
-authorize URL 使用 `LOCAL_APPLICATION` client id、localhost callback URL、PKCE S256 challenge、role-aware scope；role scope 是 `refresh_token` 或 `refresh_token session:role:<role>`/encoded role variant。[E: packages/opencode/src/plugin/snowflake-cortex.ts:8][E: packages/opencode/src/plugin/snowflake-cortex.ts:67][E: packages/opencode/src/plugin/snowflake-cortex.ts:72][E: packages/opencode/src/plugin/snowflake-cortex.ts:73][E: packages/opencode/src/plugin/snowflake-cortex.ts:75][E: packages/opencode/src/plugin/snowflake-cortex.ts:76][E: packages/opencode/src/plugin/snowflake-cortex.ts:91][E: packages/opencode/src/plugin/snowflake-cortex.ts:93][E: packages/opencode/src/plugin/snowflake-cortex.ts:99][E: packages/opencode/src/plugin/snowflake-cortex.ts:100]
-
-local callback server listens on `127.0.0.1` with an ephemeral port, validates state before exchanging code, and rejects missing code or upstream error。[E: packages/opencode/src/plugin/snowflake-cortex.ts:9][E: packages/opencode/src/plugin/snowflake-cortex.ts:179][E: packages/opencode/src/plugin/snowflake-cortex.ts:180][E: packages/opencode/src/plugin/snowflake-cortex.ts:191][E: packages/opencode/src/plugin/snowflake-cortex.ts:199][E: packages/opencode/src/plugin/snowflake-cortex.ts:207][E: packages/opencode/src/plugin/snowflake-cortex.ts:216][E: packages/opencode/src/plugin/snowflake-cortex.ts:222]
-
-callback result stores OAuth auth with refresh token, access token, expiry, and `accountId`; failure returns `{ type: "failed" }`, and the local server is stopped in finally。[E: packages/opencode/src/plugin/snowflake-cortex.ts:480][E: packages/opencode/src/plugin/snowflake-cortex.ts:482][E: packages/opencode/src/plugin/snowflake-cortex.ts:485][E: packages/opencode/src/plugin/snowflake-cortex.ts:486][E: packages/opencode/src/plugin/snowflake-cortex.ts:487][E: packages/opencode/src/plugin/snowflake-cortex.ts:488][E: packages/opencode/src/plugin/snowflake-cortex.ts:491][E: packages/opencode/src/plugin/snowflake-cortex.ts:493]
-
-## Refresh 与 Fetch Shim
-
-auth loader only returns custom fetch for OAuth auth; non-OAuth auth returns `{}` and provider loader handles env/config/API tokens。[E: packages/opencode/src/plugin/snowflake-cortex.ts:286][E: packages/opencode/src/plugin/snowflake-cortex.ts:288][E: packages/opencode/src/plugin/snowflake-cortex.ts:320][E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:917]
-
-expired OAuth auth is refreshed in loader path and fetch path. Fetch path refreshes if token is missing/expires within 120 seconds, and retries once on HTTP 401。[E: packages/opencode/src/plugin/snowflake-cortex.ts:12][E: packages/opencode/src/plugin/snowflake-cortex.ts:300][E: packages/opencode/src/plugin/snowflake-cortex.ts:302][E: packages/opencode/src/plugin/snowflake-cortex.ts:305][E: packages/opencode/src/plugin/snowflake-cortex.ts:440][E: packages/opencode/src/plugin/snowflake-cortex.ts:443][E: packages/opencode/src/plugin/snowflake-cortex.ts:445][E: packages/opencode/src/plugin/snowflake-cortex.ts:449][E: packages/opencode/src/plugin/snowflake-cortex.ts:451]
-
-fetch shim sets bearer authorization and opencode user-agent, rewrites `max_tokens` to `max_completion_tokens`, turns Snowflake "conversation complete" 400 into a 200 empty assistant message, and fixes streaming chunks with empty role to `"assistant"`。[E: packages/opencode/src/plugin/snowflake-cortex.ts:382][E: packages/opencode/src/plugin/snowflake-cortex.ts:383][E: packages/opencode/src/plugin/snowflake-cortex.ts:389][E: packages/opencode/src/plugin/snowflake-cortex.ts:390][E: packages/opencode/src/plugin/snowflake-cortex.ts:404][E: packages/opencode/src/plugin/snowflake-cortex.ts:405][E: packages/opencode/src/plugin/snowflake-cortex.ts:408][E: packages/opencode/src/plugin/snowflake-cortex.ts:428]
-
-provider-level fetch applies the same request/response transforms for env/config/API-key tokens; OAuth-only tokens skip provider-level fetch so plugin fetch owns refresh and transforms together。[E: packages/opencode/src/provider/provider.ts:941][E: packages/opencode/src/provider/provider.ts:945][E: packages/opencode/src/provider/provider.ts:945][E: packages/opencode/src/provider/provider.ts:949][E: packages/opencode/src/provider/provider.ts:950]
-
-V2 core `cortexFetch(upstream)` implements the same Cortex request/response quirks: rewrite `max_tokens` to `max_completion_tokens`, turn "conversation complete" 400 into a normal stop response, and normalize streaming empty role to `"assistant"`。[E: packages/core/src/plugin/provider/snowflake-cortex.ts:8][E: packages/core/src/plugin/provider/snowflake-cortex.ts:13][E: packages/core/src/plugin/provider/snowflake-cortex.ts:14][E: packages/core/src/plugin/provider/snowflake-cortex.ts:15][E: packages/core/src/plugin/provider/snowflake-cortex.ts:24][E: packages/core/src/plugin/provider/snowflake-cortex.ts:28][E: packages/core/src/plugin/provider/snowflake-cortex.ts:32][E: packages/core/src/plugin/provider/snowflake-cortex.ts:41][E: packages/core/src/plugin/provider/snowflake-cortex.ts:53]
-
-V2 plugin sets `includeUsage = true` unless caller explicitly set false, then calls `createOpenAICompatible({ ...evt.options, apiKey: token?, fetch: cortexFetch(upstream) })`。[E: packages/core/src/plugin/provider/snowflake-cortex.ts:78][E: packages/core/src/plugin/provider/snowflake-cortex.ts:79][E: packages/core/src/plugin/provider/snowflake-cortex.ts:80][E: packages/core/src/plugin/provider/snowflake-cortex.ts:81][E: packages/core/src/plugin/provider/snowflake-cortex.ts:82][E: packages/core/src/plugin/provider/snowflake-cortex.ts:83][E: packages/core/src/plugin/provider/snowflake-cortex.ts:84]
-
-## Manual Token Method
-
-The plugin also exposes an API method labeled `Paste PAT or bearer token manually`; it reuses only the account prompt。[E: packages/opencode/src/plugin/snowflake-cortex.ts:500][E: packages/opencode/src/plugin/snowflake-cortex.ts:501][E: packages/opencode/src/plugin/snowflake-cortex.ts:502]
-
-## Gotcha
-
-- Snowflake Cortex stored OAuth/API auth is V1 plugin `auth` hook, not V2 `Integration.Service`; the V2 `SnowflakeCortexPlugin` only customizes AISDK SDK initialization/fetch behavior。[E: packages/opencode/src/plugin/snowflake-cortex.ts:284][E: packages/opencode/src/plugin/snowflake-cortex.ts:286][E: packages/core/src/plugin/provider/snowflake-cortex.ts:67][E: packages/core/src/plugin/provider/snowflake-cortex.ts:70]
-- OAuth callback server is process-global module state, so a newer authorize request supersedes any pending Snowflake authorize request。[E: packages/opencode/src/plugin/snowflake-cortex.ts:34][E: packages/opencode/src/plugin/snowflake-cortex.ts:236][E: packages/opencode/src/plugin/snowflake-cortex.ts:238][E: packages/opencode/src/plugin/snowflake-cortex.ts:250]
-- The provider can be configured entirely by env/config/PAT without external browser OAuth; OAuth is only one credential path。[E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:917][E: packages/opencode/src/plugin/snowflake-cortex.ts:500]
+1. **`http.request`**：若存在 `SNOWFLAKE_CORTEX_TOKEN` / `SNOWFLAKE_CORTEX_PAT`，强制覆盖 `authorization: Bearer <token>`；并写入 `user-agent: App.useragent(ctx.app)` [E: packages/core/src/plugin/provider/snowflake-cortex.ts:204]。
+2. **`http.response`**：当返回 HTTP `400` 且 JSON 错误体 `message` 或 `error`（忽略大小写）包含 `"conversation complete"` 时，将响应改写为合成的 SSE 终止流 `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`，避免已结束会话被当作错误中断 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:215]。
+3. **`retry`**：当遇到 HTTP `401`、处于 `attempt === 2` 且未设置 `envToken()`，同时活跃凭证为本插件的 `browser` OAuth 凭证时，立即刷新并写回 `credentials.update`，然后设置 `event.decision = { retry: true, delay: 0 }` 零延迟重试一次 [E: packages/core/src/plugin/provider/snowflake-cortex.ts:230]。
 
 ## Sources
 
-- packages/opencode/src/plugin/snowflake-cortex.ts
-- packages/core/src/open.ts
-- packages/opencode/src/plugin/index.ts
-- packages/opencode/src/provider/provider.ts
-- packages/core/src/plugin/provider/snowflake-cortex.ts
-- packages/core/src/plugin/provider.ts
-- packages/core/src/plugin/internal.ts
-- packages/core/src/aisdk.ts
+- `packages/core/src/plugin/provider/snowflake-cortex.ts`
 
 ## 相关
 
-- [Provider/model 解析](resolution.md)
-- [Provider auth flows 与 accounts](auth-accounts.md)
-- [V1 provider 注册内部](../../subsystems/model-layer/provider-registry-v1.md)
+- [Provider 与模型解析管线](resolution.md) (`provider.resolution`)
+- [认证、多账号与 Identity](auth-accounts.md) (`provider.auth-accounts`)
+- [Provider 内置目录](catalog.md) (`provider.catalog`)
+- [Auth 原语与流程](../../subsystems/model-layer/auth.md) (`model-layer.auth`)

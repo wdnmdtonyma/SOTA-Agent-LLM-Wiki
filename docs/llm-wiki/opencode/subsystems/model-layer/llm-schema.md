@@ -1,81 +1,160 @@
 ---
 id: model-layer.llm-schema
-title: LLM Schema
+title: "@opencode/ai 统一 Schema、模型、计价、缓存策略与错误分类"
 kind: subsystem
 tier: T2
-v: shared
-source: [packages/llm/src/schema/]
-symbols: [LLMRequest, Message, ContentPart, ToolDefinition, LLMEvent, Usage, LLMError, LLMResponse]
-related: [ref.llm-event-catalog]
+v: v2
+source:
+  - packages/ai/src/schema/index.ts
+  - packages/ai/src/schema/ids.ts
+  - packages/ai/src/schema/messages.ts
+  - packages/ai/src/schema/tools.ts
+  - packages/ai/src/schema/options.ts
+  - packages/ai/src/schema/events.ts
+  - packages/ai/src/schema/finish.ts
+  - packages/ai/src/schema/errors.ts
+  - packages/ai/src/model.ts
+  - packages/ai/src/cost.ts
+  - packages/ai/src/cache-policy.ts
+  - packages/ai/src/provider-error.ts
+symbols: [Model, isModel, LLMRequest, Message, SystemMessage, UserMessage, AssistantMessage, ToolMessage, ContentPart, TextPart, MediaPart, ReasoningPart, ToolCallPart, ToolResultPart, CompactionPart, EffortPart, ToolDefinition, ToolNamespace, ToolEntry, ToolResultValue, ToolChoice, StreamEvent, Usage, ResponseFold, FinishReason, FinishDetails, PartialResponse, AIError, AIErrorReason, HttpContext, HttpRateLimitDetails, ToolFailure, isRetryable, isContextOverflow, withContext, withPartial, Capabilities, LanguageModelCompatibility, Cost, CachePolicy, CacheHint, RequestTimeout, Timeouts, parseTimeouts, estimateCost, costFacts, applyCachePolicy, explicitCache, gatewayCache, classifyProviderFailure, providerErrorMessage, isContextOverflowMessage]
+related: [model-layer.llm-protocol-engine, model-layer.llm-protocols, model-layer.llm-tools, model-layer.ai-rs, ref.llm-event-catalog, session-v2.usage-stats-errors, spine.v2-provider-turn]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> `packages/llm/src/schema` 是 native LLM engine 的公共 wire model:它定义 provider-agnostic `LLMRequest`、message content parts、tool definition/output、16 类 streaming `LLMEvent`、加性 `Usage` 契约,以及 10 类 `LLMErrorReason`。
+> `packages/ai/src/schema/` 是 `@opencode/ai` 唯一规范的数据模型，搭配 `model.ts`、`cost.ts`、`cache-policy.ts` 与 `provider-error.ts`，共同定义请求/消息/事件/用量/计价/缓存断点与 17 种强类型错误原因（`AIErrorReason`）。
 
 ## 能回答的问题
-- `LLMRequest` 的字段有哪些,哪些是 generation/http/provider options?
-- `ContentPart` 能承载 text/media/tool call/tool result/reasoning 哪些结构?
-- 16 个 `LLMEvent` 分别是什么,哪些带 usage 或 provider metadata?
-- `Usage` 的 input/output/cache/reasoning 字段为什么不能直接相加两次?
-- `LLMError` 的 10 类 reason 如何区分 retryable?
 
-## V1
+- `Model<K>` 是类还是普通对象？它包含哪些字段？
+- `Message` 与 `ContentPart` 支持哪些变体，如何兼容已弃用的 `providerMetadata` 字段？
+- `Usage` 的 inclusive totals 与 non-overlapping breakdown 不变量是什么？
+- `estimateCost` 如何依据 models.dev v2 计价规则（overrides、multipliers、TTL、reasoning、media）计算 USD 成本？
+- `applyCachePolicy` 如何在默认 `"auto"` 策略下插入缓存断点并受模型 `maxBreakpoints` / `targets` 约束？
+- `AIError` 包含哪 17 种 `AIErrorReason`，`classifyProviderFailure` 按什么优先级判定？
 
-V1 默认 AI SDK loop 使用 AI SDK message/model 类型,但 `packages/llm` schema 是 V1 native seam 的 common model。[I] 重要命名陷阱:不要把 `packages/opencode/src/session/message-v2.ts` 误认为 V2 schema;那个文件是 V1 与 AI SDK message 的转换层,不是 `packages/core/src` 的 V2 kernel。[I]
+## 规范数据模型（`src/schema/`）
 
-## V2
+`packages/ai/AGENTS.md` 规定 `src/schema/` 中的 Schema 类是唯一数据模型，禁止引入并行结构或第二套构造路径 [E: packages/ai/AGENTS.md:23]。
 
-V2 runner 组装 provider request 时面向 `LLM.request` / `llm.stream(request)` 语义,`packages/llm` schema 是 native engine 入口的数据合同。[I] V2 durable session events 不是这里的 `LLMEvent`;runner 会把 `LLMEvent` 投影成 session event。[I]
+### ID 与模型记录（`schema/ids.ts`、`model.ts`）
 
-## 核心输入模型
+- **品牌化 ID**：`ModelID` 与 `ProviderID` 使用品牌字符串（`~brand`）并带 `.make()` 静态构造器；`ProtocolID`、`RouteID`、`ResponseID`、`ContentBlockID`、`ToolCallID` 为字符串别名 [E: packages/ai/src/schema/ids.ts:19]。
+- **纯数据 `Model<K>`**：`Model` 是按 `Api.Kind` 判别的只读 plain record，不提供类构造或 `update` 方法，仅由 provider 构建 [E: packages/ai/src/model.ts:22]。公共字段为 `kind`、`id`、`provider`、`auth: AuthSource` 及纯类型标记 `~options`。
+  - `language` 分支额外携带 `api`、`options?: RequestOptions`、`capabilities?: Capabilities`、`compatibility?: LanguageModelCompatibility`、`limits?: Limits`、`cost?: Cost`、`modalities?: Modalities` [E: packages/ai/src/model.ts:39]。
+  - 媒体/决策/向量分支共享 `Deployment<K>`（`api` 与 `options?: ModelOptions`），其中 `decision` 额外包含 `compatibility?: DecisionModelCompatibility` [E: packages/ai/src/model.ts:53]。
 
-`LLMRequest` 字段是 `id/model/system/messages/tools/toolChoice/generation/providerOptions/http/responseFormat/cache/metadata`。[E: packages/llm/src/schema/messages.ts:272][E: packages/llm/src/schema/messages.ts:273][E: packages/llm/src/schema/messages.ts:274][E: packages/llm/src/schema/messages.ts:275][E: packages/llm/src/schema/messages.ts:276][E: packages/llm/src/schema/messages.ts:277][E: packages/llm/src/schema/messages.ts:278][E: packages/llm/src/schema/messages.ts:279][E: packages/llm/src/schema/messages.ts:280][E: packages/llm/src/schema/messages.ts:281][E: packages/llm/src/schema/messages.ts:282][E: packages/llm/src/schema/messages.ts:283] `LLMRequest.input` helper 会把这些字段投影成 plain input object。[E: packages/llm/src/schema/messages.ts:289][E: packages/llm/src/schema/messages.ts:301]
+### 消息与内容块（`schema/messages.ts`、`schema/tools.ts`）
 
-`Message` 的字段是 `id/role/content/metadata/native`,其中 role 使用 schema ids 里的 `MessageRole`。[E: packages/llm/src/schema/messages.ts:184][E: packages/llm/src/schema/messages.ts:185][E: packages/llm/src/schema/messages.ts:186][E: packages/llm/src/schema/messages.ts:187][E: packages/llm/src/schema/messages.ts:188][E: packages/llm/src/schema/ids.ts:36] `Message.system` 是 role 为 `system` 的 chronological message helper;request-level `system` 仍是 `LLMRequest.system` 字段。[E: packages/llm/src/schema/messages.ts:218][E: packages/llm/src/schema/messages.ts:274]
+- **4 类消息**：`SystemMessage`（允许 `TextPart | EffortPart` 及可选 `tools: ToolChanges`）、`UserMessage`（`TextPart | MediaPart`）、`AssistantMessage`（`TextPart | ReasoningPart | ToolCallPart | ToolResultPart | MediaPart | CompactionPart`）与 `ToolMessage`（`ToolResultPart[]`）[E: packages/ai/src/schema/messages.ts:272]。
+- **7 类 `ContentPart`**：`text`、`media`、`tool-call`、`tool-result`、`reasoning`、`compaction`、`effort` [E: packages/ai/src/schema/messages.ts:239]。
+  - `CompactionPart` 使用互斥 union 防止非法双态：`EncryptedCompactionPart`（必填 `encrypted`，禁 `text`）或 summary 变体（`text: string | null`，禁 `encrypted`；`null` 表示提供商未能生成摘要，需保留前序历史）[E: packages/ai/src/schema/messages.ts:193]。
+  - `ToolResultPart` 支持可选 `running: true` 标记异步工具的进行中中间结果 [E: packages/ai/src/schema/messages.ts:138]。
+  - `EffortPart` 与 `Message.effort(...)` / `Message.tools(...)` 均为携带在 `system` 消息上的时间线变更标记 [E: packages/ai/src/schema/messages.ts:441]。
+- **弃用兼容**：`decodesProviderMetadata` 在解码与构造时接受旧名 `providerMetadata` 并映射到 `native`（二者并存时 `native` 优先），编码输出只写 `native` [E: packages/ai/src/schema/messages.ts:34]。
+- **工具定义与结果（`schema/tools.ts`）**：`ToolEntry` 为 `ToolDefinition | ToolNamespace`（递归支持嵌套命名空间）[E: packages/ai/src/schema/tools.ts:123]。`ToolDefinition` 支持 `freeform`（原文传输）、`cache: CacheHint`、`native` 与 `async?: boolean`；`ToolDefinition.freeformField` 校验目标参数是否为唯一或指定名称的必填 string 字段 [E: packages/ai/src/schema/tools.ts:84]。`ToolResultValue` 含 `json`、`text`、`error`、`content` 四种判别变体 [E: packages/ai/src/schema/tools.ts:7]。
+- **`ToolChoice` 与 `LLMRequest`**：`ToolChoice` 支持 `auto`、`none`、`required` 与 `{ type: "tool", name }`，四者均带可选 `disableParallelToolUse` [E: packages/ai/src/schema/messages.ts:459]。`LLMRequest` 继承 `BaseRequest` 与 `GenerationOptionsFields`，追加 `system`、`messages`、`tools`、`toolChoice`、`cache`、`affinity` 与 `includeRaw` [E: packages/ai/src/schema/messages.ts:476]。
 
-`ContentPart` 是 text、media、tool-call、tool-result、reasoning 的 union。[E: packages/llm/src/schema/messages.ts:178][E: packages/llm/src/schema/messages.ts:181] `MediaPart` 承载 `mediaType/data/filename/metadata`,tool result value 可表达 JSON、text、error 或 structured content。[E: packages/llm/src/schema/messages.ts:34][E: packages/llm/src/schema/messages.ts:36][E: packages/llm/src/schema/messages.ts:37][E: packages/llm/src/schema/messages.ts:38][E: packages/llm/src/schema/messages.ts:39][E: packages/llm/src/schema/messages.ts:51][E: packages/llm/src/schema/messages.ts:68][E: packages/llm/src/schema/messages.ts:80]
+### 选项、能力与兼容性（`schema/options.ts`）
 
-`ToolDefinition` 的 wire fields 是 `name/description/inputSchema/outputSchema/cache/metadata/native`,并由 `ToolDefinition.make` 构造。[E: packages/llm/src/schema/messages.ts:225][E: packages/llm/src/schema/messages.ts:226][E: packages/llm/src/schema/messages.ts:227][E: packages/llm/src/schema/messages.ts:228][E: packages/llm/src/schema/messages.ts:229][E: packages/llm/src/schema/messages.ts:230][E: packages/llm/src/schema/messages.ts:231][E: packages/llm/src/schema/messages.ts:238]
+- **前向兼容枚举**：`OpenString<Known>` 为 `Known | (string & {})`，`ReasoningEfforts` 默认提供 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，但解码接受任意字符串 [E: packages/ai/src/schema/options.ts:319]。
+- **HTTP 与超时**：默认 `DEFAULT_HTTP_TIMEOUT_MS = 300_000`、`DEFAULT_CHUNK_TIMEOUT_MS = 900_000`（考虑到 DeepSeek 等推理模型可能静默思考数分钟），`total` 默认无上限 [E: packages/ai/src/schema/options.ts:67]。`RequestEncoding` 支持 `zstd | gzip | none`；`ClientTls` 承载 PEM mTLS 配置 [E: packages/ai/src/schema/options.ts:80]。
+- **模型 `Capabilities`**：对应 models.dev v2 的 camelCase 结构，涵盖 `tools.{supported, strict, choice, search, freeform, updates, async}`、`reasoning.{supported, default, toggle, effort, budget, updates, blockBinding}`、`cache.{implicit, affinity, explicit}`、`structuredOutput`、`temperature`、`topP`、`topK`、`systemUpdates`、`store`、`streamUsage` 与 `serviceTier` [E: packages/ai/src/schema/options.ts:350]。`mergeCapabilities` 按一层深度合并 [E: packages/ai/src/schema/options.ts:429]。
+- **`LanguageModelCompatibility`**：控制协议级 wire 适配，包括 `sanitizer`（`"gemini" | "moonshot" | "none"`）、`reasoningField`、`requireReasoning`、`maxTokensField`、`requireFinishReason`、`requireAssistantAfterTool`、`requireAssistantContent`、`zaiToolStream` 与 `requireSignature` [E: packages/ai/src/schema/options.ts:332]。
 
-## 16 个 LLMEvent
+### 事件、用量与归约器（`schema/events.ts`、`schema/finish.ts`）
 
-`llmEventTagged` 的 union 包含且只包含 16 类 event:step-start、text-start、text-delta、text-end、reasoning-start、reasoning-delta、reasoning-end、tool-input-start、tool-input-delta、tool-input-end、tool-call、tool-result、tool-error、step-finish、finish、provider-error。[E: packages/llm/src/schema/events.ts:210][E: packages/llm/src/schema/events.ts:211][E: packages/llm/src/schema/events.ts:212][E: packages/llm/src/schema/events.ts:213][E: packages/llm/src/schema/events.ts:214][E: packages/llm/src/schema/events.ts:215][E: packages/llm/src/schema/events.ts:216][E: packages/llm/src/schema/events.ts:217][E: packages/llm/src/schema/events.ts:218][E: packages/llm/src/schema/events.ts:219][E: packages/llm/src/schema/events.ts:220][E: packages/llm/src/schema/events.ts:221][E: packages/llm/src/schema/events.ts:222][E: packages/llm/src/schema/events.ts:223][E: packages/llm/src/schema/events.ts:224][E: packages/llm/src/schema/events.ts:225]
+- **18 种 `StreamEvent`**：`compaction`、`step-start`、`text-start/delta/end`、`reasoning-start/delta/end`、`tool-input-start/delta/end/error`、`tool-call`、`tool-result`、`media`、`step-finish`、`finish` 与 `raw` [E: packages/ai/src/schema/events.ts:294]。`StreamEvent.toolCallText` 将 JSON 文本解析为 `tool-call`（空串视为 `{}`），解析失败转为携带 `raw` 的 `tool-input-error` [E: packages/ai/src/schema/events.ts:346]。
+- **`Usage` 双口径不变量**：`inputTokens`/`outputTokens` 为 inclusive total，`nonCachedInputTokens + cacheReadInputTokens + cacheWriteInputTokens = inputTokens`，且 `reasoningTokens ≤ outputTokens` [E: packages/ai/src/schema/events.ts:91]。OpenAI/Gemini 报告总量，mapper 减去细分；Anthropic/Bedrock 报告非缓存输入，mapper 相加得到总量。`Usage` 同时覆盖 `image`/`audio`/`video` 多模态计量、`webSearches`、`experimental.{inputCharacters, planCredits}` 以及 `cost: { usd, source: "provider" | "estimate" }` [E: packages/ai/src/schema/events.ts:95]。`Usage.visibleOutputTokens` 是契约中唯一做钳位减法（`Math.max(0, output - reasoning)`）的入口 [E: packages/ai/src/schema/events.ts:129]。
+- **`ResponseFold`**：内部单所有权原地归约器（`chunks` 数组延迟拼接以降低长流复制开销），将事件流折叠为 `TextResponse` 或在异常时提取 `PartialResponse`（当前已到达的 answer text）[E: packages/ai/src/schema/events.ts:403]。`CompactionResponse` 返回替换上下文窗口 `replacement`，`CompactionCheckpointResponse` 仅返回 `checkpoint` 与 `responseID` [E: packages/ai/src/schema/events.ts:138]。
 
-字段设计按 lifecycle 分层:
+## 计价引擎（`cost.ts`）
 
-- step events: `StepStart` 只有 `index`, `StepFinish` 带 `index/reason/usage/providerMetadata`。[E: packages/llm/src/schema/events.ts:78][E: packages/llm/src/schema/events.ts:80][E: packages/llm/src/schema/events.ts:183][E: packages/llm/src/schema/events.ts:188]
-- text/reasoning events: start 与 end 以 `id` 标识 block,delta 携带 `text`;reasoning end 可携带 `providerMetadata`。[E: packages/llm/src/schema/events.ts:84][E: packages/llm/src/schema/events.ts:94][E: packages/llm/src/schema/events.ts:121][E: packages/llm/src/schema/events.ts:124]
-- tool input events: start/delta/end 用 `id/name` 标识 tool input stream,delta 用 `text` 承载增量 JSON 文本。[E: packages/llm/src/schema/events.ts:128][E: packages/llm/src/schema/events.ts:140][E: packages/llm/src/schema/events.ts:144][E: packages/llm/src/schema/events.ts:148]
-- tool terminal events: `ToolCall` 有 `id/name/input/providerExecuted/providerMetadata`, `ToolResult` 有 `result/output/providerExecuted/providerMetadata`, `ToolError` 有 `message/error/providerMetadata`。[E: packages/llm/src/schema/events.ts:152][E: packages/llm/src/schema/events.ts:159][E: packages/llm/src/schema/events.ts:162][E: packages/llm/src/schema/events.ts:167][E: packages/llm/src/schema/events.ts:169][E: packages/llm/src/schema/events.ts:173][E: packages/llm/src/schema/events.ts:177][E: packages/llm/src/schema/events.ts:179]
-- finish events: `Finish` 带 reason、usage、providerMetadata,provider-error event 带 message/classification/retryable/providerMetadata。[E: packages/llm/src/schema/events.ts:192][E: packages/llm/src/schema/events.ts:197][E: packages/llm/src/schema/events.ts:200][E: packages/llm/src/schema/events.ts:205]
+`estimateCost(cost, usage, facts)` 实现 models.dev v2 计价规则 [E: packages/ai/src/cost.ts:16]：
 
-`LLMResponse` 是 non-streaming fold 的结果,字段包括 message、events、optional usage 和 finishReason,并暴露 text/reasoning/toolCalls getter 从 events 派生内容。[E: packages/llm/src/schema/events.ts:561][E: packages/llm/src/schema/events.ts:565][E: packages/llm/src/schema/events.ts:568][E: packages/llm/src/schema/events.ts:573][E: packages/llm/src/schema/events.ts:578]
+1. **条件匹配（`matches` / `holds`）**：支持 `all`、`any`、`not` 布尔组合及 `equals`、`in`、`gt`、`gte`、`lt`、`lte` 比较。若规则引用的键在 `facts` 中缺失，则返回 `undefined` 跳过该规则（三值逻辑避免误判）[E: packages/ai/src/cost.ts:124]。
+2. **覆盖与倍率**：各模态的 `overrides` 按顺序深合并（`merge`），随后所有匹配的 `multipliers` 连乘缩放单价（数字缩放全局，对象按路径定位如 `["webSearch", "price"]`）[E: packages/ai/src/cost.ts:17]。
+3. **单位与防重复计费**：`token`/`character` 按百万计价，`image`/`megapixel`/`second`/`minute` 按单位计价；已在独立模态按 `token` 计费的 token 会从 text 计数中扣减（`pricedElsewhere`）[E: packages/ai/src/cost.ts:23]。
+4. **缓存与推理细分**：输出端优先使用 `reasoning` 专价，缺省回退 `price`；输入端按 `cacheTTL` 匹配 `write` 映射表，未命中则回退首个列出的 lifetime [E: packages/ai/src/cost.ts:75]。
+5. **事实提取（`costFacts`）**：从请求体（并考虑未拷贝的 `http.body` 覆盖层 `service_tier`/`speed`）、用量 `contextTokens`、UTC 日期/星期/时刻构建 `Facts` [E: packages/ai/src/cost.ts:168]。
 
-## Usage 加性契约
+## 缓存断点策略（`cache-policy.ts`）
 
-`Usage` 把 input/output/cache/reasoning 拆成字段:inputTokens、outputTokens、nonCachedInputTokens、cacheReadInputTokens、cacheWriteInputTokens、reasoningTokens、totalTokens、providerMetadata 都是独立 schema field。[E: packages/llm/src/schema/events.ts:52][E: packages/llm/src/schema/events.ts:53][E: packages/llm/src/schema/events.ts:54][E: packages/llm/src/schema/events.ts:55][E: packages/llm/src/schema/events.ts:56][E: packages/llm/src/schema/events.ts:57][E: packages/llm/src/schema/events.ts:58][E: packages/llm/src/schema/events.ts:59] `visibleOutputTokens` 用 `outputTokens - reasoningTokens` 计算可见输出,且不会低于 0。[E: packages/llm/src/schema/events.ts:67][E: packages/llm/src/schema/events.ts:68]
+`applyCachePolicy` 在协议 body builder 之前运行，将 `LLMRequest.cache` 翻译为内联 `CacheHint` 标记 [E: packages/ai/src/cache-policy.ts:208]：
 
-协议共享 helper 也执行同一契约:provider supplied total 优先;没有 total 且 input/output 至少有一个存在时才用 input+output fallback。[E: packages/llm/src/protocols/shared.ts:51][E: packages/llm/src/protocols/shared.ts:56][E: packages/llm/src/protocols/shared.ts:57][E: packages/llm/src/protocols/shared.ts:58]
+- **默认策略**：`undefined` 与 `"auto"` 启用 `{ tools: true, system: true, messages: { tail: 1 } }`；`"none"` 关闭自动插入但保留手动标记；对象形式只覆写显式给出的键 [E: packages/ai/src/cache-policy.ts:32]。
+- **模型能力门控**：仅当 `model.capabilities.cache.explicit` 开启时运行；若未开启（如 OpenAI 隐式缓存、Gemini out-of-band 缓存），整趟跳过。`targets` 限定允许标注的位置（`tools`、`system`、`messages`），`maxBreakpoints` 默认为 `4`（手动标记计入预算）[E: packages/ai/src/cache-policy.ts:212]。
+- **网关判断（`gatewayCache`）**：去掉前缀 `~` 后，`anthropic/` 返回 `true`，`qwen/` 与 `alibaba/qwen` 返回 `QWEN`（`{ targets: ["system", "messages"] }`，因为 Qwen 忽略工具定义上的断点），其余返回 `undefined` [E: packages/ai/src/cache-policy.ts:70]。
+- **定位细节**：`markLastTool` 递归穿透命名空间标记最后一个工具；`markSystemBoundaries` 标注首尾系统块；`markMessages` 支持 `"latest-user-message"`、`"latest-assistant"` 与 `{ tail: N }`（倒数计数时跳过 `effort`/`tools` 更新标记），且每条消息优先标注最后一个 `text` 块，无文本时退回最后一个非 `compaction`/`effort` 的内容块 [E: packages/ai/src/cache-policy.ts:132]。
 
-## LLMError 10 reason
+## 错误体系与分类器（`schema/errors.ts`、`provider-error.ts`）
 
-`LLMErrorReason` union 包含 10 类 reason:invalid-request、no-route、authentication、rate-limit、quota-exceeded、content-policy、provider-internal、transport、invalid-provider-output、unknown-provider。[E: packages/llm/src/schema/errors.ts:161][E: packages/llm/src/schema/errors.ts:162][E: packages/llm/src/schema/errors.ts:163][E: packages/llm/src/schema/errors.ts:164][E: packages/llm/src/schema/errors.ts:165][E: packages/llm/src/schema/errors.ts:166][E: packages/llm/src/schema/errors.ts:167][E: packages/llm/src/schema/errors.ts:168][E: packages/llm/src/schema/errors.ts:169][E: packages/llm/src/schema/errors.ts:170]
+`AIError` 是全包唯一错误类，携带强类型 `reason: AIErrorReason` 与可选 `partial: PartialResponse`，并提供 `status`、`code`、`retryAfterMs` 与 `isRetryable` 快捷 getter [E: packages/ai/src/schema/errors.ts:305]。另有 `ToolFailure` 供工具 handler 抛出可自愈错误（其余异常视为 defect）[E: packages/ai/src/schema/errors.ts:411]。
 
-retryable 是 reason 自己的属性:rate-limit 与 provider-internal 默认 retryable,invalid-request/no-route/authentication/quota/content-policy/transport/invalid-provider-output/unknown-provider 默认非 retryable。[E: packages/llm/src/schema/errors.ts:42][E: packages/llm/src/schema/errors.ts:53][E: packages/llm/src/schema/errors.ts:69][E: packages/llm/src/schema/errors.ts:82][E: packages/llm/src/schema/errors.ts:93][E: packages/llm/src/schema/errors.ts:104][E: packages/llm/src/schema/errors.ts:117][E: packages/llm/src/schema/errors.ts:129][E: packages/llm/src/schema/errors.ts:143][E: packages/llm/src/schema/errors.ts:155][E: packages/llm/src/schema/errors.ts:181]
+`AIErrorReason` 共 **17** 个 TaggedError 分支 [E: packages/ai/src/schema/errors.ts:283]：
 
-`LLMError` 记录 `module/method/reason`,并从 reason 读取 `retryable` 与 `retryAfterMs`。[E: packages/llm/src/schema/errors.ts:174][E: packages/llm/src/schema/errors.ts:186]
+| Reason `_tag` | 默认 `isRetryable` | 关键专属字段 / 语义 |
+|---|---|---|
+| `RateLimit` | `true` | `retryAfterMs`、`rateLimit`；429/限流码或文本 |
+| `QuotaExceeded` | `false`（`FreeLimitGoActiveError` 强制不可重试） | `retryAfterMs`；402/配额码或 429 配额文本 |
+| `ContextOverflow` | `false` | token 上下文窗口溢出 |
+| `PayloadTooLarge` | `false` | 字节级请求体超限（如 413、64 MiB 上限） |
+| `MediaLimit` | `false` | 图片/PDF/音频/视频数量超限 |
+| `InvalidReasoning` | `false` | thinking signature 无效等推理状态被拒 |
+| `InvalidRequest` | `false` | `parameter`；其余 4xx 或本地前置校验失败 |
+| `Authentication` | `false` | 401/403、鉴权错误码或凭据缺失 |
+| `ContentFilter` | `false` | 内容审核/安全策略拒绝 |
+| `Provider` | `true` | `problem: "internal" | "incomplete-stream" | "unknown"`、`retryAfterMs` |
+| `InvalidOutput` | `false` | `route`；SSE/协议事件解码失败 |
+| `Timeout` | `scope !== "poll"` | `scope: "headers" | "chunk" | "total" | "poll"`、`timeoutMs`、`operation`、`url` |
+| `Network` | `delivery !== "rejected"` 且（非 `"accepted"` 或 `operation === "read"`） | `code`、`transport`、`operation`、`phase`、`delivery`、`recovery` |
+| `Unsupported` | `false` | `operation`、`provider`、`route`；本地检测到路由不支持 |
+| `ProviderConfiguration` | `false` | `provider`；provider facade 配置缺失/冲突 |
+| `Incomplete` | `false` | `finish: FinishDetails`；要求完整值的调用未以 `stop` 结束 |
+| `JobIncomplete` | `false` | `state: "running" | "cancelled" | "expired"`、`jobId` |
 
-## 易错点
+所有来自失败 HTTP 响应的 reason 的 `isRetryable` 均优先尊重 `status >= 400` 响应上的 `x-should-retry` header（忽略成功响应上的该 header，防止流中断被误判）[E: packages/ai/src/schema/errors.ts:39]。
 
-- `providerMetadata` 与 `native` 不是同一个字段:events/parts 上的 providerMetadata 是 provider-specific metadata,Message/ToolDefinition 上的 native 是 provider-native escape hatch。[I]
-- `ToolResultValue.error` 是 tool result value 的一种 literal,而 `ToolFailure` 是 runtime failure type。[E: packages/llm/src/schema/messages.ts:61][E: packages/llm/src/schema/errors.ts:203]
-- `Message.system(...)` 是 chronological system message helper,不是 request-level `system` 字段本身。[E: packages/llm/src/schema/messages.ts:218][E: packages/llm/src/schema/messages.ts:274]
+**`classifyProviderFailure` 判定顺序**（避免误分类的刻意排序）[E: packages/ai/src/provider-error.ts:243]：
+1. `MediaLimit`（非 `throttlingexception`，且状态为缺省/400/413/422）
+2. `PayloadTooLarge`（显式字节超限在 `ContextOverflow` 之前判定，防止 Console 64 MiB 413 被误走压缩）
+3. `ContextOverflow`（排除 429 与 `throttlingexception`，以及 `max_tokens must be less than` / `too many tokens, please wait`）
+4. 裸 HTTP `413` → `PayloadTooLarge`
+5. `InvalidReasoning` → `ContentFilter` → `QuotaExceeded` → `Authentication` → `RateLimit`
+6. `408`/`409`/`>=500` 或无矛盾 4xx 的服务端错误码/文本 → `Provider(internal)`
+7. `INVALID_REQUEST_CODES` 或其余 4xx → `InvalidRequest`
+8. 未识别失败兜底 → `Provider(unknown)`（默认可重试，因为瞬态故障常以非预期格式出现）[E: packages/ai/src/provider-error.ts:336]。
+
+## 设计动机与常见 Gotcha
+
+- **不能在 `AIErrorReason` 添加兜底 `details` 字典**：包级规范要求为每种失败语义显式新增 reason 类或字段，并保持 `test/error-reason.types.ts` 通过 [E: packages/ai/AGENTS.md:26]。
+- **与 `body`/`http` 更新配套的 `withContext`**：由于对象展开会丢失类 getter，`withContext` 必须调用 `AIErrorReason.make(...)` 重建实例，并在缺失 `code` 时从新的 `body`/`http` 补提取错误码 [E: packages/ai/src/schema/errors.ts:397]。
+- **`providerErrorMessage` 的 JSON 解析顺序**：依次尝试 `{ error: { message } }`、`[{ error: { message } }]`（Google/Vertex 流数组包裹）、`{ error: string }`、`{ message }`、`{ Message }`（AWS）、`{ detail }`（RFC 9457）及 `{ errors: [{ message }] }` [E: packages/ai/src/provider-error.ts:207]。
 
 ## Sources
-- packages/llm/src/schema/
-- packages/llm/src/protocols/shared.ts
 
-## Related
-- ref.llm-event-catalog
+- `packages/ai/AGENTS.md`
+- `packages/ai/src/schema/index.ts`
+- `packages/ai/src/schema/ids.ts`
+- `packages/ai/src/schema/messages.ts`
+- `packages/ai/src/schema/tools.ts`
+- `packages/ai/src/schema/options.ts`
+- `packages/ai/src/schema/events.ts`
+- `packages/ai/src/schema/finish.ts`
+- `packages/ai/src/schema/errors.ts`
+- `packages/ai/src/model.ts`
+- `packages/ai/src/cost.ts`
+- `packages/ai/src/cache-policy.ts`
+- `packages/ai/src/provider-error.ts`
+
+## 相关
+
+- [llm-protocol-engine.md](./llm-protocol-engine.md)
+- [llm-protocols.md](./llm-protocols.md)
+- [llm-tools.md](./llm-tools.md)
+- [ai-rs.md](./ai-rs.md)
+- [llm-event-catalog.md](../../reference/llm-event-catalog.md)
+- [usage-stats-errors.md](../session-v2/usage-stats-errors.md)
+- [v2-provider-turn.md](../../spine/v2-provider-turn.md)

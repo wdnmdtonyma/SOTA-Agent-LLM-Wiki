@@ -1,92 +1,137 @@
 ---
 id: spine.v2-overview
-title: V2 Session Core 总览
+title: OpenCode 2.x Session Core 总览
 kind: flow
 tier: T0
 v: v2
-source: [packages/core/src/session.ts, packages/core/src/session/execution.ts, packages/core/src/session/execution/local.ts, packages/core/src/session/run-coordinator.ts, packages/core/src/session/runner/llm.ts, packages/server/src/routes.ts, packages/sdk-next/src/opencode.ts, AGENTS.md, specs/v2/session.md]
-symbols: [SessionV2, SessionExecution, SessionExecutionLocal, SessionRunCoordinator, SessionRunner]
-related: [spine.v2-admission, spine.v2-provider-turn, spine.v1-v2-relationship]
+source:
+  - packages/core/src/session.ts
+  - packages/core/src/session/session.ts
+  - packages/core/src/session/inbox.ts
+  - packages/core/src/session/doorbell.ts
+  - packages/core/src/session/execution.ts
+  - packages/core/src/session/run-coordinator.ts
+  - packages/core/src/session/runner/llm.ts
+  - packages/core/src/session/runner/step.ts
+  - packages/core/src/session/projector.ts
+  - specs/v2/session.md
+symbols: [Session, SessionInbox, SessionDoorbell, SessionExecution, SessionRunCoordinator, SessionRunnerLLM, SessionStep, SessionProjector]
+related:
+  - spine.v2-admission
+  - spine.v2-coordinator
+  - spine.v2-provider-turn
+  - spine.v2-context-epoch
+  - spine.v2-event-sourcing
+  - spine.trace-first-prompt
+  - ref.data-model
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V2 Session Core 是 `packages/core` 中的 Effect-native session engine:它把 durable prompt admission、process-local execution coordination、location-scoped runner/provider/tool 服务和 event sourcing 分开。
+> OpenCode 2.6.7 的 Session Core 将「持久输入入箱（`SessionInbox` + `SessionDoorbell`）」「进程本地执行协调（`SessionExecution` + `SessionRunCoordinator`）」「Location 作用域的单步运行器（`SessionRunnerLLM` + `SessionStep`）」和「事务内事件投影（`SessionProjector`）」严格分离：每个 Step 都从 SQLite 重载历史并发起一次显式 `llm.stream`，彻底摒弃内存工具循环。
 
 ## 能回答的问题
-- V2 session core 的边界在哪里?
-- `prompt`、`wake`、`resume`、`run` 分别由哪个服务处理?
-- 为什么 V2 说 admission 与 execution 分离?
-- `SessionRunner` 如何约束 provider turn?
+
+1. Session Core 中哪些服务是全局单例、哪些是 Location 作用域？
+2. `Session.make` 的 ID 绑定操作与全局 `Session.Service` 门面是如何分工的？
+3. 持久入箱、`session_v2.(time_suspended, doorbell)` 与进程本地协调器之间遵循怎样的不变量？
+4. 为什么 OpenCode 坚持「无内存工具循环」，且每次工具结果后都从数据库重载历史？
+5. Session Core 涉及哪些核心子流程与数据表？
+
+## Session Core 分层架构图
 
 ```mermaid
-flowchart TD
-  Server["server routes / sdk-next embedded routes"] --> SessionV2["SessionV2.Service"]
-  SessionV2 --> Admission["SessionInput.admit durable prompt"]
-  SessionV2 --> Execution["SessionExecution.wake/resume/interrupt"]
-  Execution --> Local["SessionExecutionLocal"]
-  Local --> Coordinator["SessionRunCoordinator"]
-  Coordinator --> Store["SessionStore.get"]
-  Coordinator --> Location["LocationServiceMap.get"]
-  Location --> Runner["SessionRunner.run"]
-  Runner --> Context["Context Epoch + System Context"]
-  Runner --> Provider["LLM.request + llm.stream once"]
-  Runner --> Events["SessionEvent durable projection"]
+flowchart TB
+  subgraph Global["进程全局层 (Host Scope)"]
+    Facade["Session.Service<br/>(packages/core/src/session.ts)"]
+    Ops["Session.make / forSession<br/>(session/session.ts)"]
+    Inbox["SessionInbox.Service<br/>(session_inbox 表)"]
+    Doorbell["SessionDoorbell<br/>(session_v2.time_suspended + doorbell)"]
+    Exec["SessionExecution.Service<br/>(写前认领 + 结算 + subagentReport)"]
+    Coord["SessionRunCoordinator<br/>(同 Session 合并 / 跨 Session 并发)"]
+    Bus["Bus.Service<br/>(SQLite immediate tx + PubSub)"]
+    Proj["SessionProjector<br/>(session_v2 / session_message / session_part)"]
+    Restart["SessionRestart<br/>(启动扫 unclaimed time_suspended)"]
+  end
+
+  subgraph Loc["Location 作用域层 (Instance per Location.Ref)"]
+    Runner["SessionRunnerLLM<br/>(advanceToStep + runStep)"]
+    Step["SessionStep.attempt<br/>(单次 LLM.stream + 并发本地工具)"]
+    Ctx["SessionContext + InstructionState<br/>(select / load / value deltas)"]
+    Req["SessionModelRequest<br/>(hook / media budget / transport)"]
+    Cmp["SessionCompaction<br/>(auto / background / overflow / native)"]
+    Tool["Tool.Service + CodeMode<br/>(direct / execute REPL / durable)"]
+  end
+
+  Facade --> Ops
+  Ops --> Inbox
+  Inbox --> Bus
+  Inbox --> Doorbell
+  Bus --> Proj
+  Ops --> Exec
+  Exec --> Coord
+  Coord -- "drain 启动时解析 Location" --> Runner
+  Runner --> Ctx
+  Runner --> Cmp
+  Runner --> Step
+  Step --> Req
+  Step --> Tool
+  Step --> Bus
+  Restart --> Exec
 ```
 
-## 端到端步骤
+## 核心不变量与职责边界
 
-1. V2 设计规范要求 durable prompt admission 与 model execution 分离,并要求 `SessionExecution` 是 process-global、以 `sessionID` 为 key。[E: AGENTS.md:153][E: AGENTS.md:155]
+1. **ID 绑定操作与全局门面分离**：`packages/core/src/session.ts` 的全局 `Session.Service` 负责集合操作（`list`、`create`、`fork`、`remove`、`move`、`log`、`generate`、`command`、`diff` 等）并把单 Session 操作委派给 `Session.make()` 返回的 `operations` 与 `forSession(id)` [E: packages/core/src/session.ts:309] [E: packages/core/src/session.ts:538]。ID 绑定的 `Session` 句柄不缓存投影快照，也不锁定旧 Location 的 runner，移动后自动经由 `instances.provide(session)` 解析到新位置 [E: packages/core/src/session/session.ts:201]。
+2. **入箱与执行彻底解耦**：`Session.prompt` 发布的 `session.inbox.enqueued` 在同一 SQLite 事务内插入 `session_inbox` 行并（若 `resume !== false`）敲响持久门铃 `SessionDoorbell.ring` [E: packages/core/src/session/inbox.ts:201]。`session_inbox` 只保留未消费的待办工作；`session.inbox.delivered` 投影在同一个事务中删除入箱行并插入可见消息 [E: packages/core/src/session/projector.ts:1099]。
+3. **写前认领与持久门铃**：`(time_suspended, doorbell)` 四个组合完整刻画 Session 的运营状态：`NULL/false`（空闲）、`NULL/true`（响铃待认领）、`set/false`（正在 drain）、`set/true`（正在 drain 且有合并唤醒）[E: packages/core/src/session/doorbell.ts:36]。所有执行认领与状态切换都保持 `time_updated` 不变，避免后台记账扰动会话列表排序 [E: packages/core/src/session/doorbell.ts:43]。
+4. **进程本地执行与崩溃恢复**：`SessionExecution` 只按 `sessionID` 寻址，不接受 Location 参数，仅在 drain 启动时通过 `SessionStore` 与 `LocationServiceMap` 解析 Location 服务图 [E: packages/core/src/session/execution.ts:204] [E: packages/core/src/session/execution.ts:211]。正常完成、失败或用户中断释放认领（`time_suspended = null`）；服务关闭中断（`reason: "shutdown"`）与进程崩溃保留认领，由下次受管服务启动时 `SessionRestart` 扫出并续跑 [E: packages/core/src/session/execution.ts:297]。
+5. **无内存工具循环**：`SessionRunnerLLM` 的每个 Step 只执行一次显式 `llm.stream` 调用；本地工具在收到完整 `tool-call` 事件且 `Tool.Called` 落盘后并发启动，全部终态写回数据库后，下一 Step 重新从 SQLite 读取历史、解析模型与指令状态并物化工具快照 [E: AGENTS.md:233] [E: packages/core/src/session/runner/step.ts:146]。
+6. **最小耐久事件与投影分离**：耐久事件只记录不可约简的新事实，`SessionProjector` 在事件提交事务内同步更新 `session_v2`、`session_message`、`session_part`（默认每条 assistant part 独立成行）、`session_inbox` 与 `instruction_state` [E: packages/core/src/session/projector.ts:630] [E: packages/core/src/session/projector.ts:992]。
+7. **术语规范**：在 OpenCode 2.6.7 中，一次逻辑 LLM 调用称为 **Step**（其耐久记录仅覆盖模型可见的跨度，内部可因重试、续传、媒体裁剪、签名修正或溢出压缩产生多次 **Physical Attempt**）；`turn` 保留给从输入提升到会话进入空闲为止的完整助手回合 [E: AGENTS.md:236]。
 
-2. `SessionV2.Interface` 定义 public-facing session service,其中 `prompt` 返回 `SessionInput.Admitted`;实现层的 `resume` 调 `execution.resume(sessionID)`,实现层的 `interrupt` 直接调 `execution.interrupt(sessionID)`。[E: packages/core/src/session.ts:113][E: packages/core/src/session.ts:147][E: packages/core/src/session.ts:153][E: packages/core/src/session.ts:426][E: packages/core/src/session.ts:428][E: packages/core/src/session.ts:430][E: packages/core/src/session.ts:431]
+## 五大子流程导览
 
-3. `SessionV2.prompt` 读取 session 后,通过 `SessionInput.admit` 写入 durable admission event,并在 `resume !== false` 时调用 `execution.wake(admitted.sessionID)`。[E: packages/core/src/session.ts:360][E: packages/core/src/session.ts:363][E: packages/core/src/session.ts:368][E: packages/core/src/session.ts:382]
+| 子流程 | 权威文档 | 核心模块 |
+|---|---|---|
+| 提示词入箱、幂等与门铃 | [v2-admission.md](./v2-admission.md) | `session.ts`, `session/session.ts`, `session/inbox.ts`, `session/doorbell.ts`, `session/prompt.ts` |
+| 执行协调、认领、停树与重启恢复 | [v2-coordinator.md](./v2-coordinator.md) | `session/execution.ts`, `session/run-coordinator.ts`, `session/stop-tree.ts`, `session/execution/restart.ts` |
+| 单 Step、多次 Physical Attempt 与工具并发 | [v2-provider-turn.md](./v2-provider-turn.md) | `session/runner/llm.ts`, `session/runner/step.ts`, `session/model-request.ts`, `session/model-transport.ts` |
+| 指令值增量、CWD 指令与 Epoch 生命周期 | [v2-context-epoch.md](./v2-context-epoch.md) | `session/context.ts`, `session/instruction-state.ts`, `session/instructions.ts`, `session/cwd-instructions.ts`, `session/system-prompt.ts` |
+| 耐久事件提交、投影与单编码 `EventFeed` | [v2-event-sourcing.md](./v2-event-sourcing.md) | `bus.ts`, `event/sql.ts`, `session/projector.ts`, `server/src/event-feed.ts` |
 
-4. admission 与 execution 的代码边界是:`SessionInput.admit` 先返回 durable `Admitted`,然后 `SessionExecution.wake` 只收到 session id,不直接运行 runner 或携带 prompt payload。[E: packages/core/src/session.ts:368][E: packages/core/src/session.ts:380][E: packages/core/src/session.ts:382][E: packages/core/src/session/execution.ts:15]
+## 端到端走读索引
 
-5. `SessionExecution.Interface` 只暴露 `active/resume/wake/interrupt`;`SessionExecution.noopLayer` 存在于 core 中,而真正执行 runner 需要外层把 `SessionExecution.node` 替换成 local implementation。[E: packages/core/src/session/execution.ts:9][E: packages/core/src/session/execution.ts:13][E: packages/core/src/session/execution.ts:15][E: packages/core/src/session/execution.ts:17][E: packages/core/src/session/execution.ts:26][E: packages/server/src/routes.ts:52]
+- 首次提示词完整链路：[trace-first-prompt.md](./trace-first-prompt.md)
+- 本地工具调用与 Code Mode 执行：[trace-tool-call.md](./trace-tool-call.md)
+- 回合中途 steer 与中断：[trace-steer-mid-turn.md](./trace-steer-mid-turn.md)
+- 上下文分类、压缩与溢出恢复：[trace-compaction-overflow.md](./trace-compaction-overflow.md)
 
-6. `SessionV2.node` 依赖 `SessionExecution.node`、`SessionStore.node`、`LocationServiceMap.node` 与 `SessionProjector.node`;因此 SessionV2 facade 本身不 hard-code runner placement。[E: packages/core/src/session.ts:474][E: packages/core/src/session.ts:481][E: packages/core/src/session.ts:482][E: packages/core/src/session.ts:483][E: packages/core/src/session.ts:484]
+## 说明与差异提示
 
-7. `SessionExecutionLocal.layer` 提供本地执行实现:drain 读取 session,从 `LocationServiceMap` 取 location-scoped layer,再在该 layer 中调用 `SessionRunner.run`。[E: packages/core/src/session/execution/local.ts:11][E: packages/core/src/session/execution/local.ts:18][E: packages/core/src/session/execution/local.ts:20][E: packages/core/src/session/execution/local.ts:21]
-
-8. `SessionRunCoordinator` 为每个 sessionID 维护一个 active lane;`wake` 在 active 时只设置 `pendingWake = true`,而 `run` 在 idle 时以 `force=true` 启动 owner fiber并等待 done。[E: packages/core/src/session/run-coordinator.ts:28][E: packages/core/src/session/run-coordinator.ts:81][E: packages/core/src/session/run-coordinator.ts:85][E: packages/core/src/session/run-coordinator.ts:67][E: packages/core/src/session/run-coordinator.ts:77][E: packages/core/src/session/run-coordinator.ts:78]
-
-9. `SessionRunner.run` 先判断 pending steer/queue,再失败化已中断 tool,然后在 provider-turn loop 内运行直到没有 immediate continuation 或 pending queue。[E: packages/core/src/session/runner/llm.ts:390][E: packages/core/src/session/runner/llm.ts:394][E: packages/core/src/session/runner/llm.ts:395][E: packages/core/src/session/runner/llm.ts:396][E: packages/core/src/session/runner/llm.ts:397][E: packages/core/src/session/runner/llm.ts:400][E: packages/core/src/session/runner/llm.ts:410]
-
-10. 每个 provider turn 由 `runTurnAttempt` 构造 context、materialize tools、创建 `LLM.request`,再在 `llm.stream(request)` 处执行一次 provider stream。[E: packages/core/src/session/runner/llm.ts:173][E: packages/core/src/session/runner/llm.ts:197][E: packages/core/src/session/runner/llm.ts:203][E: packages/core/src/session/runner/llm.ts:205][E: packages/core/src/session/runner/llm.ts:219][E: packages/core/src/session/runner/llm.ts:239] 该 `LLM.request` 现在还带 `http.headers`：`x-session-affinity` 与 `X-Session-Id` 都是 `session.id`，存在 `session.parentID` 时再加 `x-parent-session-id`。[E: packages/core/src/session/runner/llm.ts:207][E: packages/core/src/session/runner/llm.ts:209][E: packages/core/src/session/runner/llm.ts:210][E: packages/core/src/session/runner/llm.ts:211]
-
-11. V2 规范也把这条链写成 `SessionExecution.resume(sessionID) -> SessionStore.get -> LocationServiceMap.get(session.location) -> SessionRunner.run`,并要求每个 provider turn 正好一次 `llm.stream(request)`。[E: specs/v2/session.md:39][E: specs/v2/session.md:42][E: specs/v2/session.md:44][E: specs/v2/session.md:45][E: specs/v2/session.md:50]
-
-12. `packages/server/src/routes.ts` 是 V2 HTTP server 的 current embedded composition point:application services 包含 `SessionV2.node` 与 `LocationServiceMap.node`,并用 `AppNodeBuilder.build(... [[SessionExecution.node, SessionExecutionLocal.node]])` 接入本地 execution。[E: packages/server/src/routes.ts:26][E: packages/server/src/routes.ts:31][E: packages/server/src/routes.ts:36][E: packages/server/src/routes.ts:52]
-
-13. `packages/sdk-next/src/opencode.ts` 的 embedded SDK 通过 `createEmbeddedRoutes()` 建本地 web handler,再用 generated `OpenCode.make` 创建 client,并额外暴露 `tools.register`。[E: packages/sdk-next/src/opencode.ts:10][E: packages/sdk-next/src/opencode.ts:23][E: packages/sdk-next/src/opencode.ts:35][E: packages/sdk-next/src/opencode.ts:41]
-
-## 关键决策点
-
-- 已删除的 `packages/core/src/public/opencode.ts` 不再是当前 V2 public composition point;current embedded composition 分散在 `packages/server/src/routes.ts` 与 `packages/sdk-next/src/opencode.ts`。这是 V2 HTTP/sdk-next 装配,不是默认 CLI 路径;默认 CLI 仍走 V1 `SessionPrompt`(见 `spine.cli-to-session`)。[E: packages/server/src/routes.ts:47][E: packages/sdk-next/src/opencode.ts:10][I]
-- V2 runner 服务是 location-scoped:根设计约束明确要求 `SessionRunner`、model、tool registry、permissions 和 filesystem Location-scoped。[E: AGENTS.md:156]
-- V2 provider turn 不把 tool continuation 藏到 provider stream 内部:runner 在 stream event 中 settle local tool fibers,再根据 publisher/context 判断是否需要 continuation。[E: packages/core/src/session/runner/llm.ts:250][E: packages/core/src/session/runner/llm.ts:259][E: packages/core/src/session/runner/llm.ts:352]
-
-## 深挖入口
-- Admission 与 delivery: `spine.v2-admission`
-- Run coordinator drain/coalesce: `spine.v2-coordinator`
-- Provider turn 逐行走读: `spine.v2-provider-turn`
-- V1/V2 迁移边界: `spine.v1-v2-relationship`
+- 仓库内 `specs/v2/session.md` 是当前语义概览，但代码实现已进一步演进（例如持久门铃 `SessionDoorbell` 原子化唤醒、`session_part` 分行存储、背景预计算压缩等），具体行为一律以 `packages/core/src/session/` 源码为准。
 
 ## Sources
-- packages/core/src/session.ts
-- packages/core/src/session/execution.ts
-- packages/core/src/session/execution/local.ts
-- packages/core/src/session/run-coordinator.ts
-- packages/core/src/session/runner/llm.ts
-- packages/server/src/routes.ts
-- packages/sdk-next/src/opencode.ts
-- AGENTS.md
-- specs/v2/session.md
+
+- `packages/core/src/session.ts`
+- `packages/core/src/session/session.ts`
+- `packages/core/src/session/inbox.ts`
+- `packages/core/src/session/doorbell.ts`
+- `packages/core/src/session/execution.ts`
+- `packages/core/src/session/run-coordinator.ts`
+- `packages/core/src/session/runner/llm.ts`
+- `packages/core/src/session/runner/step.ts`
+- `packages/core/src/session/projector.ts`
+- `specs/v2/session.md`
+- `AGENTS.md`
 
 ## 相关
-- [spine.v2-admission](v2-admission.md)
-- [spine.v2-provider-turn](v2-provider-turn.md)
-- [spine.v1-v2-relationship](v1-v2-relationship.md)
+
+- [v2-admission.md](./v2-admission.md)
+- [v2-coordinator.md](./v2-coordinator.md)
+- [v2-provider-turn.md](./v2-provider-turn.md)
+- [v2-context-epoch.md](./v2-context-epoch.md)
+- [v2-event-sourcing.md](./v2-event-sourcing.md)
+- [trace-first-prompt.md](./trace-first-prompt.md)
+- [data-model.md](../reference/data-model.md)

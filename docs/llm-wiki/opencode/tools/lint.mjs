@@ -99,6 +99,8 @@ for (const n of nodes) {
   }
   // Rule 4: related 目标 id 存在
   for (const r of n.related || []) if (!byId.has(r)) err(w, `related 指向不存在的 id: ${r}`)
+  // Rule 10 (index 侧): verified 节点 updated 与顶层 index.json updated 一致
+  if (n.status === "verified" && idx.updated && n.updated !== idx.updated) err(w, `updated "${n.updated}" ≠ 顶层 updated "${idx.updated}"`)
   // Rule 3 (index 侧): source 路径存在于 Best/opencode/
   for (const s of n.source || []) if (!srcExists(s)) err(w, `source 路径不存在于 opencode/: ${s}`)
 }
@@ -117,7 +119,7 @@ for (const dir of NODE_DIRS) {
 }
 
 // ===== 节点正文校验(仅对已存在的 .md;planned 多数无文件) =====
-const SRC_TOKEN = /(?:packages|specs|infra|nix|script|install|sdks|patches|\.github|\.opencode)\/[^\s`)\]]+|(?:AGENTS|CONTEXT|CONTRIBUTING|SECURITY|README)\.md|package\.json|turbo\.json|bunfig\.toml|sst\.config\.ts|flake\.nix/g
+const SRC_TOKEN = /(?:packages|services|specs|infra|nix|script|install|sdks|patches|\.github|\.opencode)\/[^\s`)\]]+|(?:AGENTS|CONTEXT|CHANGELOG|CONTRIBUTING|SECURITY|README)\.md|package\.json|turbo\.json|bunfig\.toml|sst\.config\.ts|flake\.nix/g
 for (const n of nodes) {
   const fp = path.join(WIKI, n.path)
   if (!fs.existsSync(fp)) continue
@@ -131,6 +133,8 @@ for (const n of nodes) {
   if (fm.v && !VS.has(fm.v)) err(w, `v 非法: ${fm.v}`)
   if (fm.status && !STATUS.has(fm.status)) err(w, `status 非法: ${fm.status}`)
   if (fm.id && fm.id !== n.id) err(w, `frontmatter id "${fm.id}" ≠ index id "${n.id}"`)
+  if (fm.status === "verified" && idx.updated && fm.updated !== idx.updated) err(w, `frontmatter updated "${fm.updated}" ≠ index.json updated "${idx.updated}"`)
+  for (const r of fm.related || []) if (!byId.has(r)) err(w, `frontmatter related 指向不存在的 id: ${r}`)
   const body = text.slice(text.indexOf("\n---", 3) + 4)
 
   // Rule 7: 自包含禁词(warning)

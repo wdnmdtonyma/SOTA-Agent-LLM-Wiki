@@ -1,248 +1,243 @@
 # opencode 源码 LLM Wiki — 入口索引
 
-> SST **opencode**(`Best/opencode/`,36-workspace-package Bun/TypeScript Effect monorepo,AI 编码 agent)的 agent 可检索知识库。用法:grep 本文件或 `index.json` 里的 id/title/source → 打开节点路径读对应自包含 `.md`。证据分级 `[E]/[I]/[U]`,staleness 用 opencode git SHA。机读清单见 `index.json`,规范见 `conventions.md`。
+> Anomaly **opencode**（`opencode/`，OpenCode **2.6.7**，36 Bun workspace packages + 4 Rust Cargo roots，Effect `4.1.0` / Bun `1.4.4`）的 agent 可检索知识库。用法：grep 本文件或 `index.json` 里的 `id`/`title`/`source` → 打开对应自包含 `.md`。证据分级 `[E]`/`[I]`/`[U]`，staleness 用 opencode git SHA。机读清单见 `index.json`，规范见 `conventions.md`。
 >
-> **状态:wiki 已增量更新到 `df23b7f948`(189 节点 + grouped-catalog),护栏(lint/reconcile)就位。发布 `1.18.30`。**
+> **状态：wiki 已重整并更新到 `b1bb6ba41f`（OpenCode 2.6.7，180 verified 节点 + 13 个 grouped-catalog 组），护栏（lint/reconcile）就位。**
 >
-> **核心组织主线 —— V1/V2 迁移**:opencode 一套进程跑两代。**V1**(活跑)= `packages/opencode/src`,Vercel-AI-SDK,`SessionPrompt→SessionProcessor→LLM.stream`。**V2**(新内核,多数已建未设默认)= `packages/core/src`,命名空间 `@opencode/v2`,Effect-native durable/event-sourced。`packages/llm` = 原生协议引擎。每节点标 `v: v1|v2|shared|na`;hybrid 组织 —— 一概念一节点、内分 V1/V2,只有真正分叉(session 内核/tools/permissions/shell/patch/compaction)才拆 `-v1`/`-v2`。
+> **架构主线（V1→V2 切换完成）**：`packages/opencode/` 已彻底删除，`packages/core/` 是唯一活跑运行时；`packages/llm/` 演进为多模态 `@opencode/ai`（`packages/ai`）并与 Rust `opencode-ai`（`packages/ai-rs`）通过共享 cassette 保持同步；`packages/desktop` 已重写为 **OpenCode (Rune)**（Rust/WebGPU Cargo workspace），替代原 Electron + `packages/app`；原 `packages/{console,web,stats,function,enterprise,slack}` 与 `infra/` 由 `packages/data/*` 与 `services/{site,data,update,files,legacy}` 替代。
 
 ## 怎么用
-- **agent**:grep id / title / 符号名 → 打开 path;每个节点自包含,不必跨页拼。
-- **人**:先读 `spine/overview` 与 `spine/v1-v2-relationship`,再按需深入 T1/T2。
+- **agent**：grep `id` / `title` / 符号名 → 打开对应 `path`；每个节点自包含，无需跨页拼凑。
+- **人**：先读 `spine/overview.md` 与 `spine/v2-overview.md`，再按需深入 T1/T2/T3。
 
-## T0 — Spine(端到端脊柱,mermaid 先行)
-- [opencode 总览与架构](spine/overview.md): 是什么 + 36-workspace-package monorepo 架构 + V1/V2 全景 — packages/opencode/src/index.ts · AGENTS.md
-- [进程启动与运行时装配](spine/boot.md) `[v1]`: bin shim → yargs/cli → AppRuntime/InstanceStore — bin/opencode · src/index.ts · effect/app-runtime.ts
-- [从 CLI 调用到运行中的 session](spine/cli-to-session.md) `[v1]`: CLI → 进程内 Hono-less Effect server → SDK → session — cli/cmd/run.ts · server/server.ts
-- [V1 回合循环(活跑)](spine/v1-turn-loop.md) `[v1]`: runLoop → processor → LLM.stream → 工具循环 → compaction — session/prompt.ts · processor.ts · llm.ts
-- [V1/V2 共存关系](spine/v1-v2-relationship.md): 谁在跑 · dual-write · current same-process 接通点 — session/processor.ts · effect/runtime-flags.ts · sdk-next/src/opencode.ts
-- [V2 Session Core 总览](spine/v2-overview.md) `[v2]`: admission↔execution 分离 · 事件溯源读模型 · Location-scoped runner — core/src/session.ts · session/runner/llm.ts
-- [V2 prompt admission](spine/v2-admission.md) `[v2]`: SessionV2.prompt → session_input durable 入列 · steer/queue · resume — core/src/session/input.ts
-- [V2 drain 协调](spine/v2-coordinator.md) `[v2]`: wake/run/interrupt 串行化 · 一链一 session · coalesce — core/src/session/run-coordinator.ts
-- [V2 一次 provider turn](spine/v2-provider-turn.md) `[v2]`: 装配 → 单次 llm.stream → 工具 settle → 续跑 — core/src/session/runner/llm.ts
-- [V2 Context Epoch 生命周期](spine/v2-context-epoch.md) `[v2]`: initialize/prepare/replace/advance · fencing — core/src/session/context-epoch.ts · CONTEXT.md
-- [V2 EventV2 原子 publish→project→persist](spine/v2-event-sourcing.md) `[v2]`: 事务提交 · aggregate seq · beforeCommit guard — core/src/event.ts · session/projector.ts
+## T0 — Spine（端到端脊柱，13，mermaid 先行）
+### 核心主线
+- [OpenCode 2.x Monorepo 全景](spine/overview.md) — AGENTS.md · package.json · packages/core/src/plugin/internal.ts
+- [CLI 启动、后台服务选举与 Effect 运行时引导](spine/boot.md) — packages/cli/src/index.ts · packages/cli/src/server-process.ts · packages/cli/src/services/server-connection.ts
+- [从 CLI / TUI 到 Location 与 Session](spine/cli-to-session.md) — packages/cli/src/commands/handlers/default.ts · packages/cli/src/commands/handlers/run.ts · packages/cli/src/run/run.ts
+- [OpenCode 2.x Session Core 总览](spine/v2-overview.md) — packages/core/src/session.ts · packages/core/src/session/session.ts · packages/core/src/session/inbox.ts
+- [提示词入箱、Steer/Queue 投递与持久门铃](spine/v2-admission.md) — packages/core/src/session.ts · packages/core/src/session/session.ts · packages/core/src/session/inbox.ts
+- [SessionRunCoordinator、执行认领、停树与重启恢复](spine/v2-coordinator.md) — packages/core/src/session/execution.ts · packages/core/src/session/run-coordinator.ts · packages/core/src/session/stop-tree.ts
+- [单 Step 与 Physical Attempt 执行循环](spine/v2-provider-turn.md) — packages/core/src/session/runner/llm.ts · packages/core/src/session/runner/step.ts · packages/core/src/session/runner/index.ts
+- [会话上下文、CWD 指令与 Epoch 生命周期](spine/v2-context-epoch.md) — packages/core/src/session/context.ts · packages/core/src/session/instruction-state.ts · packages/core/src/session/instructions.ts
+- [耐久事件提交、SessionProjector 与单编码 EventFeed](spine/v2-event-sourcing.md) — packages/core/src/bus.ts · packages/core/src/event/sql.ts · packages/core/src/session/projector.ts
 
 ### 端到端 worked traces
-- [trace:首条 prompt(V2)](spine/trace-first-prompt.md) `[v2]`: create → admit → wake → epoch init → 一回合 → assistant text
-- [trace:带工具调用的回合](spine/trace-tool-call.md): stream tool-call → durable Tool.Called → eager settle → 续跑
-- [trace:回合中 steering(V2)](spine/trace-steer-mid-turn.md) `[v2]`: admit steer → coalesced wake → 下个安全边界 promote
-- [trace:上下文溢出与压缩](spine/trace-compaction-overflow.md): compactIfNeeded vs provider-overflow recovery
+- [端到端走读：首次提示词](spine/trace-first-prompt.md) — packages/cli/src/run/run.ts · packages/cli/src/run/noninteractive.ts · packages/server/src/handlers/session.ts
+- [端到端走读：本地工具与 Code Mode 调用](spine/trace-tool-call.md) — packages/core/src/session/runner/step.ts · packages/core/src/session/runner/publish-stream-event.ts · packages/core/src/tool.ts
+- [端到端走读：回合中途 Steer 与中断](spine/trace-steer-mid-turn.md) — packages/core/src/session/session.ts · packages/core/src/session/inbox.ts · packages/core/src/session/doorbell.ts
+- [端到端走读：上下文归类、压缩与溢出恢复](spine/trace-compaction-overflow.md) — packages/core/src/session/context-usage.ts · packages/core/src/session/context-usage-classify.ts · packages/core/src/session/compaction.ts
 
-## T1 — Surface / Tools(每工具一节点,18,hybrid V1/V2;ground truth = registry.ts / tools.ts)
-- [Read](surface/tools/read.md) `[shared]`: 读文件/目录/图片/PDF,分页+行/字节上限 — opencode tool/read.ts · core tool/read.ts
-- [Edit](surface/tools/edit.md) `[shared]`: 精确字符串替换(V1 含 9 路 fuzzy;V2 仅精确)— opencode tool/edit.ts · core tool/edit.ts
-- [Write](surface/tools/write.md) `[shared]`: 整文件写 — opencode tool/write.ts · core tool/write.ts
-- [Bash/Shell](surface/tools/bash.md) `[shared]`: 执行 shell(wire id "bash")· V1 tree-sitter 审批 / V2 精简 — opencode tool/shell.ts · core tool/bash.ts
-- [Glob](surface/tools/glob.md) `[shared]`: 按 glob 找文件 — opencode tool/glob.ts · core tool/glob.ts
-- [Grep](surface/tools/grep.md) `[shared]`: ripgrep 内容搜索 — opencode tool/grep.ts · core tool/grep.ts
-- [Apply-Patch](surface/tools/apply-patch.md) `[shared]`: 多文件补丁(GPT 模型;V1 支持 move,V2 拒 move)— opencode tool/apply_patch.ts · core tool/apply-patch.ts
-- [Task](surface/tools/task.md) `[v1]`: spawn 子 agent(fg/bg)— opencode tool/task.ts
-- [WebFetch](surface/tools/webfetch.md) `[shared]`: 取 URL→md/text/html — opencode tool/webfetch.ts · core tool/webfetch.ts
-- [WebSearch](surface/tools/websearch.md) `[shared]`: Exa/Parallel 搜索 — opencode tool/websearch.ts · core tool/websearch.ts
-- [TodoWrite](surface/tools/todowrite.md) `[shared]`: 会话 todo 列表 — opencode tool/todo.ts · core tool/todowrite.ts
-- [Skill](surface/tools/skill.md) `[shared]`: 加载 SKILL.md — opencode tool/skill.ts · core tool/skill.ts
-- [Question](surface/tools/question.md) `[shared]`: 回合中向用户提问 — opencode tool/question.ts · core tool/question.ts
-- [LSP](surface/tools/lsp.md) `[v1]`: 代码智能(experimental)— opencode tool/lsp.ts
-- [Plan-Exit](surface/tools/plan-exit.md) `[v1]`: 退出 plan 模式(experimental)— opencode tool/plan.ts
-- [Invalid](surface/tools/invalid.md) `[v1]`: malformed-call 占位 — opencode tool/invalid.ts
-- [External-directory 守卫](surface/tools/external-directory.md) `[shared]`: 越界路径审批 helper — opencode tool/external-directory.ts
-- [Execute / Code Mode](surface/tools/execute.md) `[v1]`: experimental confined JavaScript 编排 permission-visible MCP tools — opencode tool/code-mode.ts · packages/codemode/
+## T1 — Surface / Tools（25 节点，覆盖 96 个静态声明工具 + 动态 MCP）
+### 核心文件与会话工具
+- [Read 工具](surface/tools/read.md) — packages/core/src/tool/plugin/read.ts · packages/core/src/tool/read-filesystem.ts
+- [Edit 工具](surface/tools/edit.md) — packages/core/src/tool/plugin/edit.ts · packages/core/src/file-write.ts
+- [Write 工具](surface/tools/write.md) — packages/core/src/tool/plugin/write.ts · packages/core/src/file-write.ts
+- [Shell 工具（原 Bash）](surface/tools/bash.md) — packages/core/src/tool/plugin/shell.ts · packages/core/src/shell/permissions.ts · packages/core/src/shell/result.ts
+- [Glob 工具](surface/tools/glob.md) — packages/core/src/tool/plugin/glob.ts · packages/core/src/tool/search.ts
+- [Grep 工具](surface/tools/grep.md) — packages/core/src/tool/plugin/grep.ts · packages/core/src/tool/search.ts
+- [Patch 工具（原 Apply Patch）](surface/tools/apply-patch.md) — packages/core/src/tool/plugin/patch.ts · packages/core/src/tool/patch.txt · packages/core/src/tool/patch-grammar.txt
+- [FileDiff 辅助模块](surface/tools/file-diff.md) — packages/core/src/tool/plugin/file-diff.ts · packages/schema/src/file-diff.ts
+- [TodoWrite 工具](surface/tools/todowrite.md) — packages/core/src/tool/plugin/todo.ts · packages/core/src/tool/todowrite.txt · packages/schema/src/config/flag.ts
+- [Skill 工具](surface/tools/skill.md) — packages/core/src/tool/plugin/skill.ts · packages/core/src/skill.ts
+- [Question 工具](surface/tools/question.md) — packages/core/src/tool/plugin/question.ts · packages/core/src/form.ts · packages/schema/src/question.ts
+- [Plan 与 Goal 插件](surface/tools/plan-goal.md) — packages/core/src/plugin/plan.ts · packages/core/src/plugin/goal.ts · packages/core/src/plugin/goal/kickoff.txt
 
-> 工具机制(registry 装配/gating/MCP·plugin 注入/output 截断)见 `subsystems/server/plugin-system.md` 与 `reference/tool-interface.md`。
+### 2.x 编排、环境与扩展工具
+- [Execute / Code Mode 工具（含 agent() / llm() / structured_output）](surface/tools/execute.md) — packages/core/src/codemode/tool.ts · packages/core/src/tool/plugin/codemode-agents.ts · packages/core/src/tool/plugin/codemode-worker.ts
+- [Subagent 工具](surface/tools/subagent.md) — packages/core/src/tool/plugin/subagent.ts · packages/core/src/session/subagent-job.ts · packages/core/src/session/subagent-depth.ts
+- [会话控制工具集（cancel / interrupt / create / prompt / cd）](surface/tools/session-control.md) — packages/core/src/tool/plugin/cancel.ts · packages/core/src/tool/plugin/session-interrupt.ts · packages/core/src/tool/plugin/cross-session.ts
+- [会话检索与读取工具（opencode.session.search / read）](surface/tools/session-search.md) — packages/core/src/tool/plugin/session-search.ts · packages/core/src/session/search.ts · packages/schema/src/config/flag.ts
+- [Artifact 工具集（create / read / update / delete）](surface/tools/artifact.md) — packages/core/src/tool/plugin/artifact.ts · packages/core/src/artifact.ts · packages/schema/src/artifact.ts
+- [Automation 工具集（automation.* 与 /automation 命令）](surface/tools/automation.md) — packages/core/src/tool/plugin/automation.ts · packages/core/src/automation.ts · packages/schema/src/automation.ts
+- [Machine 工具集（list / copy / move / forward / unforward）](surface/tools/machine.md) — packages/core/src/tool/plugin/machine.ts · packages/schema/src/config/flag.ts
+- [MCP 工具桥接、资源与事件工具](surface/tools/mcp-tools.md) — packages/core/src/tool/mcp.ts · packages/core/src/tool/plugin/mcp-resource.ts · packages/core/src/tool/plugin/mcp-events.ts
+- [媒体生成工具（generate_image / generate_video）](surface/tools/media-generate.md) — packages/core/src/tool/plugin/image-generate.ts · packages/core/src/tool/plugin/video-generate.ts · packages/core/src/tool/plugin/media-model.ts
+- [Classify 分类与决策工具](surface/tools/classify.md) — packages/core/src/tool/plugin/classify.ts · packages/core/src/tool/plugin/media-model.ts
+- [OpenCode 自管理工具集（session rename/move、worktree_*、models）](surface/tools/opencode.md) — packages/core/src/tool/plugin/opencode.ts
+- [WebSearch 工具与内置搜索 Provider](surface/tools/websearch.md) — packages/core/src/tool/plugin/websearch.ts · packages/core/src/websearch.ts · packages/core/src/plugin/websearch/index.ts
+- [Browser 桌面内嵌浏览器工具集（44 个操作）](surface/tools/browser.md) — packages/plugin-browser/src/index.ts · packages/plugin-browser/src/tools.ts · packages/plugin-browser/src/rpc.ts
 
-## T1 — Surface / 其它可见面
-### Agents & prompts
-- [内置 agents 目录](surface/agents/builtins.md) `[v1]`: build/plan/general/explore/title/summary/compaction — agent/agent.ts
-- [Agent 配置与 LLM 生成](surface/agents/config.md): agent config + generate — agent/agent.ts · config/agent.ts
-- [System-prompt 选择与 catalog](surface/prompts/system-prompts.md) `[v1]`: 按模型族选 + agent override + reminders — session/system.ts · session/prompt/*.txt
+## T1 — Surface / 其它可见面（24 节点）
+### Agents & Prompts
+- [内置 Agents（Build / General / Explore / Plan / Compaction / Title / Summary）](surface/agents/builtins.md) — packages/core/src/agent.ts · packages/core/src/plugin/agent.ts · packages/core/src/plugin/plan.ts
+- [Agent 配置与 Markdown 发现](surface/agents/config.md) — packages/core/src/agent.ts · packages/core/src/config/plugin/agent.ts · packages/core/src/config/markdown.ts
+- [系统提示词与提示注入插件](surface/prompts/system-prompts.md) — packages/core/src/session/system-prompt.ts · packages/core/src/session/runner/prompt/system.txt · packages/core/src/plugin/optimize.ts
 
-### CLI(两 host)
-- [Legacy CLI 子命令 catalog](surface/cli/opencode-yargs.md) `[v1]`: ~25 yargs 子命令 — src/index.ts · cli/cmd/
-- [新 CLI(lildax)框架与 daemon](surface/cli/lildax-framework.md): @opencode-ai/cli framework + service/daemon — packages/cli/src/framework/
-- [opencode run 三模式](surface/cli/run.md) `[v1]`: 非交互/交互本地/交互 attach — cli/cmd/run.ts
+### CLI（effect/cli）
+- [CLI 框架与后台服务托管（effect/cli + services + server-process）](surface/cli/lildax-framework.md) — packages/cli/src/index.ts · packages/cli/src/framework/spec.ts · packages/cli/src/framework/runtime.ts
+- [CLI 子命令与参数目录](surface/cli/commands.md) — packages/cli/src/commands/commands.ts · packages/cli/src/index.ts · packages/cli/src/commands/handlers/acp.ts
+- [非交互 run 与极简交互 mini 前端](surface/cli/run.md) — packages/cli/src/run/run.ts · packages/cli/src/run/noninteractive.ts · packages/cli/src/run/ui.ts
 
-### Config(catalog,V1+V2)
-- [V1 Config:核心/agents/permissions](surface/config/v1-core.md) `[v1]` — core/src/v1/config/{config,agent,permission}.ts
-- [V1 Config:providers/MCP/LSP/formatters](surface/config/v1-providers-mcp-lsp.md) `[v1]` — core/src/v1/config/{provider,mcp,lsp,formatter}.ts
-- [V1 Config:compaction/attachments/skills/commands/experimental/server](surface/config/v1-misc.md) `[v1]`
-- [V2 Config schema](surface/config/v2-schema.md) `[v2]`: Config.Info 重命名键集 — core/src/config.ts
-- [V1→V2 config 迁移](surface/config/migration.md): isV1/migrate 重命名表 — core/src/v1/config/migrate.ts
-- [V2→V1 配置兼容层](surface/config/v2-compat.md) `[v1]`: ConfigV2Compat.lower 读时投影 / 写时保留 raw JSON — config/v2-compat.ts
-- [TUI 专属配置](surface/config/tui.md) `[na]`: theme/keybinds/sounds — config/tui.ts
+### Config（V2 2.x + V1 保留/迁移 + TUI）
+- [OpenCode 2.x 核心配置 Schema](surface/config/v2-schema.md) — packages/schema/src/config.ts · packages/schema/src/config/agent.ts · packages/schema/src/config/compaction.ts
+- [OpenCode 2.x 集成配置 Schema（Providers / MCP / Plugins / Skills / Policies / LSP）](surface/config/v2-integrations.md) — packages/schema/src/config/provider.ts · packages/schema/src/config/identity.ts · packages/schema/src/config/mcp.ts
+- [保留的 V1 Legacy 配置 Schema（packages/core/src/v1/config）](surface/config/v1-core.md) `[shared]` — packages/core/src/v1/config/agent.ts · packages/core/src/v1/config/command.ts · packages/core/src/v1/config/mcp.ts
+- [V1 → V2 配置归一化与历史迁移接口](surface/config/migration.md) `[shared]` — packages/core/src/v1/config/migrate.ts · packages/core/src/config/normalize.ts · packages/protocol/src/groups/migration.ts
+- [CLI 与 TUI 本地配置（cli.json / TUI Config / V1 tui.json 迁移）](surface/config/tui.md) `[na]` — packages/cli/src/config/config.ts · packages/cli/src/config/schema.ts · packages/cli/src/config/migrate.ts
 
 ### Providers / Auth
-- [Provider/model 解析](surface/providers/resolution.md) `[v1]`: models.dev → AI-SDK LanguageModelV3 — provider/provider.ts · core/src/models-dev.ts
-- [Provider auth flows 与 accounts](surface/providers/auth-accounts.md): api/oauth/device-code + account 登录 — auth/index.ts · account/account.ts
-- [Provider catalog](surface/providers/catalog.md): 内建 provider 总表 — packages/llm/src/providers/ · provider/provider.ts
-- [Snowflake Cortex Provider](surface/providers/snowflake-cortex.md) `[v1]`: PAT/OAuth/env/options · Cortex URL/fetch shim — provider/provider.ts · plugin/snowflake-cortex.ts
+- [Provider 与模型解析管线](surface/providers/resolution.md) — packages/core/src/provider.ts · packages/core/src/model.ts · packages/core/src/model-resolver.ts
+- [认证、多账号与 Identity](surface/providers/auth-accounts.md) — packages/core/src/credential.ts · packages/core/src/integration.ts · packages/core/src/identity.ts
+- [Provider 内置目录（@opencode/ai 与 Core 插件）](surface/providers/catalog.md) — packages/core/src/provider-packages.generated.ts · packages/core/src/plugin/provider.ts · packages/core/src/plugin/provider/attribution.ts
+- [Snowflake Cortex Provider 插件](surface/providers/snowflake-cortex.md) — packages/core/src/plugin/provider/snowflake-cortex.ts
+- [Claude Agent、ChatGPT 与 OpenCode Console 插件](surface/providers/claude-agent.md) — packages/core/src/plugin/provider/claude-agent/index.ts · packages/core/src/plugin/provider/claude-agent/provider.ts · packages/core/src/plugin/provider/claude-agent/integration.ts
 
 ### Server API / SDK / Plugin API
-- [Server API 总览](surface/server-api/overview.md): 两 server · 三层路由 · middleware · SSE/WS — server/routes/instance/httpapi/api.ts · server/src/api.ts · specs/v2/api.html
-- [V1 路由 catalog(~128)](surface/server-api/v1-routes.md) `[v1]` — server/routes/instance/httpapi/groups/
-- [V2 路由 catalog(/api/* + experimental project-copy,47)](surface/server-api/v2-routes.md) `[v2]` — packages/server/src/groups/
-- [SDK 架构](surface/sdk/overview.md): 生成(hey-api)· client · server spawn — sdk/js/src/client.ts · script/build.ts
-- [SDK 面 catalog(v1 + v2)](surface/sdk/surface.md): resource group→method — sdk/js/src/{gen,v2/gen}/sdk.gen.ts
-- [V1 插件 API(Hooks)](surface/plugin-api/v1-hooks.md) `[v1]`: ~20 callback hooks + tool factory — packages/plugin/src/index.ts
-- [V2 插件 API](surface/plugin-api/v2-hooks.md) `[v2]`: catalog.transform/aisdk.language/aisdk.sdk — core/src/plugin.ts
-- [TUI 插件 API](surface/plugin-api/tui.md) `[na]`: TuiPluginApi — packages/plugin/src/tui.ts
+- [Server HTTP API 总览（@opencode/protocol 与 @opencode/server）](surface/server-api/overview.md) — packages/protocol/src/api.ts · packages/protocol/src/groups/experimental.ts · packages/server/src/api.ts
+- [V2 HTTP API 路由目录（Part 1：22 组核心端点）](surface/server-api/v2-routes.md) — packages/protocol/src/groups/agent.ts · packages/protocol/src/groups/command.ts · packages/protocol/src/groups/config.ts
+- [V2 HTTP API 路由目录（Part 2：21 组扩展与实验端点）](surface/server-api/v2-routes-ext.md) — packages/protocol/src/groups/artifact.ts · packages/protocol/src/groups/automation.ts · packages/protocol/src/groups/blob.ts
+- [SDK、Client 与 HttpApi Codegen 总览](surface/sdk/overview.md) — packages/sdk/package.json · packages/sdk/src/index.ts · packages/sdk/src/opencode.ts
+- [SDK 与 Client 方法面目录](surface/sdk/surface.md) — packages/client/src/promise/generated/client.ts · packages/client/src/effect/generated/client.ts · packages/protocol/src/client.ts
+- [Plugin API V2 Hooks 与 Domain 目录](surface/plugin-api/v2-hooks.md) — packages/plugin/src/host.ts · packages/plugin/src/runtime.ts · packages/plugin/src/effect/plugin.ts
+- [TUI 插件 API（@opencode/plugin/tui 与宿主加载）](surface/plugin-api/tui.md) `[na]` — packages/plugin/src/tui/index.ts · packages/plugin/src/tui/plugin.ts · packages/plugin/src/tui/context.ts
+- [官方插件包（Artifacts、Figma 与 Browser）](surface/plugin-api/official-plugins.md) — packages/plugins/cloudflare-artifacts/package.json · packages/plugins/cloudflare-artifacts/index.ts · packages/plugins/figma/package.json
 
-## T2 — Subsystems / Tool system(4,用户头号诉求的机制层)
-- [V1 工具系统](subsystems/tools/v1.md) `[v1]`: registry 装配 · 文件系统/plugin 工具发现 · gating · MCP 注入 · AI-SDK bridge — tool/registry.ts · session/tools.ts
-- [V2 工具系统](subsystems/tools/v2.md) `[v2]`: opaque carrier · scoped registry · materialize/settle · ApplicationTools — core/src/tool/{tool,registry,tools,builtins}.ts
-- [工具输出截断与保留](subsystems/tools/output-bounding.md) `[shared]`: V1 truncate(2000 行/50KB)/ V2 output-store — tool/truncate.ts · core/src/tool-output-store.ts
-- [Code Mode confined orchestration](subsystems/tools/codemode.md) `[v1]`: explicit tool tree · interpreter · discovery/search · limits · OpenAPI adapter — packages/codemode/
+## T2 — Subsystems（92 节点）
+### Tool system（4）
+- [Tool 注册与执行子系统（V2）](subsystems/tools/v2.md) — packages/core/src/tool.ts · packages/core/src/tool/runtime.ts · packages/core/src/tool/AGENTS.md
+- [工具输出截断与文件留存（ToolOutput）](subsystems/tools/output-bounding.md) — packages/core/src/tool-output.ts · packages/core/src/file-retention.ts · packages/core/src/session/runner/step.ts
+- [Code Mode 运行时子系统](subsystems/tools/codemode.md) — packages/codemode/src/index.ts · packages/codemode/src/codemode/codemode.ts · packages/codemode/src/codemode/tool-runtime.ts
+- [工具输入修复、模型策略与错误边界](subsystems/tools/input-repair-policy.md) — packages/core/src/plugin/tool-input-repair.ts · packages/core/src/tool/model-policy.ts · packages/core/src/session/model-request.ts
 
-## T2 — Subsystems / Session V2(10)
-- [Session inbox](subsystems/session-v2/inbox.md) `[v2]`: admit/promote/hasPending · legacy bridge — core/src/session/input.ts
-- [System Context 代数](subsystems/session-v2/system-context-algebra.md) `[v2]`: Source<A> · make/combine · initialize/reconcile/replace — core/src/system-context/index.ts
-- [System Context registry 与 built-ins](subsystems/session-v2/system-context-registry.md) `[v2]` — core/src/system-context/{registry,builtins}.ts
-- [投影历史选择](subsystems/session-v2/history-selection.md) `[v2]`: compaction + epoch cutoff — core/src/session/history.ts
-- [Session projector](subsystems/session-v2/projector.md) `[v2]`: event→读模型 · epoch reset 触发 — core/src/session/projector.ts
-- [LLMEvent→durable event 翻译](subsystems/session-v2/llm-event-publisher.md) `[v2]` — core/src/session/runner/publish-llm-event.ts
-- [投影消息→provider 消息 lowering](subsystems/session-v2/message-lowering.md) `[v2]` — core/src/session/runner/to-llm-message.ts
-- [Runner 模型解析](subsystems/session-v2/model-resolution.md) `[v2]`: catalog→route/protocol/auth — core/src/session/runner/model.ts
-- [V2 自动/溢出压缩](subsystems/session-v2/compaction.md) `[v2]` — core/src/session/compaction.ts
-- [Location-scoped runner 装配](subsystems/session-v2/location-wiring.md) `[v2]`: LocationServiceMap · OpenCode.layer vs noopLayer — core/src/location-layer.ts
+### Session Core（12）
+- [Session V2 Inbox、Doorbell 与 Prompt 准入](subsystems/session-v2/inbox.md) — packages/core/src/session/inbox.ts · packages/core/src/session/interaction-settlement.ts · packages/core/src/session/doorbell.ts
+- [Session V2 上下文装配与指令发现](subsystems/session-v2/context-instructions.md) — packages/core/src/session/context.ts · packages/core/src/session/instructions.ts · packages/core/src/session/cwd-instructions.ts
+- [Session V2 历史选择、Part 拼装与存储查询](subsystems/session-v2/history-selection.md) — packages/core/src/session/history.ts · packages/core/src/session/store.ts · packages/core/src/session/stored.ts
+- [Session V2 Projector、Part 行拆分与 SQLite 模型](subsystems/session-v2/projector.md) — packages/core/src/session/projector.ts · packages/core/src/session/message-updater.ts · packages/core/src/session/event.ts
+- [Session V2 LLM 流式事件发布与实时叠加](subsystems/session-v2/llm-event-publisher.md) — packages/core/src/session/runner/publish-stream-event.ts · packages/core/src/session/runner/live-text.ts · packages/core/src/session/runner/live-tool-metadata.ts
+- [Session V2 Message Lowering、Blob 存储、资产索引与自适应限制](subsystems/session-v2/message-lowering.md) — packages/core/src/session/runner/to-llm-message.ts · packages/core/src/session/thinking-signature.ts · packages/core/src/session/media-limit.ts
+- [Runner 模型解析、请求构建、传输与重试](subsystems/session-v2/model-resolution.md) — packages/core/src/session/runner/model.ts · packages/core/src/session/model-request.ts · packages/core/src/session/model-transport.ts
+- [V2 自动/溢出/后台压缩与上下文用量分析](subsystems/session-v2/compaction.md) — packages/core/src/session/compaction.ts · packages/core/src/session/compaction-background.ts · packages/core/src/session/compaction-subagents.ts
+- [Location 服务图装配、生命周期与空闲回收](subsystems/session-v2/location-wiring.md) — packages/core/src/location.ts · packages/core/src/location-services.ts · packages/core/src/location-service-map.ts
+- [子代理作业、报告暂扣与后台任务协调](subsystems/session-v2/subagents-background.md) — packages/core/src/session/subagent-job.ts · packages/core/src/session/subagent-depth.ts · packages/core/src/session/subagent-completion.ts
+- [会话全文搜索、回滚、差异、移动与传输](subsystems/session-v2/search-revert-transfer.md) — packages/core/src/session/search.ts · packages/core/src/session/search-index.ts · packages/core/src/session/search-build.ts
+- [用量计费、统计聚合、标题生成与错误归一](subsystems/session-v2/usage-stats-errors.md) — packages/core/src/session/usage.ts · packages/core/src/session/stats.ts · packages/core/src/session/title.ts
 
-## T2 — Subsystems / Session V1(6)
-- [SessionPrompt 编排器](subsystems/session-v1/prompt.md) `[v1]`: user msg/loop/subtask/command/shell — session/prompt.ts
-- [Stream processor 与 part 生命周期](subsystems/session-v1/processor.md) `[v1]`: events→parts · doom-loop · retry · V2 dual-write — session/processor.ts
-- [LLM 服务与 runtime seam](subsystems/session-v1/llm-runtime.md) `[v1]`: AI-SDK 默认 vs native 可选 — session/llm.ts · session/llm/{ai-sdk,native-runtime}.ts
-- [V1 压缩/剪枝/溢出](subsystems/session-v1/compaction-overflow.md) `[v1]` — session/{compaction,overflow,summary}.ts
-- [指令发现与注入](subsystems/session-v1/instructions.md) `[v1]`: AGENTS.md/CLAUDE.md — session/instruction.ts
-- [Session/message/part 存储与转换](subsystems/session-v1/store.md) `[v1]` — session/session.ts · message-v2.ts · revert.ts
+### Model layer（@opencode/ai + opencode-ai，10）
+- [@opencode/ai 协议引擎与双运行时架构](subsystems/model-layer/llm-protocol-engine.md) — packages/ai/AGENTS.md · packages/ai/src/index.ts · packages/ai/src/effect.ts
+- [@opencode/ai 统一 Schema、模型、计价、缓存策略与错误分类](subsystems/model-layer/llm-schema.md) — packages/ai/src/schema/index.ts · packages/ai/src/schema/ids.ts · packages/ai/src/schema/messages.ts
+- [@opencode/ai 语言 Wire 协议家族与扩展机制](subsystems/model-layer/llm-protocols.md) — packages/ai/AGENTS.md · packages/ai/src/route/protocol.ts · packages/ai/src/protocols/anthropic-messages.ts
+- [@opencode/ai 工具定义、执行运行时、增量更新、历史规整与循环](subsystems/model-layer/llm-tools.md) — packages/ai/src/tool.ts · packages/ai/src/tool-runtime.ts · packages/ai/src/tool-updates.ts
+- [@opencode/ai 多模态与实验性客户端（图像/视频/语音/转写/嵌入/决策）](subsystems/model-layer/ai-multimodal.md) — packages/ai/src/image.ts · packages/ai/src/video.ts · packages/ai/src/speech.ts
+- [opencode-ai Rust SDK 工作区（packages/ai-rs）](subsystems/model-layer/ai-rs.md) `[na]` — packages/ai-rs/AGENTS.md · packages/ai-rs/Cargo.toml · packages/ai-rs/crates/opencode-ai/Cargo.toml
+- [认证原语、OAuth 辅助流、Console 接入与遗留账号表](subsystems/model-layer/auth.md) — packages/ai/src/auth-source.ts · packages/ai/src/secret.ts · packages/ai/src/route/auth.ts
+- [GitHub Copilot Provider 插件与动态模型发现](subsystems/model-layer/copilot.md) — packages/core/src/github-copilot/models.ts · packages/core/src/plugin/provider/github-copilot.ts
+- [模型目录、解析器、models.dev v2、变体与 AI SDK 兼容层](subsystems/model-layer/model-catalog-v2.md) — packages/core/src/provider.ts · packages/core/src/model.ts · packages/core/src/model-resolver.ts
+- [Credential 存储与企业 Identity（OIDC / Command）子系统](subsystems/model-layer/credential-v2.md) — packages/core/src/credential.ts · packages/core/src/credential/sql.ts · packages/core/src/identity.ts
 
-## T2 — Subsystems / Model layer(10)
-- [原生 LLM 协议引擎](subsystems/model-layer/llm-protocol-engine.md): Route/Protocol/Transport/Auth 4 轴 · compile 管线 — packages/llm/src/route/
-- [LLM 规范类型](subsystems/model-layer/llm-schema.md): LLMRequest/Message/LLMEvent/Usage/LLMError — packages/llm/src/schema/
-- [6 个 wire 协议](subsystems/model-layer/llm-protocols.md): anthropic/openai-responses/openai-chat/openai-compatible/gemini/bedrock — packages/llm/src/protocols/
-- [原生引擎类型安全工具与 dispatch](subsystems/model-layer/llm-tools.md) — packages/llm/src/{tool,tool-runtime}.ts
-- [V1 provider 注册内部](subsystems/model-layer/provider-registry-v1.md) `[v1]`: catalog merge/loaders/SDK 加载 — provider/provider.ts
-- [Per-provider 变换](subsystems/model-layer/provider-transforms.md) `[v1]`: 消息/选项/reasoning — provider/transform.ts
-- [凭据存储与 auth/account 流程](subsystems/model-layer/auth.md): credential union · provider auth · device-code — auth/index.ts · provider/auth.ts · account/
-- [GitHub Copilot 特化](subsystems/model-layer/copilot.md): chat + responses 适配 · hosted tools — core/src/github-copilot/
-- [V2 catalog](subsystems/model-layer/model-catalog-v2.md) `[v2]`: ProviderV2/ModelV2 · plugin-ordered · policy-gated — core/src/{catalog,provider}.ts · plugin/provider/
-- [V2 SQLite 凭据 + Integration](subsystems/model-layer/credential-v2.md) `[v2]` — core/src/credential/sql.ts · integration.ts
+### Execution（11）
+- [权限系统（V2）](subsystems/execution/permissions-v2.md) — packages/core/src/permission.ts · packages/core/src/permission/policy.ts · packages/core/src/permission/saved.ts
+- [Shell 工具执行（V2）](subsystems/execution/shell-v2.md) — packages/core/src/tool/plugin/shell.ts · packages/core/src/session/shell.ts
+- [Core Shell 运行时（V2）](subsystems/execution/core-shell-v2.md) — packages/core/src/shell.ts · packages/core/src/shell/capture.ts · packages/core/src/shell/parse.ts
+- [Patch 补丁执行（V2）](subsystems/execution/patch-v2.md) — packages/core/src/tool/plugin/patch.ts · packages/core/src/tool/patch.txt · packages/core/src/tool/patch-grammar.txt
+- [文件访问与变更](subsystems/execution/file-access-mutation.md) — packages/core/src/file-access.ts · packages/core/src/file-mutation.ts · packages/core/src/file-write.ts
+- [文件系统快照、回滚与轮次 Diff](subsystems/execution/snapshots.md) — packages/core/src/snapshot.ts · packages/core/src/session/revert.ts · packages/core/src/session/diff.ts
+- [Git 与 VCS 适配](subsystems/execution/git.md) — packages/core/src/git.ts · packages/core/src/vcs.ts · packages/core/src/vcs/patch.ts
+- [Worktree 与 Workspace 生命周期](subsystems/execution/worktree.md) — packages/core/src/worktree.ts · packages/core/src/worktree/directory.ts · packages/core/src/worktree/git.ts
+- [后台作业系统](subsystems/execution/background.md) — packages/core/src/job.ts · packages/core/src/job/list.ts · packages/core/src/job/recovery.ts
+- [PTY 与持久化终端守护](subsystems/execution/pty.md) — packages/core/src/pty.ts · packages/core/src/pty/protocol.ts · packages/core/src/pty/pty.ts
+- [Machines 与 Environments](subsystems/execution/machines-environments.md) — packages/core/src/environments.ts · packages/core/src/environment/driver.ts · packages/core/src/environment/exec-defaults.ts
 
-## T2 — Subsystems / Execution(12)
-- [V1 权限模型](subsystems/execution/permissions-v1.md) `[v1]`: ask/allow/deny · 内存 ruleset · last-match-wins — permission/index.ts
-- [V2 权限模型](subsystems/execution/permissions-v2.md) `[v2]`: assert/action/resources/save · 持久化 — core/src/permission.ts · permission/saved.ts
-- [V1 shell 执行](subsystems/execution/shell-v1.md) `[v1]`: tree-sitter 审批 · arity prefix · 流式 spill — tool/shell.ts · core/src/shell.ts · permission/arity.ts
-- [V2 bash 工具](subsystems/execution/shell-v2.md) `[v2]`: 精简移植 + 欠债 TODO — core/src/tool/bash.ts
-- [V2 Core Shell Helper](subsystems/execution/core-shell-v2.md) `[v2]`: preferred/acceptable/list/args · PTY/Bash 共用 shell 选择 — core/src/shell.ts
-- [V1 apply_patch 引擎+工具](subsystems/execution/patch-v1.md) `[v1]`: 4-pass fuzzy · add/update/delete/move — patch/index.ts · tool/apply_patch.ts
-- [V2 apply_patch 引擎+工具](subsystems/execution/patch-v2.md) `[v2]`: 拒 move · 顺序 + 乐观并发 — core/src/patch.ts · tool/apply-patch.ts
-- [Snapshots & Revert](subsystems/execution/snapshots.md) `[v1]`: shadow git · track/restore/revert — snapshot/index.ts · session/revert.ts
-- [Git CLI wrapper](subsystems/execution/git.md) `[v1]` — git/index.ts
-- [Worktree 管理](subsystems/execution/worktree.md) `[v1]`: agent sandbox — worktree/index.ts
-- [后台 jobs](subsystems/execution/background.md): ephemeral 进程内 — background/job.ts
-- [PTY 子系统](subsystems/execution/pty.md) `[v2]`: bun/node-pty · WS · connect ticket — core/src/pty/
+### Integrations（10）
+- [Integration v2 与 WellKnown 发现](subsystems/integrations/integration-v2.md) — packages/core/src/integration.ts · packages/core/src/integration/access.ts · packages/core/src/integration/connection.ts
+- [MCP Client 子系统（池化、OAuth、Events、Skills 与反向 Socket）](subsystems/integrations/mcp-client.md) — packages/core/src/mcp/index.ts · packages/core/src/mcp/client.ts · packages/core/src/mcp/connection.ts
+- [ACP 协议适配器（Agent Client Protocol）](subsystems/integrations/acp.md) — packages/cli/src/acp/agent.ts · packages/cli/src/acp/capabilities.ts · packages/cli/src/acp/catalog.ts
+- [Skills 注册、发现与指令注入](subsystems/integrations/skills.md) — packages/core/src/skill.ts · packages/core/src/skill/discovery.ts · packages/core/src/skill/instructions.ts
+- [Commands 注册与斜杠命令执行](subsystems/integrations/commands.md) — packages/core/src/command.ts · packages/core/src/plugin/command.ts · packages/core/src/session/command.ts
+- [Formatters 自动格式化管线](subsystems/integrations/formatters.md) — packages/core/src/formatter.ts · packages/core/src/formatter/builtins.ts · packages/core/src/config/plugin/formatter.ts
+- [Form 与 Question 交互子系统](subsystems/integrations/question.md) — packages/core/src/form.ts · packages/protocol/src/groups/form.ts · packages/server/src/handlers/form.ts
+- [Image 归一化、PDF 加密探测与 MIME 检测](subsystems/integrations/image.md) — packages/core/src/image.ts · packages/core/src/image/photon.ts · packages/core/src/image/photon-normalize.ts
+- [Artifacts、BlobStore 与 Automations 子系统](subsystems/integrations/artifacts-automations.md) — packages/core/src/artifact.ts · packages/core/src/artifact/sql.ts · packages/core/src/blob-store.ts
+- [移动端 Push 推送与 Realtime Voice 语音子系统](subsystems/integrations/push-voice.md) — packages/core/src/push/crypto.ts · packages/core/src/push/list.ts · packages/core/src/push/sender.ts
 
-## T2 — Subsystems / Integrations(10)
-- [V2 Integration 子系统](subsystems/integrations/integration-v2.md) `[v2]`: key/OAuth/env methods · connections · attempts · routes — core/src/integration.ts · server/groups/integration.ts
-- [MCP 客户端](subsystems/integrations/mcp-client.md) `[v1]`: stdio/http/sse + OAuth · tool/resource 发现 — mcp/
-- [LSP 集成](subsystems/integrations/lsp.md) `[v1]`: per-(server,root) 池 · diagnostics — lsp/{lsp,client,server}.ts
-- [IDE 集成](subsystems/integrations/ide.md) `[v1]`: VS Code 系探测 + 装扩展 — ide/index.ts
-- [ACP server](subsystems/integrations/acp.md) `[v1]`: opencode 当 ACP agent — acp/
-- [Skills](subsystems/integrations/skills.md): SKILL.md 发现/加载 · V1 vs V2 — skill/ · core/src/skill.ts
-- [自定义 slash 命令](subsystems/integrations/commands.md): md 命令 + MCP prompts + skills — command/ · core/src/command.ts
-- [代码 formatters](subsystems/integrations/formatters.md) `[v1]`: 扩展名匹配 + $FILE — format/
-- [Ask-user / Question](subsystems/integrations/question.md): Deferred 阻塞提问 — question/ · core/src/question.ts
-- [图片处理](subsystems/integrations/image.md): Photon WASM normalize/resize — image/ · core/src/image.ts
+### Persistence（8）
+- [配置发现、分层合并、变量替换与托管策略](subsystems/persistence/config-loading.md) — packages/core/src/config.ts · packages/core/src/config/discovery.ts · packages/core/src/config/host.ts
+- [数据库、多运行时 SQLite、迁移、KV 与响应式 State](subsystems/persistence/database.md) — packages/core/src/database/database.ts · packages/core/src/database/migration.ts · packages/core/src/database/migration.gen.ts
+- [Project、Instance 与 Location 生命周期模型](subsystems/persistence/project-instance-location.md) — packages/core/src/project.ts · packages/core/src/project/schema.ts · packages/core/src/project/sql.ts
+- [远端仓库引用缓存（Repository / RepositoryCache / Reference）](subsystems/persistence/repository-cache.md) — packages/core/src/repository.ts · packages/core/src/repository-cache.ts · packages/core/src/reference.ts
+- [项目目录与 Worktree 表映射（替代已退役 ProjectDirectory）](subsystems/persistence/project-directories.md) — packages/core/src/project.ts · packages/core/src/project/sql.ts · packages/core/src/worktree.ts
+- [事件总线、耐久日志与跨端流分发（Bus / EventFeed / SharedEvents）](subsystems/persistence/eventing.md) — packages/core/src/bus.ts · packages/core/src/event/sql.ts · packages/core/src/event-logger.ts
+- [安装、版本、升级、卸载与更新服务（Updater / install / services/update）](subsystems/persistence/installation.md) — packages/cli/src/version.ts · packages/cli/src/commands/handlers/upgrade.ts · packages/cli/src/commands/handlers/uninstall.ts
+- [文件系统访问、搜索后端（fff / Ripgrep）与文件监听](subsystems/persistence/filesystem-search.md) — packages/core/src/filesystem.ts · packages/core/src/filesystem/search.ts · packages/core/src/filesystem/fff.ts
 
-## T2 — Subsystems / Persistence(9)
-- [配置加载](subsystems/persistence/config-loading.md): 发现/分层/合并/变量替换/managed — config/config.ts · core/src/config.ts
-- [V1 JSON 键值存储](subsystems/persistence/storage-v1.md) `[v1]` — storage/storage.ts
-- [V2 数据库](subsystems/persistence/database.md) `[v2]`: Drizzle/SQLite · Bun/Node driver · 迁移 — core/src/database/
-- [Project/Instance/Location/Worktree 模型](subsystems/persistence/project-instance-location.md): 身份/解析 — core/src/{project,location}.ts · project/instance-store.ts
-- [Remote Repository Reference Cache](subsystems/persistence/repository-cache.md) `[v2]`: branch-keyed checkout · newest-wins refresh · async materialization — core/src/{repository,repository-cache,reference}.ts
-- [Project Directories 与 Copies](subsystems/persistence/project-directories.md) `[v2]`: project_directory table · copy registry · git_worktree refresh — core/src/project/{directories,copy}.ts
-- [事件系统](subsystems/persistence/eventing.md): GlobalBus + EventV2 bridge — bus/global.ts · event-v2-bridge.ts · core/src/event.ts
-- [安装与升级](subsystems/persistence/installation.md): version/channel/method — installation/index.ts
-- [文件系统/ripgrep/fff](subsystems/persistence/filesystem-search.md) `[v2]` — core/src/filesystem/ · ripgrep/binary.ts
+### TUI & cli-rs（13）
+- [TUI 总架构与 Provider 栈](subsystems/tui/architecture.md) `[na]` — packages/tui/package.json · packages/tui/src/index.tsx · packages/tui/src/app.tsx
+- [TUI 路由上下文与导航](subsystems/tui/routing.md) `[na]` — packages/tui/src/context/route.tsx · packages/tui/src/app.tsx · packages/tui/src/plugin/render.tsx
+- [TUI 响应式服务端状态同步](subsystems/tui/sync-store.md) `[na]` — packages/tui/src/context/client.tsx · packages/tui/src/context/data.tsx · packages/tui/src/context/location.tsx
+- [TUI 会话画面与工具渲染器](subsystems/tui/session-screen.md) `[na]` — packages/tui/src/component/session-frame.tsx · packages/tui/src/routes/session/index.tsx · packages/tui/src/routes/session/rows.ts
+- [TUI 首页（Home Screen）](subsystems/tui/home-screen.md) `[na]` — packages/tui/src/routes/home.tsx · packages/tui/src/feature-plugins/home/footer.tsx · packages/tui/src/app.tsx
+- [语义主题令牌引擎（Theme Tokens）](subsystems/tui/theming.md) `[na]` — packages/theme/package.json · packages/theme/src/tui/index.ts · packages/theme/src/tui/schema.ts
+- [Keymap、快捷键配置与命令面板](subsystems/tui/keybindings.md) `[na]` — packages/tui/src/context/keymap.tsx · packages/tui/src/config/keybind.ts · packages/tui/src/component/command-palette.tsx
+- [TUI 内置 Feature Plugins、槽位系统与 Storybook](subsystems/tui/feature-plugins.md) `[na]` — packages/tui/src/plugin/builtins.ts · packages/tui/src/plugin/context.tsx · packages/tui/src/plugin/api.tsx
+- [Prompt 输入器、自动补全、历史与暂存](subsystems/tui/prompt.md) `[na]` — packages/tui/src/component/prompt/index.tsx · packages/tui/src/component/prompt/autocomplete.tsx · packages/tui/src/component/prompt/draft-stash.ts
+- [Dialog 栈、Toast 与 UI 原语套件](subsystems/tui/dialog-kit.md) `[na]` — packages/tui/src/ui/dialog.tsx · packages/tui/src/ui/dialog-select.tsx · packages/tui/src/ui/dialog-alert.tsx
+- [TUI 宿主启动与托管背景服务选举](subsystems/tui/runtime-hosting.md) — packages/cli/src/commands/handlers/default.ts · packages/cli/src/services/server-connection.ts · packages/cli/src/services/service-config.ts
+- [opencode run 非交互流式输出与 opencode mini 滚屏模式](subsystems/tui/run-scrollback.md) — packages/cli/src/commands/handlers/run.ts · packages/cli/src/run/run.ts · packages/cli/src/run/noninteractive.ts
+- [Rust 原生 CLI 与 OpenTUI 客户端（packages/cli-rs）](subsystems/tui/cli-rs.md) `[na]` — packages/cli-rs/Cargo.toml · packages/cli-rs/AGENTS.md · packages/cli-rs/README.md
 
-## T2 — Subsystems / TUI(12)
-- [TUI 架构(OpenTUI + SolidJS)](subsystems/tui/architecture.md) `[na]`: CliRenderer · ~25 provider stack · 反应式渲染 — packages/tui/src/app.tsx
-- [TUI 路由](subsystems/tui/routing.md) `[na]`: store 判别联合(home/session/plugin)— tui/src/context/route.tsx
-- [TUI Sync store](subsystems/tui/sync-store.md) `[na]`: 服务端状态镜像 · SDK 事件流 — tui/src/context/{sync,sdk}.tsx
-- [Session(聊天)屏](subsystems/tui/session-screen.md) `[na]`: 消息/part 渲染 · 工具渲染器 · 流式 — tui/src/routes/session/index.tsx
-- [Home 屏](subsystems/tui/home-screen.md) `[na]` — tui/src/routes/home.tsx
-- [TUI 主题引擎](subsystems/tui/theming.md) `[na]`: ThemeJson 解析 · 32 内建 · system 主题 — tui/src/theme/index.ts
-- [TUI 键位与命令](subsystems/tui/keybindings.md) `[na]`: mode 栈 · leader · ~230 binds — tui/src/keymap.tsx · config/keybind.ts
-- [TUI feature-plugins 与 slots](subsystems/tui/feature-plugins.md) `[na]`: slot 扩展模型 · 12 builtins — tui/src/feature-plugins/builtins.ts · plugin/slots.tsx
-- [TUI prompt 输入组件](subsystems/tui/prompt.md) `[na]`: autocomplete/history/stash — tui/src/component/prompt/index.tsx
-- [TUI dialog & UI kit](subsystems/tui/dialog-kit.md) `[na]` — tui/src/ui/dialog.tsx · toast.tsx
-- [TUI 托管与 bootstrap](subsystems/tui/runtime-hosting.md) `[v1]`: $0 命令 · worker server · plugin host — cli/cmd/tui.ts · cli/tui/worker.ts
-- [opencode run scrollback runtime](subsystems/tui/run-scrollback.md) `[v1]`: 独立 split-footer 运行时 — cli/cmd/run/
+### Server & plugins（6）
+- [HTTP Server 装配、鉴权、配对与路由中间件](subsystems/server/http-server.md) — packages/server/src/api.ts · packages/server/src/routes.ts · packages/server/src/handlers.ts
+- [Embedded Public API（@opencode/sdk）](subsystems/server/embedded-public-api.md) — packages/sdk/src/opencode.ts · packages/sdk/src/tool.ts · packages/sdk/src/workerd.ts
+- [Space 状态同步存储（原 Sharing 节点演进）](subsystems/server/sharing.md) — packages/core/src/space.ts · packages/core/src/space/sql.ts · packages/server/src/space-store.ts
+- [Control Plane：Workerd 宿主、Hibernation 机器链路、插件 RPC 与 Browser Tunnel](subsystems/server/control-plane.md) — packages/server/src/workerd.ts · packages/server/src/workerd-machine-link.ts · packages/sdk/src/workerd.ts
+- [可观测性：日志压缩、OTLP Tracing、请求脱敏与性能剖析](subsystems/server/observability.md) — packages/server/src/request-tracing.ts · packages/core/src/event-logger.ts · packages/util/src/observability.ts
+- [Plugin System 运行时（激活、Host、Hooks、模块与 GUI 资源）](subsystems/server/plugin-system.md) — packages/core/src/plugin.ts · packages/core/src/plugin/host.ts · packages/core/src/plugin/internal.ts
 
-## T2 — Subsystems / Server & cloud(6)
-- [HTTP server](subsystems/server/http-server.md): V1+V2 都用 Effect HttpApi · 三层 · in-process vs port — server/server.ts · packages/server/src/
-- [Embedded Public API](subsystems/server/embedded-public-api.md) `[v2]`: sdk-next `OpenCode.create/Service/layer` · local embedded routes/client · application-tool registration — sdk-next/src/opencode.ts · server/src/routes.ts
-- [会话分享](subsystems/server/sharing.md): ShareNext/SessionShare · disabled/manual/auto — share/ · core/src/share/sql.ts
-- [Control Plane / Workspaces](subsystems/server/control-plane.md): workspace 编排 · adapters · sync — control-plane/ · core/src/control-plane/
-- [Observability](subsystems/server/observability.md) `[v2]`: 日志 + OTLP logs/traces(无 metrics)— core/src/observability/
-- [插件系统](subsystems/server/plugin-system.md): V1 加载/生命周期 + V2 + TUI host + 内建 auth/provider 插件 — plugin/ · core/src/plugin.ts
+### Clients（OpenCode Rune & shared UI，6）
+- [OpenCode (Rune) 桌面与 WebGPU 客户端](subsystems/clients/desktop.md) `[na]` — packages/desktop/AGENTS.md · packages/desktop/ARCHITECTURE.md · packages/desktop/Cargo.toml
+- [Rune Tier-3 共享 Crates](subsystems/clients/rune-crates.md) `[na]` — packages/desktop/ARCHITECTURE.md · packages/desktop/Cargo.toml · packages/desktop/crates/opencode-kernel/src/lib.rs
+- [Rune Tier-2 Feature Crates 与 Tier-1 Psychoscript 插件](subsystems/clients/rune-features-plugins.md) `[na]` — packages/desktop/ARCHITECTURE.md · packages/desktop/Cargo.toml · packages/desktop/scripts/guardrails/arch-check.mjs
+- [Rune 进程外 Sidecar 引擎（Browser 与 Office）](subsystems/clients/rune-engines.md) `[na]` — packages/desktop/Cargo.toml · packages/desktop/apps/browser-engine/Cargo.toml · packages/desktop/apps/browser-engine/src/main.rs
+- [共享 UI、主题、本地化与导航菜单包](subsystems/clients/ui.md) `[na]` — packages/ui/package.json · packages/theme/package.json · packages/theme/src/tui/index.ts
+- [终端富文本渲染器（LaTeX 与 Mermaid）](subsystems/clients/rich-renderers.md) `[na]` — packages/latex/package.json · packages/latex/src/plugin.ts · packages/merman/package.json
 
-## T2 — Subsystems / Clients(7,full-depth)
-- [Desktop 应用(Electron)](subsystems/clients/desktop.md) `[na]`: server sidecar + app 渲染 — packages/desktop/
-- [App UI shell(SolidJS)](subsystems/clients/app.md) `[na]`: 浏览器/Electron 共享前端 + Platform 抽象 + Home controller/view seams — packages/app/
-- [App legacy/current server 兼容层](subsystems/clients/app-compatibility.md) `[na]`: protocol probe · compatible API · current event/session/timeline 投影 · PTY CRUD/WS transport — packages/app/src/
-- [Web/文档站(Astro+Starlight)](subsystems/clients/web.md) `[na]` — packages/web/
-- [Console(SolidStart)](subsystems/clients/console.md) `[na]`: 计费/管理 · Stripe/OpenAuth/Drizzle — packages/console/
-- [共享 UI 组件库](subsystems/clients/ui.md) `[na]`: v1+v2 组件 · 主题 · i18n — packages/ui/
-- [Storybook](subsystems/clients/storybook.md) `[na]` — packages/storybook/
+### Infra（4）
+- [构建与 Monorepo（Bun 1.4.4 + Turbo + oxlint + ast-grep）](subsystems/infra/build-monorepo.md) `[na]` — package.json · turbo.json · bunfig.toml
+- [原生二进制构建、Rune Web 内嵌与发布流水线](subsystems/infra/native-binary-release.md) `[na]` — packages/cli/package.json · packages/cli/script/build.ts · packages/cli/script/build-node.ts
+- [GitHub Actions CI 工作流（28 个）](subsystems/infra/ci-workflows.md) `[na]` — .github/workflows/check.yml · .github/workflows/check-test.yml · .github/workflows/check-desktop.yml
+- [Nix Flake 构建与桌面端打包](subsystems/infra/nix.md) `[na]` — flake.nix · nix/opencode.nix · nix/desktop.nix
 
-## T2 — Subsystems / Infra(5,full-depth)
-- [构建与 monorepo](subsystems/infra/build-monorepo.md) `[na]`: Bun + Turbo + catalog — turbo.json · package.json
-- [原生二进制与发布](subsystems/infra/native-binary-release.md) `[na]`: Bun.build 12 target · npm/Docker/Homebrew/AUR — packages/opencode/script/build.ts · install
-- [SST 云基础设施](subsystems/infra/sst.md) `[na]`: Cloudflare/AWS · Workers/R2/DO/PlanetScale — sst.config.ts · infra/
-- [CI/CD workflows](subsystems/infra/ci-workflows.md) `[na]`: ~26 GH Actions — .github/workflows/
-- [Nix flake](subsystems/infra/nix.md) `[na]`: dev shell + 可复现构建 — flake.nix · nix/
+### Services & Peripheral packages（8）
+- [OpenCode Data 数据平台（`opencode.ai/data`）](subsystems/peripheral/data-platform.md) `[na]` — packages/data/README.md · packages/data/core/package.json · packages/data/core/src/database/schema.ts
+- [官网与 V2 文档 Cloudflare Worker（`services/site`）](subsystems/peripheral/service-site.md) `[na]` — services/site/package.json · services/site/cloudflare.config.ts · services/site/src/docs/config.ts
+- [分发与遗留服务（`update`、`files`、`legacy`）](subsystems/peripheral/services-dist-legacy.md) `[shared]` — services/README.md · services/update/wrangler.jsonc · services/update/src/index.ts
+- [持久化 PTY 守护进程（`packages/process-daemon` / `@opencode/pty`）](subsystems/peripheral/process-daemon.md) `[na]` — packages/process-daemon/README.md · packages/process-daemon/Cargo.toml · packages/process-daemon/rust-toolchain.toml
+- [OpenCode Drive 仿真测试框架（`packages/simulation`）](subsystems/peripheral/simulation.md) `[na]` — packages/simulation/package.json · packages/simulation/src/protocol/index.ts · packages/simulation/src/backend/index.ts
+- [HTTP 与 WebSocket Cassette 录制回放（`packages/http-recorder`）](subsystems/peripheral/http-recorder.md) `[na]` — packages/http-recorder/package.json · packages/http-recorder/src/index.ts
+- [Effect Drizzle SQLite 适配器（内联至 `packages/core`）](subsystems/peripheral/effect-sqlite.md) `[na]` — packages/core/src/database/drizzle/README.md · packages/core/src/database/drizzle/index.ts · packages/core/src/database/drizzle/effect-sqlite/driver.ts
+- [辅助工具包（`script`、`identity`、`util`、`httpapi-codegen`）与 VS Code 扩展](subsystems/peripheral/script-identity.md) `[na]` — packages/script/package.json · packages/script/src/index.ts · packages/util/package.json
 
-## T2 — Subsystems / Peripheral packages(8,full-depth)
-- [Slack 集成](subsystems/peripheral/slack.md) `[na]` — packages/slack/
-- [Cloud Function](subsystems/peripheral/function.md) `[na]`: CF Worker 公共分享后端 + GitHub App — packages/function/
-- [Enterprise / 自托管](subsystems/peripheral/enterprise.md) `[na]`: SolidStart 分享后端 + viewer — packages/enterprise/
-- [Stats](subsystems/peripheral/stats.md) `[na]`: 用量/成本统计 — packages/stats/
-- [Containers](subsystems/peripheral/containers.md) `[na]`: CI Dockerfiles — packages/containers/
-- [http-recorder](subsystems/peripheral/http-recorder.md) `[na]`: Effect HTTP 录放 cassette — packages/http-recorder/
-- [effect-(drizzle-)sqlite 适配包](subsystems/peripheral/effect-sqlite.md) `[na]` — packages/effect-drizzle-sqlite/ · effect-sqlite-node/
-- [script + identity](subsystems/peripheral/script-identity.md) `[na]`: 发布版本逻辑 + 品牌资源 — packages/script/ · identity/
+## T3 — Reference（26 节点）
+### 核心与模型参考
+- [工具接口参考（Tool.Info / ToolEditor / Schema 编解码）](reference/tool-interface.md) — packages/schema/src/tool.ts · packages/plugin/src/effect/tool.ts · packages/plugin/src/promise/tool.ts
+- [工具线协议参考（@opencode/ai）](reference/tool-wire-protocol.md) — packages/ai/src/tool.ts · packages/ai/src/tool-runtime.ts · packages/ai/src/tool-updates.ts
+- [内置与官方插件工具全量目录](reference/tool-catalog.md) — packages/core/src/plugin/internal.ts · packages/core/src/codemode/tool.ts · packages/core/src/tool/mcp.ts
+- [@opencode/ai 协议模块目录](reference/llm-protocol-catalog.md) — packages/ai/src/protocols · packages/ai/src/protocols/utils · packages/ai/src/protocols/shared.ts
+- [@opencode/ai Provider Facade 与生成包目录](reference/llm-provider-facade-catalog.md) — packages/ai/src/providers · packages/ai/src/providers/catalog · packages/core/src/provider-packages.generated.ts
+- [@opencode/ai StreamEvent、Usage、FinishDetails 与 AIErrorReason 目录](reference/llm-event-catalog.md) — packages/ai/src/schema/events.ts · packages/ai/src/schema/errors.ts · packages/ai/src/schema/finish.ts
+- [鉴权组合子与 Credential/Integration/Connection/Identity Schema](reference/auth-combinators.md) — packages/ai/src/auth-source.ts · packages/ai/src/route/auth.ts · packages/ai/src/route/credential.ts
+- [Copilot 模型/路由与 Claude Agent 工具桥接目录](reference/copilot-tool-catalog.md) — packages/core/src/github-copilot/models.ts · packages/core/src/plugin/provider/github-copilot.ts · packages/ai/src/protocols/utils/responses-hosted-tools.ts
+- [推理变体表与 Effort 更新机制](reference/reasoning-variant-tables.md) — packages/core/src/variant.ts · packages/ai/src/effort-updates.ts · packages/ai/src/protocols/anthropic-messages.ts
+- [2.x 权限 Action、Policy 声明与 Saved Rules 目录](reference/permission-actions.md) — packages/core/src/permission.ts · packages/core/src/permission/policy.ts · packages/core/src/permission/saved.ts
+- [Patch 工具语法、解析与执行规范](reference/patch-format.md) — packages/core/src/tool/patch-grammar.txt · packages/core/src/tool/patch.txt · packages/core/src/tool/plugin/patch.ts
+- [OpenCode 2.x 配置键全集与 V1 迁移映射](reference/config-keys.md) — packages/schema/src/config.ts · packages/schema/src/config/agent.ts · packages/schema/src/config/command.ts
+- [环境变量与 Feature Flag 完整目录](reference/env-vars.md) — packages/core/src/flag.ts · packages/core/src/flag/resolve.ts · packages/schema/src/config/flag.ts
+- [SQLite Drizzle 表结构与迁移目录](reference/db-schema.md) — packages/core/src/database/schema.sql.ts · packages/core/src/database/migration · packages/core/src/account/sql.ts
+- [Branded ID 与前缀目录](reference/id-prefixes.md) — packages/schema/src/identifier.ts · packages/schema/src/artifact.ts · packages/schema/src/automation.ts
+- [Built-in Formatter Catalog](reference/formatters.md) — packages/core/src/formatter/builtins.ts · packages/core/src/formatter.ts
 
-## T3 — Reference
-- [Tool 接口 catalog](reference/tool-interface.md): V1 Def/Context vs V2 Definition/Tool.make — opencode tool/tool.ts · core tool/tool.ts
-- [Effect-Schema→JSONSchema + Zod boxing](reference/tool-schema-conversion.md) `[v1]` — tool/json-schema.ts · registry.ts
-- [共享 LLM 工具协议类型](reference/tool-wire-protocol.md) — packages/llm/src/schema/messages.ts · tool-runtime.ts
-- [全工具字段 catalog](reference/tool-catalog.md): 每工具每字段 type/default/limit — tool/ · core/src/tool/
-- [工具 prompt 文件清单](reference/tool-prompts.md) `[v1]`: *.txt + shell 模板 — tool/*.txt
-- [协议 catalog](reference/llm-protocol-catalog.md): 每协议 body/stream 状态机 — packages/llm/src/protocols/
-- [Provider facade catalog](reference/llm-provider-facade-catalog.md): configure/env/默认 route — packages/llm/src/providers/
-- [V1 provider→npm 映射 + loaders](reference/ai-sdk-provider-map.md) `[v1]` — provider/provider.ts
-- [LLMEvent(16)+Usage+LLMError catalog](reference/llm-event-catalog.md) — packages/llm/src/schema/{events,errors}.ts
-- [Auth 组合子 + 凭据变体](reference/auth-combinators.md) — packages/llm/src/route/auth.ts · auth/index.ts
-- [Copilot 6 hosted 工具](reference/copilot-tool-catalog.md) — core/src/github-copilot/responses/tool/
-- [Per-provider reasoning variant 表](reference/reasoning-variant-tables.md) `[v1]` — provider/transform.ts
-- [权限 action catalog](reference/permission-actions.md): V1 keys↔V2 actions — v1/config/permission.ts · core/src/permission.ts
-- [Bash arity 表](reference/bash-arity.md) `[v1]` — permission/arity.ts
-- [apply_patch 格式与 fuzzy passes](reference/patch-format.md) — core/src/patch.ts · patch/index.ts
-- [Config key 全 catalog(V1+V2)](reference/config-keys.md) — v1/config/ · core/src/config/
-- [Env var / feature flag catalog(~80)](reference/env-vars.md) — flag/flag.ts · effect/runtime-flags.ts
-- [DB schema catalog(19 表 + 33 迁移)](reference/db-schema.md) `[v2]` — core/src/*/sql.ts · database/migration/
-- [ID 前缀 catalog](reference/id-prefixes.md): 前缀 + project-ID hashing — core/src/id/id.ts · project.ts
-- [内建 LSP servers 表(40)](reference/lsp-servers.md) `[v1]` — lsp/server.ts
-- [内建 formatters 表(27)](reference/formatters.md) `[v1]` — format/formatter.ts
-- [扩展名→languageId 映射](reference/lsp-language-map.md) `[v1]` — lsp/language.ts
-- [内建主题 catalog(32)](reference/themes.md) `[na]` — tui/src/theme/
-- [键位与命令 reference(~230)](reference/keybinds.md) `[na]` — tui/src/config/keybind.ts
-- [Slot 名 catalog](reference/tui-slots.md) `[na]` — tui/src/plugin/slots.tsx
-- [Dialog catalog](reference/tui-dialogs.md) `[na]` — tui/src/component/ · ui/
-- [TuiPluginApi reference](reference/tui-api.md) `[na]` — tui/src/plugin/adapters.tsx
-- [事件 catalog](reference/events.md): V1 bus + V2 session.next.* + ApiEvent — core/src/session/event.ts
-- [术语表与 codename](reference/glossary.md) — CONTEXT.md · AGENTS.md
-- [不确定项日志](reference/uncertainty.md): `[U]` 汇总
-- [Package 索引(36 包一句话)](reference/package-index.md) — package.json · packages/
-- [核心共享数据模型](reference/data-model.md) — core/src/session/{message,schema}.ts
+### TUI、事件与元索引
+- [TUI Themes & V2 Token Schema](reference/themes.md) `[na]` — packages/theme/src/tui/schema.ts · packages/theme/src/tui/index.ts · packages/tui/src/theme/index.ts
+- [TUI Keybinds & Commands Catalog](reference/keybinds.md) `[na]` — packages/tui/src/config/keybind.ts · packages/tui/src/config/v1/keybind.ts · packages/tui/src/context/keymap.tsx
+- [TUI Plugin Slots & Built-in Feature Plugins](reference/tui-slots.md) `[na]` — packages/plugin/src/tui/context.ts · packages/tui/src/plugin/structure.ts · packages/tui/src/plugin/builtins.ts
+- [TUI Dialog Catalog](reference/tui-dialogs.md) `[na]` — packages/tui/src/component/ · packages/tui/src/routes/session/ · packages/tui/src/ui/
+- [TUI Plugin API Reference (Context)](reference/tui-api.md) `[na]` — packages/plugin/src/tui/plugin.ts · packages/plugin/src/tui/solid.ts · packages/plugin/src/tui/context.ts
+- [Events Catalog (Durable, Bus & EventFeed Wire)](reference/events.md) — packages/schema/src/event.ts · packages/schema/src/event-manifest.ts · packages/schema/src/durable-event-manifest.ts
+- [OpenCode 2.x Glossary & Codenames](reference/glossary.md) — AGENTS.md · package.json · packages/core/src/location.ts
+- [不确定项日志([U] 汇总)](reference/uncertainty.md) `[na]`
+- [Monorepo Package Index](reference/package-index.md) `[na]` — package.json · packages/ai-rs/Cargo.toml · packages/cli-rs/Cargo.toml
+- [Core Shared Data Model (@opencode/schema)](reference/data-model.md) — packages/schema/src/index.ts · packages/schema/src/schema.ts · packages/schema/src/identifier.ts
 
 ## 工具
-- [lint 工具](tools/lint.mjs): L1 机械校验(已就位,0 error)· [reconcile](tools/reconcile.mjs): frontmatter→index.json 同步 + 新节点登记 + _staging 合并(已就位)
+- [lint 工具](tools/lint.mjs)：L1 机械校验（规则见 `conventions.md` 第 5 节）· [reconcile 工具](tools/reconcile.mjs)：frontmatter→`index.json` 同步、退役裁剪与 `_staging/uncertainty-*.md` 合并

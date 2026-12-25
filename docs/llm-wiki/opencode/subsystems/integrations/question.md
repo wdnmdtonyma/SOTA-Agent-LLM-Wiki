@@ -1,150 +1,122 @@
 ---
 id: integrations.question
-title: Question integration
+title: Form 与 Question 交互子系统
 kind: subsystem
 tier: T2
-v: shared
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/question/index.ts
-  - packages/opencode/src/question/schema.ts
-  - packages/opencode/src/tool/question.ts
-  - packages/opencode/src/tool/registry.ts
-  - packages/opencode/src/server/routes/instance/httpapi/groups/question.ts
-  - packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts
-  - packages/core/src/question.ts
-  - packages/core/src/tool/question.ts
-  - packages/core/src/session/runner/llm.ts
-  - packages/core/src/plugin/agent.ts
-  - packages/schema/src/v1/question.ts
-  - packages/schema/src/question.ts
-  - packages/protocol/src/groups/question.ts
-  - packages/server/src/handlers/question.ts
+  - packages/core/src/form.ts
+  - packages/protocol/src/groups/form.ts
+  - packages/server/src/handlers/form.ts
 symbols:
-  - Question.Service
-  - Question.Event.Asked
-  - QuestionTool
-  - QuestionV2.Service
-  - QuestionV2.Event.Asked
+  - Form
+  - FormHandler
+  - makeFormGroup
+  - validateFields
+  - validateAnswer
+  - NotFoundError
+  - AlreadySettledError
+  - AlreadyExistsError
+  - InvalidAnswerError
+  - InvalidFormError
 related:
   - tool.question
+  - integrations.integration-v2
+  - integrations.push-voice
+  - server-api.v2-routes
+  - persistence.eventing
+  - ref.events
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> Question integration 是模型向用户提出结构化问题的中断点；V1/V2 都有 pending-question service、question tool、reply/reject API，但事件命名、permission model、HTTP route 和 runner 中断语义不同。
+> OpenCode 2.x 的 `Form`（`@opencode/Form`）是一个按 `Location` 隔离的内存交互表单服务，用 `Cache` + `Deferred` 实现创建、阻塞等待、条件字段校验、回答/取消与会话删除自动结算，既支撑 `question` 工具，也复用在 `Integration` 认证方法表单校验上。
 
 ## 能回答的问题
 
-- question tool 的输入 schema、pending request、answer/reply 是什么结构。
-- V1 question tool 何时注册，HTTP endpoint 如何 reply/reject。
-- V2 question service 为什么说 pending prompt 属于 Location。
-- 拒绝 question 对 V2 LLM runner 有什么影响。
-- agent permission 如何默认控制 question tool。
+- `Form.Service` 如何用 `Effect` 的 `Cache` 与 `Deferred` 管理 pending 表单与终态保留期？
+- `ask()`、`create()`、`reply()`、`cancel()` 的并发不可中断语义及事件发布顺序是什么？
+- `validateFields()` 与 `validateAnswer()` 如何校验 `when` 条件依赖、隐藏字段级联与五种字段类型？
+- `Location` 关闭或关联会话被删除时，未结算的表单如何收尾？
+- HTTP 协议组 `server.form` 与 `FormHandler` 暴露了哪些路由？
 
-## V1
+## 职责边界
 
-### 职责
+- **`Form.Service`**（Location 级节点）[E: packages/core/src/form.ts:242]：持有本 `Location` 内所有 `pending` 及最近 10 分钟内结算的 `Form.Info`，发布 `Form.Event.Created` / `Replied` / `Cancelled` [E: packages/core/src/form.ts:10] [E: packages/core/src/form.ts:147] [E: packages/core/src/form.ts:191] [E: packages/core/src/form.ts:210]，并在 `Scope` 结束或收到 `SessionEvent.Deleted` 时自动取消未决表单 [E: packages/core/src/form.ts:229-235]。
+- **`Form.validateFields` / `Form.validateAnswer`**：纯函数校验器，也被 `Integration` 用于校验 `oauth` / `key` / `external` 认证方法的表单定义与答案 [E: packages/core/src/form.ts:244] [E: packages/core/src/form.ts:285]。
+- **`makeFormGroup` / `FormHandler`**：`packages/protocol/src/groups/form.ts` 与 `packages/server/src/handlers/form.ts` 实现 Location 级路由 `GET /api/form`（`form.list`）[E: packages/protocol/src/groups/form.ts:10-25] [E: packages/server/src/handlers/form.ts:7-12]；会话级的表单读取、回复与取消挂载在会话路由组中（见 [v2 路由表](../../surface/server-api/v2-routes.md)）。
 
-V1 `Question.Service` 管理 pending question map，提供 ask/reply/reject/list，并通过 event bus 发布 asked/replied/rejected。[E: packages/opencode/src/question/index.ts:48] [E: packages/opencode/src/question/index.ts:87] V1 `question` tool 把模型输入的问题数组传给 service，并把答案格式化成 text output。[E: packages/opencode/src/tool/question.ts:14] [E: packages/opencode/src/tool/question.ts:22]
+## 关键文件
 
-### 数据模型
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/core/src/form.ts` | Location 服务、事件联动与完整表单校验器 | `Service`, `layer`, `node`, `validateAnswer`, `validateFields`, `NotFoundError`, `AlreadySettledError`, `AlreadyExistsError`, `InvalidAnswerError`, `InvalidFormError` |
+| `packages/protocol/src/groups/form.ts` | `HttpApiGroup` 协议定义 `server.form` | `makeFormGroup` |
+| `packages/server/src/handlers/form.ts` | HTTP handler 实现 | `FormHandler` |
 
-`Question.Option` 包含必填 `label` 和必填 `description`。[E: packages/schema/src/v1/question.ts:15] [E: packages/schema/src/v1/question.ts:17] question base fields 是必填 `question`、`header`、`options`，以及可选 `multiple`。[E: packages/schema/src/v1/question.ts:20] [E: packages/schema/src/v1/question.ts:21] [E: packages/schema/src/v1/question.ts:22] [E: packages/schema/src/v1/question.ts:23] [E: packages/schema/src/v1/question.ts:24] pending request 包含 `id`、`sessionID`、`questions`、可选 `tool`，其中 `tool` 带 messageID/callID。[E: packages/schema/src/v1/question.ts:35] [E: packages/schema/src/v1/question.ts:32] reply payload 只有 `answers`，每个 answer 是 string array。[E: packages/schema/src/v1/question.ts:41] [E: packages/schema/src/v1/question.ts:42]
+## 数据模型
 
-### 控制流
+- **`Entry`**：内存存储项，含 `form: Info`、`state: State`（`pending` / `answered` / `cancelled`）和 `deferred: Deferred.Deferred<TerminalState>` [E: packages/core/src/form.ts:103-107]。
+- **TTL 策略**：`Cache.makeWith` 对 `status === "pending"` 的条目设为 `Duration.infinity`，一旦进入终态（`answered` / `cancelled`）则改为 `RETENTION = Duration.minutes(10)` 自动过期 [E: packages/core/src/form.ts:10] [E: packages/core/src/form.ts:114-120]。
+- **五种错误类**（均为 `Schema.TaggedError`）：`NotFoundError`、`AlreadySettledError`、`AlreadyExistsError`、`InvalidAnswerError`、`InvalidFormError` [E: packages/core/src/form.ts:39-69]。
+- **字段类型**：`InputField`（`string`、`number`、`integer`、`boolean`、`multiselect`）以及 `external`（必须显式确认 `value === true`）[E: packages/core/src/form.ts:249-252] [E: packages/core/src/form.ts:266]。
 
-1. `ask(sessionID, questions, tool?)` 通过 `QuestionID.ascending()` 创建 `que` 前缀 id，创建 deferred，把 request 放入 pending map，发布 `question.asked` event。[E: packages/opencode/src/question/index.ts:93] [E: packages/schema/src/v1/question.ts:10] [E: packages/schema/src/v1/question.ts:12] [E: packages/opencode/src/question/index.ts:96] [E: packages/opencode/src/question/index.ts:97] [E: packages/opencode/src/question/index.ts:103] [E: packages/opencode/src/question/index.ts:104]
-2. `ask` 等待 deferred；无论成功失败，退出时都会从 pending map 删除该 id。[E: packages/opencode/src/question/index.ts:106] [E: packages/opencode/src/question/index.ts:109]
-3. `reply(input)` 先检查 pending map；不存在时返回 NotFoundError。[E: packages/opencode/src/question/index.ts:114]
-4. reply 成功时删除 pending、发布 `question.replied`、resolve deferred。[E: packages/opencode/src/question/index.ts:124] [E: packages/opencode/src/question/index.ts:129]
-5. `reject(id)` 同样先查 pending；成功时删除 pending、发布 `question.rejected`、让 deferred fail。[E: packages/opencode/src/question/index.ts:134] [E: packages/opencode/src/question/index.ts:141]
-6. service finalizer 会 reject 所有 pending question 并清空 map，避免进程关闭时留下悬挂 deferred。[E: packages/opencode/src/question/index.ts:74]
+## 控制流
 
-### Tool 与 API
+### 1. 创建与等待（`create` / `ask`）
 
-1. V1 `question` tool 参数是 `questions: Array(Question.Prompt)`。[E: packages/opencode/src/tool/question.ts:6]
-2. tool 执行时把 sessionID 和可选 tool call source 传给 `Question.ask`。[E: packages/opencode/src/tool/question.ts:22]
-3. registry 中 `question` tool 只在 client 是 app/cli/desktop 或显式 `enableQuestionTool` 时加入 built-in tool list。[E: packages/opencode/src/tool/registry.ts:207] [E: packages/opencode/src/tool/registry.ts:233]
-4. V1 HTTP route group root 是 `/question`，定义 list/reply/reject endpoints。[E: packages/opencode/src/server/routes/instance/httpapi/groups/question.ts:11] [E: packages/opencode/src/server/routes/instance/httpapi/groups/question.ts:22] [E: packages/opencode/src/server/routes/instance/httpapi/groups/question.ts:32] [E: packages/opencode/src/server/routes/instance/httpapi/groups/question.ts:45]
-5. V1 route handler 的 `reply` 和 `reject` 直接调用 `Question.Service`，并把 `Question.NotFoundError` 映射为 `QuestionNotFoundError` HTTP error。[E: packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts:20] [E: packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts:26] [E: packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts:39] [E: packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts:40]
+1. `create(input)` 在 `Effect.uninterruptible` 内生成/复用 `id`，查重后用 `validateFields(input.fields)` 校验字段定义 [E: packages/core/src/form.ts:128-135]。
+2. 创建 `pending` `Entry` 与 `Deferred`，写入 `Cache`，并发布 `Form.Event.Created`；若事件发布失败则 `Cache.invalidate(forms, id)` 回滚 [E: packages/core/src/form.ts:141-147]。
+3. 若写入期间 `closed` 已为 `true`（Location 正在关闭），立即调用 `cancel(id)` [E: packages/core/src/form.ts:148]。
+4. `ask(input)` 使用 `Effect.uninterruptibleMask`：先不可中断地执行 `create(input)`，再在可中断窗口 `restore(Deferred.await(entry.deferred))` 等待终态；若等待协程被中断，`Effect.onInterrupt` 自动调用 `cancel(form.id)` [E: packages/core/src/form.ts:154-160]。
 
-## V2
+### 2. 回复、取消与自动结算
 
-### 职责
+1. `reply({ id, answer })` 在 `Effect.uninterruptible` 内校验条目存在且为 `pending`，再调用 `validateAnswer()`；通过后先发布 `Form.Event.Replied`，再更新 `Cache` 为 `{ status: "answered", answer }`，最后 `Deferred.succeed` 唤醒等待者 [E: packages/core/src/form.ts:183-196]。
+2. `cancel(id, options)` 同理先发布 `Form.Event.Cancelled`，再更新状态为 `{ status: "cancelled", message? }` 并唤醒 `Deferred` [E: packages/core/src/form.ts:202-212]。
+3. `close` 将 `closed = true` 并对所有 `pending` 表单逐个 `cancel`；注册为 `Effect.addFinalizer(() => close)` [E: packages/core/src/form.ts:217-225]。
+4. 后台订阅 `SessionEvent.Deleted`，调用 `InteractionSettlement.settle` 清理已删除会话的 pending 表单 [E: packages/core/src/form.ts:231-235]。
 
-V2 `QuestionV2.Service` 是 core service，接口同样是 ask/reply/reject/list，但 question id 由 schema `ascending()` 生成，prefix 是 `que`。[E: packages/core/src/question.ts:56] [E: packages/schema/src/question.ts:10] [E: packages/schema/src/question.ts:13]
+### 3. `validateFields` 与 `validateAnswer`
 
-V2 question service 导出 `locationLayer = layer`，pending map 在该 layer 内创建，finalizer 会 fail pending deferred；这让 pending prompts 的生命周期跟随 Location layer。[E: packages/core/src/question.ts:79] [E: packages/core/src/question.ts:81] [E: packages/core/src/question.ts:151] [I]
+1. **`validateFields()`**（创建期）：禁止空表单与重复 `key`；每个非 `external` 字段的 `when` 条件必须指向**更早出现**的字段（禁止前向引用或环），且 `when.value` 类型匹配目标字段；若目标字段选项集合是封闭的（`multiselect` 无 `custom`，或 `string` 有 `options` 且无 `custom`），`when.value` 必须落在声明的 `options` 中 [E: packages/core/src/form.ts:285-315]。
+2. **`validateAnswer()`**（提交期）：
+   - 拒绝未知键 [E: packages/core/src/form.ts:245-247]。
+   - `external` 字段必须为 `true` [E: packages/core/src/form.ts:250-253]。
+   - 用 `isActive()` 检查 `when` 全部满足；引用字段未作答时无论 `eq` 还是反向操作符均视为 `false`，因此隐藏字段会**级联**使依赖它的字段失活 [E: packages/core/src/form.ts:266-277]。
+   - 失活字段不可传值，激活且 `required` 字段不可缺失 [E: packages/core/src/form.ts:255-260]。
+   - 类型校验：`string` 检查非空（required）、`minLength`/`maxLength`、`pattern`（正则语法错误也会返回校验失败）、`format`（`email` / `uri` / `date` / `date-time`）及封闭 `options`；`number`/`integer` 检查 `Number.isFinite` / `Number.isInteger`、`minimum`/`maximum`；`boolean` 检查布尔；`multiselect` 检查字符串数组、非空、`minItems`/`maxItems` 与封闭 `options` [E: packages/core/src/form.ts:320-362]。
 
-### 数据模型
+### 4. HTTP 端点 `GET /api/form`
 
-V2 `Question.Option`、base question、Info/Prompt/Tool/Request/Answer/Reply 与 V1 结构相近，但事件名称带 `question.v2.*` 前缀。[E: packages/schema/src/question.ts:22] [E: packages/schema/src/question.ts:70] V2 request 同样包含 `id`、`sessionID`、`questions`、可选 `tool`。[E: packages/schema/src/question.ts:52] [E: packages/schema/src/question.ts:56]
-
-### 控制流
-
-1. V2 `ask` 用 `uninterruptibleMask` 包裹，生成 id、deferred、request，写入 pending map，发布 `question.v2.asked`。[E: packages/core/src/question.ts:93] [E: packages/core/src/question.ts:96] [E: packages/core/src/question.ts:97] [E: packages/core/src/question.ts:98] [E: packages/core/src/question.ts:99] [E: packages/core/src/question.ts:100]
-2. `ask` 等待 deferred，并在退出时从 pending map 删除 id。[E: packages/core/src/question.ts:101] [E: packages/core/src/question.ts:104]
-3. `reply` 在 uninterruptible 区域查 pending、发布 `question.v2.replied`、resolve deferred、删除 pending。[E: packages/core/src/question.ts:112] [E: packages/core/src/question.ts:115] [E: packages/core/src/question.ts:117] [E: packages/core/src/question.ts:122] [E: packages/core/src/question.ts:123]
-4. `reject` 查 pending、发布 `question.v2.rejected`、fail deferred、删除 pending。[E: packages/core/src/question.ts:128] [E: packages/core/src/question.ts:131] [E: packages/core/src/question.ts:133] [E: packages/core/src/question.ts:137] [E: packages/core/src/question.ts:138]
-5. finalizer 会 fail 所有 pending deferred 并清空 map。[E: packages/core/src/question.ts:81]
-
-### Tool、permission、runner
-
-1. V2 tool name 是 `question`，description 明确说模型可以通过它向用户询问信息。[E: packages/core/src/tool/question.ts:12] [E: packages/core/src/tool/question.ts:14]
-2. tool input 是 questions array，output 是 answers array，model output 把每个 answer 格式化为文本块。[E: packages/core/src/tool/question.ts:25] [E: packages/core/src/tool/question.ts:34]
-3. V2 tool 执行前做 permission assert，action 是 `question`，resources 是 `*`，并带 sessionID、agent、tool-call source；源码没有在 question permission assert 里传 `save` 字段。[E: packages/core/src/tool/question.ts:63] [E: packages/core/src/tool/question.ts:65] [E: packages/core/src/tool/question.ts:66] [E: packages/core/src/tool/question.ts:65] [E: packages/core/src/tool/question.ts:69]
-4. permission denied 会映射成 tool failure，而不是直接抛普通异常给 runner。[E: packages/core/src/tool/question.ts:71]
-5. V2 LLM runner 现在把 `QuestionV2.RejectedError` 与 `PermissionV2.DeclinedError` 统一归为 `isUserDeclined`；两者都代表用户拒绝一个交互 prompt，不应成为 model-facing tool output。[E: packages/core/src/session/runner/llm.ts:145] [E: packages/core/src/session/runner/llm.ts:146] [E: packages/core/src/session/runner/llm.ts:149]
-6. 当 question rejected（或 permission declined）时，runner 会清理 running tool fibers、失败未 settled tools，并 interrupt。[E: packages/core/src/session/runner/llm.ts:304] [E: packages/core/src/session/runner/llm.ts:305] [E: packages/core/src/session/runner/llm.ts:306] [E: packages/core/src/session/runner/llm.ts:307]
-7. V2 默认 agent 插件里，基础默认 permission deny question，但 default agent 和 plan agent 又显式 allow question。[E: packages/core/src/plugin/agent.ts:111] [E: packages/core/src/plugin/agent.ts:126] [E: packages/core/src/plugin/agent.ts:138]
-
-### Server API
-
-V2 server question group 定义全局 pending list、按 session list、reply、reject 四类 endpoint：`GET /api/question/request`、`GET /api/session/:sessionID/question`、`POST /api/session/:sessionID/question/:requestID/reply`、`POST /api/session/:sessionID/question/:requestID/reject`。[E: packages/protocol/src/groups/question.ts:20] [E: packages/protocol/src/groups/question.ts:37] [E: packages/protocol/src/groups/question.ts:52] [E: packages/protocol/src/groups/question.ts:68]
-
-handler 用 `withOwnedQuestion` 校验 question 存在且 `sessionID` 匹配；不存在或 session 不匹配都会走 `missingRequest(requestID)` 的 not-found 语义。[E: packages/server/src/handlers/question.ts:14] [E: packages/server/src/handlers/question.ts:20] [E: packages/server/src/handlers/question.ts:21] session list endpoint 会按 request.sessionID 过滤。[E: packages/server/src/handlers/question.ts:35] [E: packages/server/src/handlers/question.ts:36]
-
-## V1 / V2 差异表
-
-| 维度 | V1 | V2 |
-| --- | --- | --- |
-| event name | `question.asked/replied/rejected` | `question.v2.asked/replied/rejected` |
-| id generator | `QuestionID.ascending()` with `que` prefix [E: packages/schema/src/v1/question.ts:10] [E: packages/schema/src/v1/question.ts:12] | ascending identifier with `que` prefix [E: packages/schema/src/question.ts:10] [E: packages/schema/src/question.ts:13] |
-| tool gating | registry 按 client/flag 启用 | built-in tool + permission assert |
-| HTTP routes | instance HttpApi `/question/*` | server API `/api/.../question...` |
-| rejection behavior | service deferred fail；runner 语义不在本节点源文件体现。[I] | LLM runner 明确 halt loop/interrupt。 |
+1. `makeFormGroup` 将 `GET /api/form` 挂载到 `server.form` 组并套用 `locationMiddleware` 与 `LocationQuery` [E: packages/protocol/src/groups/form.ts:7-26]。
+2. `FormHandler` 从上下文取出 `Form.Service` 并返回 `form.list()`（仅列出 `pending` 表单，可按 `sessionID` 过滤）[E: packages/server/src/handlers/form.ts:7-12] [E: packages/core/src/form.ts:170-175]。
 
 ## 设计动机与权衡
 
-question service 把“模型需要用户输入”建模为 pending deferred，而不是把用户答案同步塞进 tool execution；这允许 UI/API 在稍后 reply 或 reject。[I] V1 和 V2 都在 ask 时保存 pending request 并等待 deferred。[E: packages/opencode/src/question/index.ts:97] [E: packages/core/src/question.ts:98] [E: packages/core/src/question.ts:101]
+- **先发事件、再写终态与唤醒**：保证监听器（如 `PushWatcher`）在 `ask()` 调用方继续推进前就能看到结算事件，且所有状态变更包在 `Effect.uninterruptible` 内防止半结算状态 [E: packages/core/src/form.ts:183-196]。
+- **终态保留 10 分钟**：用 `Cache` 的动态 `timeToLive` 实现 `pending` 永不过期、终态 10 分钟后自动回收，方便移动端点击延迟通知或断线客户端查询 `form.state(id)` [E: packages/core/src/form.ts:114-120]。
+- **创建期禁前向引用**：强制 `when` 只引用更早字段，在静态上消除条件环依赖并保证单遍线性校验 [E: packages/core/src/form.ts:288-296]。
 
-V2 把 pending prompts 的 pending map 放在 location layer 中，配合 finalizer 自动 fail pending deferred，避免 Location 结束后仍有悬挂用户问题。[I] 源码中的 pending map、finalizer、`locationLayer` export 共同体现这一点。[E: packages/core/src/question.ts:79] [E: packages/core/src/question.ts:81] [E: packages/core/src/question.ts:151]
+## Gotchas
 
-## 易踩坑
-
-- V1 `question` tool 不是总是给模型可见；registry 受 client/flag 控制。[E: packages/opencode/src/tool/registry.ts:207]
-- V2 question denied 会变成 tool failure，不是普通 permission exception 泄漏给模型。[E: packages/core/src/tool/question.ts:71]
-- V2 reply/reject 必须匹配 sessionID；handler 会阻止跨 session 操作 pending question。[E: packages/server/src/handlers/question.ts:21]
-- 拒绝 V2 question 会中断 LLM loop，不能把 reject 当作“返回空答案继续执行”；同一分支也处理 permission decline。[E: packages/core/src/session/runner/llm.ts:149] [E: packages/core/src/session/runner/llm.ts:304] [E: packages/core/src/session/runner/llm.ts:307]
+- `forms` `Cache` 的 lookup 函数是 `Effect.die(...)`，必须只通过 `Cache.set` / `Cache.getSuccess` 访问 [E: packages/core/src/form.ts:114]。
+- `when` 校验中的 `external` 字段不会加入 `earlier` 映射，因此其他字段不能以 `external` 字段为条件目标 [E: packages/core/src/form.ts:292-297]。
+- `isDateTime()` 仅使用 `!Number.isNaN(new Date(value).getTime())`，接受 JS `Date` 可解析的宽松格式而非严格 ISO 8601 [E: packages/core/src/form.ts:377-378]。
+- `Form.Service` 为纯内存态，进程重启后未决表单不会恢复。
 
 ## Sources
 
-- packages/opencode/src/question/index.ts
-- packages/opencode/src/question/schema.ts
-- packages/opencode/src/tool/question.ts
-- packages/opencode/src/tool/registry.ts
-- packages/opencode/src/server/routes/instance/httpapi/groups/question.ts
-- packages/opencode/src/server/routes/instance/httpapi/handlers/question.ts
-- packages/core/src/question.ts
-- packages/core/src/tool/question.ts
-- packages/core/src/session/runner/llm.ts
-- packages/core/src/plugin/agent.ts
-- packages/schema/src/v1/question.ts
-- packages/schema/src/question.ts
-- packages/protocol/src/groups/question.ts
-- packages/server/src/handlers/question.ts
+- `packages/core/src/form.ts`
+- `packages/protocol/src/groups/form.ts`
+- `packages/server/src/handlers/form.ts`
 
 ## 相关
 
-- tool.question
+- [Question 工具](../../surface/tools/question.md)
+- [Integration v2](integration-v2.md)
+- [Push & Voice](push-voice.md)
+- [v2 路由表](../../surface/server-api/v2-routes.md)
+- [Eventing](../persistence/eventing.md)
+- [事件目录](../../reference/events.md)

@@ -1,82 +1,124 @@
 ---
 id: ref.tui-api
-title: TUI Plugin API
+title: TUI Plugin API Reference (Context)
 kind: reference
 tier: T3
 v: na
 source:
-  - packages/tui/src/plugin/adapters.tsx
-  - packages/plugin/src/tui.ts
-  - packages/tui/src/plugin/api.ts
-  - packages/tui/src/plugin/runtime.tsx
-  - packages/tui/src/plugin/command-shim.ts
+  - packages/plugin/src/tui/plugin.ts
+  - packages/plugin/src/tui/solid.ts
+  - packages/plugin/src/tui/context.ts
+  - packages/tui/src/plugin/api.tsx
+  - packages/tui/src/plugin/context.tsx
 symbols:
-  - TuiPluginApi
-  - createTuiApiAdapters
-  - createTuiApi
+  - define
+  - Definition
+  - Cleanup
+  - Context
+  - Data
+  - Storage
+  - UI
+  - Dialog
+  - Toast
+  - Attention
+  - Keymap
+  - usePlugin
+  - createPluginContext
+  - createDialogApi
+  - PluginBoundary
 related:
   - plugin-api.tui
+  - ref.tui-slots
+  - ref.tui-dialogs
+  - ref.keybinds
+  - tui.feature-plugins
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> `TuiPluginApi` 是 TUI 插件作者看到的 host API surface，覆盖 app metadata、attention、keys/keymap/mode/route、dialogs、toast、KV、state、theme、client、event、renderer、slots、plugins 和 lifecycle。
+> TUI 插件通过 `@opencode/plugin/tui` 的 `define({ id, setup(context) })` 声明，运行时由 `createPluginContext()`（`packages/tui/src/plugin/api.tsx`）构造 `Context` 对象，并通过 Solid 上下文 `PluginContextProvider` / `usePlugin()`（`packages/plugin/src/tui/solid.ts`）向所有插槽、路由与弹窗组件注入。
 
 ## 能回答的问题
 
-- 插件能调用哪些 TUI API？
-- 哪些 API 是 adapter 真实实现，哪些当前是 host stub？
-- Dialog、slot、theme、state、route 的插件边界在哪里？
+- `Context` 顶层暴露哪 13 个属性与服务命名空间？
+- `storage.store()` 与 `storage.memory()` 的持久化、热重载及键名前缀语义有何差异？
+- `ui` 子对象下的 `dialog`、`toast`、`router`、`panel`、`tabs`、`model`、`slot` 各提供哪些方法？
+- `PluginBoundary` 如何隔离渲染期崩溃，以及为何禁止插件组件直接返回裸字符串或数字？
 
-## API 类型面
+## 插件入口与 Solid 绑定
 
-`packages/plugin/src/tui.ts` re-export OpenTUI core 和 keymap 类型，并导入 OpenTUI Solid 的 `JSX`/`SolidPlugin` 类型供 slot 和 component props 使用 [E: packages/plugin/src/tui.ts:28] [E: packages/plugin/src/tui.ts:31] [E: packages/plugin/src/tui.ts:35]。`TuiPluginApi` 的顶层字段包括 `app`、`attention`、deprecated `command`、`keys`、`keymap`、`mode`、`route`、`ui`、`tuiConfig`、`kv`、`state`、`theme`、`client`、`event`、`renderer`、`slots`、`plugins` 和 `lifecycle` [E: packages/plugin/src/tui.ts:581] [E: packages/plugin/src/tui.ts:590] [E: packages/plugin/src/tui.ts:599] [E: packages/plugin/src/tui.ts:610] [E: packages/plugin/src/tui.ts:617] [E: packages/plugin/src/tui.ts:618] [E: packages/plugin/src/tui.ts:625]。
+- `Definition`：`{ readonly id: string; readonly setup: (context: Context) => Promise<Cleanup | void> | Cleanup | void }`，通过 `define(plugin)` 原样返回 [E: packages/plugin/src/tui/plugin.ts:7]。
+- `PluginContextProvider` 与 `usePlugin()` 用于在插件渲染的任意组件树中取回当前插件专属 `Context` [E: packages/plugin/src/tui/solid.ts:6]。
+- `createPluginContext()` 为每次激活创建 `owned: Dispose[]` 清理栈，在插件停用或热重载时自动释放 `panel`、注销 `routes`/`slots`/`markdown`/`inlineMath` 与销毁 `keymap.layer` 的 Solid root [E: packages/tui/src/plugin/api.tsx:112]。
 
-`TuiPlugin` 是 `(api, options, meta) => Promise<void>` 的函数类型，`TuiPluginModule` 通过单个 `tui: TuiPlugin` 字段导出 TUI plugin entry [E: packages/plugin/src/tui.ts:628] [E: packages/plugin/src/tui.ts:632]。Legacy `TuiCommandApi` 仍在类型面存在，包含 `register`、`trigger` 和 `show` 三个旧 command 方法 [E: packages/plugin/src/tui.ts:113] [E: packages/plugin/src/tui.ts:115] [E: packages/plugin/src/tui.ts:117] [E: packages/plugin/src/tui.ts:119]；源码注释把这组 API 标记为 deprecated [I]。
+## `Context` 顶层成员（`packages/plugin/src/tui/context.ts`）
 
-## Adapter 行为
+| 成员 | 类型 / 签名 | 说明 | 定义行 |
+|---|---|---|---|
+| `options` | `Readonly<Record<string, any>>` | 插件配置传入的 options（缺省 `{}`） | [E: packages/plugin/src/tui/context.ts:553] |
+| `location` | `LocationRef \| undefined` | 当前工作位置 getter | [E: packages/plugin/src/tui/context.ts:554] |
+| `app` | `App`（`version`, `channel`） | TUI 客户端版本与发布通道 | [E: packages/plugin/src/tui/context.ts:555] |
+| `renderer` | `CliRenderer` | OpenTUI 底层终端渲染器 | [E: packages/plugin/src/tui/context.ts:556] |
+| `client` | `OpenCodeClient` | SDK HTTP/SSE 客户端实例 | [E: packages/plugin/src/tui/context.ts:557] |
+| `data` | `Data` | 响应式同步存储（`on`/`listen`/`session`/`project`/`job`/`shell`/`location`） | [E: packages/plugin/src/tui/context.ts:558] |
+| `attention` | `Attention` | `notify(options)` 发送系统通知与音效，返回 `{ ok, notification, sound, skipped? }` | [E: packages/plugin/src/tui/context.ts:559] |
+| `theme` | `ResolvedTheme` | 当前解析后的 V2 主题对象（getter，响应式） | [E: packages/plugin/src/tui/context.ts:560] |
+| `themeMode` | `"dark" \| "light"` | 当前明暗模式（getter，响应式） | [E: packages/plugin/src/tui/context.ts:561] |
+| `markdown` | `{ registerCodeBlockRenderer, registerInlineMathRenderer }` | 注册代码块与行内数学公式渲染器（行内数学以单一键 `INLINE_MATH = "math"` 存储，后注册者覆盖） | [E: packages/plugin/src/tui/context.ts:562] |
+| `keymap` | `Keymap` | 响应式键位层、命令派发与输入模式栈 | [E: packages/plugin/src/tui/context.ts:570] |
+| `storage` | `Storage` | 持久化 JSON Store 与热重载存活内存 Store | [E: packages/plugin/src/tui/context.ts:571] |
+| `ui` | `UI` | 弹窗、Toast、路径格式化、路由、面板、标签页、模型变体与插槽注册 | [E: packages/plugin/src/tui/context.ts:572] |
 
-`createTuiApiAdapters()` 把 TUI 内部上下文装配成插件 API：route navigation 会把 `home` 和 `session` 映射到内建 routes，其他 route 名走 plugin route registry [E: packages/tui/src/plugin/adapters.tsx:42] [E: packages/tui/src/plugin/adapters.tsx:43] [E: packages/tui/src/plugin/adapters.tsx:47] [E: packages/tui/src/plugin/adapters.tsx:54]。`route.current` getter 会把当前 path 映射成 `home`、`session` 或 plugin route 名 [E: packages/tui/src/plugin/adapters.tsx:57] [E: packages/tui/src/plugin/adapters.tsx:58] [E: packages/tui/src/plugin/adapters.tsx:59] [E: packages/tui/src/plugin/adapters.tsx:69]。
+## 核心子接口摘要
 
-`stateApi()` 从 sync store 暴露 ready、config、providers、path、vcs、sessions、parts、LSP 和 MCP 等只读查询能力 [E: packages/tui/src/plugin/adapters.tsx:98] [E: packages/tui/src/plugin/adapters.tsx:100] [E: packages/tui/src/plugin/adapters.tsx:103] [E: packages/tui/src/plugin/adapters.tsx:119] [E: packages/tui/src/plugin/adapters.tsx:147] [E: packages/tui/src/plugin/adapters.tsx:150] [E: packages/tui/src/plugin/adapters.tsx:153]。`appApi()` 暴露安装版本号，`createTuiApiAdapters()` 再把 renderer、client、event bus、KV、theme、dialog 和 prompt 实现接入最终 API [E: packages/tui/src/plugin/adapters.tsx:167] [E: packages/tui/src/plugin/adapters.tsx:286] [E: packages/tui/src/plugin/adapters.tsx:289] [E: packages/tui/src/plugin/adapters.tsx:301] [E: packages/tui/src/plugin/adapters.tsx:304] [E: packages/tui/src/plugin/adapters.tsx:305] [E: packages/tui/src/plugin/adapters.tsx:331] [E: packages/tui/src/plugin/adapters.tsx:242] [E: packages/tui/src/plugin/adapters.tsx:265]。
+### `Data`（`packages/plugin/src/tui/context.ts:64`）
 
-当前 adapter 中 `slots.register()` 会抛错，因为 host slot 注册只在 plugin context 内可用；`theme.install()` 也会抛同类错误 [E: packages/tui/src/plugin/adapters.tsx:308] [E: packages/tui/src/plugin/adapters.tsx:345]。`plugins` 管理方法在 adapter 中是 stub：`list()` 返回空数组，`activate()`、`deactivate()`、`add()`、`install()` 都返回 false 或失败状态 [E: packages/tui/src/plugin/adapters.tsx:312] [E: packages/tui/src/plugin/adapters.tsx:315] [E: packages/tui/src/plugin/adapters.tsx:318] [E: packages/tui/src/plugin/adapters.tsx:321] [E: packages/tui/src/plugin/adapters.tsx:324] [E: packages/tui/src/plugin/adapters.tsx:326] [E: packages/tui/src/plugin/adapters.tsx:327]。这些 stub 说明 package boundary 仍把插件发现、安装、激活交给 host/backend 侧，而不是纯 TUI adapter 自行完成 [I]。
+- 事件订阅：`on(type, handler)`（按 `OpenCodeEvent["type"]` 强类型窄化）与 `listen(handler)`，均返回取消订阅函数 [E: packages/plugin/src/tui/context.ts:65]。
+- `session`：`list`, `get`, `root`, `family`, `cost`, `status`, `sync`, `invalidate`；子域 `pending`、`message`、`permission`、`form`（`form` 额外提供 `reply` 与 `cancel`）[E: packages/plugin/src/tui/context.ts:70]。
+- `project`：`list`, `get`, `sync`, `invalidate`, `permission.{list,sync,invalidate}` [E: packages/plugin/src/tui/context.ts:103]。
+- `job`：`list(sessionID)`（实验性，返回该会话及子会话的运行中后台任务）[E: packages/plugin/src/tui/context.ts:114]。
+- `shell`：`list`, `get`, `sync`, `invalidate` [E: packages/plugin/src/tui/context.ts:118]。
+- `location`：`default`, `sync`, `invalidate`, `vcs.{info,sync,invalidate}`，以及 8 个 `LocationCollection<T>`：`agent`、`command`、`integration`、`mcp.{server,resource}`、`model`、`provider`、`reference`、`skill` [E: packages/plugin/src/tui/context.ts:124]。
 
-## 插件作者 API Catalog
+### `Storage`（`packages/plugin/src/tui/context.ts:32`）
 
-| API | 能力 | 实现/类型证据 |
-| --- | --- | --- |
-| `app` | 读取 TUI app metadata，例如 version。 | [E: packages/plugin/src/tui.ts:427] [E: packages/tui/src/plugin/adapters.tsx:167] |
-| `attention` | 调用 `notify(...)`，并访问 soundboard register/activate/current/list。 | [E: packages/plugin/src/tui.ts:269] [E: packages/plugin/src/tui.ts:298] [E: packages/plugin/src/tui.ts:300] |
-| `command` | deprecated command shim，兼容旧插件 command/register/trigger/show。 | [E: packages/plugin/src/tui.ts:113] [E: packages/tui/src/plugin/command-shim.ts:85] |
-| `keys` | 格式化 key sequence 和 binding display。 | [E: packages/plugin/src/tui.ts:74] [E: packages/tui/src/plugin/adapters.tsx:179] |
-| `keymap` | 访问 OpenTUI keymap object。 | [E: packages/plugin/src/tui.ts:79] [E: packages/tui/src/plugin/adapters.tsx:187] |
-| `mode` | 读取当前 mode，并 push 一个 mode；`push` 返回 disposer。 | [E: packages/plugin/src/tui.ts:81] [E: packages/tui/src/plugin/adapters.tsx:188] [E: packages/tui/src/plugin/adapters.tsx:192] |
-| `route` | register/navigate/current plugin route。 | [E: packages/plugin/src/tui.ts:53] [E: packages/tui/src/plugin/adapters.tsx:196] |
-| `ui.Dialog*` | 打开 alert、confirm、prompt、select 和通用 Dialog。 | [E: packages/plugin/src/tui.ts:122] [E: packages/tui/src/plugin/adapters.tsx:207] |
-| `ui.Prompt` | 复用 TUI prompt component 和 prompt ref。 | [E: packages/plugin/src/tui.ts:211] [E: packages/tui/src/plugin/adapters.tsx:242] |
-| `ui.Slot` | 在 plugin render 中声明 slot UI。 | [E: packages/plugin/src/tui.ts:496] [E: packages/tui/src/plugin/adapters.tsx:239] |
-| `ui.toast` | 显示 toast message。 | [E: packages/plugin/src/tui.ts:226] [E: packages/tui/src/plugin/adapters.tsx:257] |
-| `tuiConfig` | 读取 frozen TUI config view。 | [E: packages/plugin/src/tui.ts:419] [E: packages/tui/src/plugin/adapters.tsx:286] |
-| `kv` | 用 string key 存取持久 KV。 | [E: packages/plugin/src/tui.ts:369] [E: packages/tui/src/plugin/adapters.tsx:289] |
-| `state` | 查询同步后的 config/provider/path/vcs/session/part/LSP/MCP 状态。 | [E: packages/plugin/src/tui.ts:375] [E: packages/tui/src/plugin/adapters.tsx:300] |
-| `theme` | 读取 current/selected theme，检查、切换、安装 theme，并读取 mode/ready。 | [E: packages/plugin/src/tui.ts:359] [E: packages/tui/src/plugin/adapters.tsx:331] |
-| `client` | 访问 SDK client。 | [E: packages/plugin/src/tui.ts:614] [E: packages/tui/src/plugin/adapters.tsx:301] |
-| `event` | 访问 TUI event bus。 | [E: packages/plugin/src/tui.ts:519] [E: packages/tui/src/plugin/adapters.tsx:304] |
-| `renderer` | 访问 OpenTUI renderer。 | [E: packages/plugin/src/tui.ts:616] [E: packages/tui/src/plugin/adapters.tsx:305] |
-| `slots` | 注册 host slot plugin。 | [E: packages/plugin/src/tui.ts:512] [E: packages/tui/src/plugin/adapters.tsx:306] |
-| `plugins` | 查询和控制插件安装/激活状态；当前 adapter 是 stub。 | [E: packages/plugin/src/tui.ts:618] [E: packages/tui/src/plugin/adapters.tsx:311] |
-| `lifecycle` | 暴露 abort signal 和 onDispose 类型；当前 `createTuiApi` 的 `onDispose()` 返回 no-op disposer。 | [E: packages/plugin/src/tui.ts:525] [E: packages/tui/src/plugin/api.ts:48] |
+- `store<Value>(key, { initial })`：持久化到磁盘、跨热重载与重启保留、在多个 TUI 实例间实时同步，返回 `[Store<Value>, (draft) => Promise<void>]`；宿主自动加命名空间前缀 ``plugin.${input.id}.${key}`` [E: packages/tui/src/plugin/api.tsx:230]。
+- `memory<Value>(key, { initial })`：仅内存态，但跨热重载保留（新旧代共享同一 store），更新同步且不要求 JSON 可序列化 [E: packages/plugin/src/tui/context.ts:48]。
+
+### `Keymap`（`packages/plugin/src/tui/context.ts:442`）
+
+- `layer(factory)`：创建响应式 `KeymapLayer`（`mode?`, `enabled?`, `target?`, `priority?`, `commands?`, `bindings?`）；在 `api.tsx` 中先经 `untrack(factory)` 执行一次 `Keymap.validateCommands()` 使初始形状错误同步抛出，再在 Solid root 内响应式绑定 [E: packages/tui/src/plugin/api.tsx:214]。
+- `dispatch(id, input?)`、`shortcuts(id)`、`commands()`、`pending()`、`active()`、`mode.{current(), push(mode)}` [E: packages/plugin/src/tui/context.ts:450]。
+
+### `UI`（`packages/plugin/src/tui/context.ts:471`）
+
+- `dialog`：`show(render, onClose?)`、`set({ size?, centered? })`、`clear()`、`alert()`、`confirm()`、`prompt()`、`select<Value>()`；Promise 经 `settle()` 确保最多 resolve 一次 [E: packages/tui/src/plugin/api.tsx:350]。
+- `toast.show(options)`：支持 `variant: "info" | "success" | "warning" | "error"`；传入 `sessionID` 且该会话家族未打开时，默认以会话标题为 title 并附 `"Open"` 跳转按钮 [E: packages/tui/src/plugin/api.tsx:133]。
+- `format.path(value)`：通过 `abbreviateHome` 缩写 `$HOME` 前缀 [E: packages/tui/src/plugin/api.tsx:237]。
+- `router`：`register(page)`、`navigate(destination)`、`current()`；重复注册同名 route 会抛错 [E: packages/tui/src/plugin/api.tsx:240]。
+- `panel`：`open(name, { presentation? })`（仅在当前路由为 `session` 时生效）、`close()`（只释放本插件自己的面板）、`current()` [E: packages/tui/src/plugin/api.tsx:260]。
+- `tabs`：`enabled()`、`list()`、`open(sessionID)`、`focus(sessionID)`、`move(sessionID, index)`、`close(sessionID?)` [E: packages/tui/src/plugin/api.tsx:275]。
+- `model`：`current()`、`variant.list()`、`variant.set(variant | undefined)` [E: packages/tui/src/plugin/api.tsx:312]。
+- `slot(claim)`：按注册顺序分配 `slot#${claims++}` 键并校验互斥放置键，返回注销函数 [E: packages/tui/src/plugin/api.tsx:328]。
+
+### `Attention` 与崩溃隔离
+
+- `AttentionNotifySkipReason` 枚举 6 种跳过原因：`"attention_disabled" | "empty_message" | "blurred" | "focused" | "focus_unknown" | "renderer_destroyed"`；`AttentionSoundName` 枚举 6 种音效：`"default" | "question" | "permission" | "error" | "done" | "subagent_done"` [E: packages/plugin/src/tui/context.ts:276]。
+- `PluginBoundary` 包裹插件渲染的 dialog、route 与 slot：使用 `ErrorBoundary` 捕获异常并在 `onMount` 中仅触发一次 error toast；子组件 `PluginOutput` 显式检查并拒绝裸 `string` / `number` 返回值（抛 `"rendered bare text; wrap it in <text>"`），防止宿主插入异常绕过边界 [E: packages/tui/src/plugin/api.tsx:464]。
 
 ## Sources
 
-- `packages/plugin/src/tui.ts`
-- `packages/tui/src/plugin/adapters.tsx`
-- `packages/tui/src/plugin/api.ts`
-- `packages/tui/src/plugin/runtime.tsx`
-- `packages/tui/src/plugin/command-shim.ts`
+- `packages/plugin/src/tui/plugin.ts`
+- `packages/plugin/src/tui/solid.ts`
+- `packages/plugin/src/tui/context.ts`
+- `packages/tui/src/plugin/api.tsx`
+- `packages/tui/src/plugin/context.tsx`
 
 ## 相关
 
-- `plugin-api.tui`
+- [plugin-api.tui](../surface/plugin-api/tui.md) — TUI 插件装配、发现与热重载
+- [ref.tui-slots](tui-slots.md) — 全部 10 个 SlotPath 与 15 个内置插件
+- [ref.tui-dialogs](tui-dialogs.md) — 弹窗组件目录
+- [ref.keybinds](keybinds.md) — 键位绑定清单
+- [tui.feature-plugins](../subsystems/tui/feature-plugins.md) — 内置功能插件实现

@@ -1,92 +1,118 @@
 ---
 id: spine.v2-context-epoch
-title: V2 Context Epoch
+title: 会话上下文、CWD 指令与 Epoch 生命周期
 kind: flow
 tier: T0
 v: v2
-source: [packages/core/src/session/context-epoch.ts, packages/core/src/session/sql.ts, packages/core/src/session/history.ts, packages/core/src/system-context/index.ts, packages/core/src/session/runner/llm.ts, packages/core/src/session/projector.ts, CONTEXT.md, specs/v2/session.md]
-symbols: [SessionContextEpoch.initialize, SessionContextEpoch.prepare, SessionContextEpoch.reset, SystemContext.initialize, SystemContext.reconcile, SystemContext.replace]
-related: [session-v2.system-context-algebra, session-v2.compaction]
+source:
+  - packages/core/src/session/context.ts
+  - packages/core/src/session/instruction-state.ts
+  - packages/core/src/session/instructions.ts
+  - packages/core/src/session/cwd-instructions.ts
+  - packages/core/src/session/system-prompt.ts
+  - packages/core/src/session/runner/prompt/system.txt
+  - packages/core/src/session/history.ts
+  - packages/core/src/session/model-request.ts
+symbols: [SessionContext, InstructionState, SessionInstructions, SessionCwdInstructions, SessionSystemPrompt]
+related:
+  - spine.v2-overview
+  - spine.v2-provider-turn
+  - session-v2.context-instructions
+  - session-v2.history-selection
+  - prompt.system-prompts
+  - session-v2.compaction
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V2 Context Epoch 是一代已准入的 privileged System Context:它保存 baseline 文本、结构化 snapshot 与 baseline seq;首次 baseline admission 在 prompt promotion 前完成,后续 reconcile/replace 在 safe provider-turn boundary 完成。
+> OpenCode 2.6.7 的上下文装配把「内容寻址的指令值增量（`instruction_blob` + `instruction_state`）」「按缓存复用率排序的 `system` 前缀」与「按文件读取按需注入的嵌套 `AGENTS.md`」结合在一起：指令基线在整个 Epoch 内保持不变以最大化提示缓存命中，直到压缩完成后才推进 `epoch_start`。
 
 ## 能回答的问题
-- System Context 与 Session History 的边界是什么?
-- 第一次 prompt 为什么要等完整 context observation?
-- compaction 如何触发 Context Epoch replacement?session movement 当前还会 reset epoch 吗?
-- unavailable source 在 reconcile 与 replace 中有什么不同?
+
+1. `SessionContext.select` 与 `SessionContext.load` 为什么拆成两个阶段？
+2. `Instructions.combine` 的源排序遵循什么原则？
+3. `instruction_blob` 与 `instruction_state` 如何存储和推进 Epoch 基线？
+4. `SessionCwdInstructions` 与 `SessionInstructions.discover` 在什么场景下分别触发？
+5. `SessionSystemPrompt` 如何根据可用工具与 `full_codemode` 动态渲染系统提示？
+6. `compaction`、`move`、`revert` 与 `fork` 各自如何影响 `instruction_state`？
+
+## 上下文与 Epoch 生命周期图
 
 ```mermaid
 flowchart TD
-  Runner["SessionRunner.runTurnAttempt"] --> Load["loadSystemContext + guidance"]
-  Load --> Init["SessionContextEpoch.initialize before promotion"]
-  Init --> Promote["promote pending input"]
-  Promote --> Prepare["SessionContextEpoch.prepare safe boundary"]
-  Prepare --> Reconcile["SystemContext.reconcile"]
-  Reconcile --> Updated["ContextUpdated event + advance snapshot"]
-  Prepare --> Replace["SystemContext.replace after compaction"]
-  Replace --> Replacement["replace baseline/snapshot/baseline_seq"]
-  Prepare --> Baseline["rendered baseline sent as system"]
+  Select["SessionContext.select(sessionID)<br/>固定 session / agent / tools / instruction sources"]
+  Combine["Instructions.combine()<br/>(高共享 → 低共享, 保护提示缓存前缀)"]
+  Prepare["InstructionState.prepare()<br/>并发读源 → SHA-256 hash diff"]
+  Initial{"首次同步 (无 row)?"}
+  InitBlock["若源 unavailable:<br/>抛 InitializationBlocked (保留输入 pending)"]
+  EmitInit["publish InstructionsUpdated(initial: true)<br/>+ insert instruction_blob (无更新正文)"]
+  EmitDelta["若有变化:<br/>冻结 text → publish InstructionsUpdated<br/>投影为按时间序排列的 system 消息"]
+  Load["SessionContext.load(selection)<br/>解析 model + 加载活跃历史 + attachmentPaths"]
+  Assemble["SessionModelRequest.baseTranscript()<br/>system[0] = agent/base prompt<br/>system[1] = epoch baseline initial"]
+  Compaction["Compaction.Ended(seq)<br/>advanceEpoch: epoch_start=seq, initial=current"]
+  Revert["Revert.Committed(boundary)<br/>rewind: 保留存活增量或删行重建基线"]
+  Fork["Session.Forked<br/>尝试 InstructionState.at(parent, copiedSeq)"]
+
+  Select --> Combine --> Prepare --> Initial
+  Initial -- "是且受阻" --> InitBlock
+  Initial -- "是" --> EmitInit --> Load
+  Initial -- "否" --> EmitDelta --> Load
+  Load --> Assemble
+  Compaction -. "推进 epoch" .-> Assemble
+  Revert -. "回退/清空" .-> Assemble
+  Fork -. "复用父基线保护缓存" .-> Assemble
 ```
 
-## 端到端步骤
+## 端到端编号步骤
 
-1. `CONTEXT.md` 把 System Context 定义为呈现给模型的结构化 contextual facts 集合;Context Snapshot 是 model-hidden JSON state,Context Epoch 是 initially rendered System Context 保持 immutable 的时期。[E: CONTEXT.md:8][E: CONTEXT.md:27][E: CONTEXT.md:34]
-
-2. `SystemContext.Source` 定义每个 source 的 `key/codec/load/baseline/update/removed`;`SystemContext` 本身是 opaque carrier,内部保存 packed sources。[E: packages/core/src/system-context/index.ts:32][E: packages/core/src/system-context/index.ts:32][E: packages/core/src/system-context/index.ts:33][E: packages/core/src/system-context/index.ts:38][E: packages/core/src/system-context/index.ts:44][E: packages/core/src/system-context/index.ts:45]
-
-3. `SystemContext.unavailable` 表示 source 暂时不可观测;这与 source 被移除不同,因为 reconcile 会保留已准入 snapshot,replace 会阻塞不完整 replacement。[E: packages/core/src/system-context/index.ts:28][E: packages/core/src/system-context/index.ts:28][E: packages/core/src/system-context/index.ts:251][E: packages/core/src/system-context/index.ts:252][E: packages/core/src/system-context/index.ts:287][E: packages/core/src/system-context/index.ts:289]
-
-4. `SessionContextEpochTable` 现在只保存 `session_id/baseline/snapshot/baseline_seq`,当前表结构不再保存 selected agent 或 replacement marker。[E: packages/core/src/session/sql.ts:168][E: packages/core/src/session/sql.ts:173][E: packages/core/src/session/sql.ts:174][E: packages/core/src/session/sql.ts:175]
-
-5. `SessionRunner.loadSystemContext` 把 location-wide system context、skill guidance、reference guidance 合并成 turn context input。[E: packages/core/src/session/runner/llm.ts:168][E: packages/core/src/session/runner/llm.ts:169][E: packages/core/src/session/runner/llm.ts:171]
-
-6. `runTurnAttempt` 在 promote pending input 前调用 `SessionContextEpoch.initialize`;这保证首次完整 baseline 在 pending prompt 变成 model-visible history 前准备好。[E: packages/core/src/session/runner/llm.ts:173][E: packages/core/src/session/runner/llm.ts:182][E: packages/core/src/session/runner/llm.ts:183][E: packages/core/src/session/runner/llm.ts:187]
-
-7. `SessionContextEpoch.initialize` 调 `initializeOnce`;若 epoch 不存在,`initializeOnce` 观察 context 并调用 `SystemContext.initialize`,随后 insert baseline/snapshot。[E: packages/core/src/session/context-epoch.ts:23][E: packages/core/src/session/context-epoch.ts:28][E: packages/core/src/session/context-epoch.ts:80][E: packages/core/src/session/context-epoch.ts:85][E: packages/core/src/session/context-epoch.ts:86][E: packages/core/src/session/context-epoch.ts:87]
-
-8. `SystemContext.initialize` 对 sources 做 unbounded 并发 observe;只要有 unavailable entry 就返回 `InitializationBlocked`,否则 `initializeObservation` 生成 baseline 与 snapshot。[E: packages/core/src/system-context/index.ts:182][E: packages/core/src/system-context/index.ts:194][E: packages/core/src/system-context/index.ts:198][E: packages/core/src/system-context/index.ts:201][E: packages/core/src/system-context/index.ts:202][E: packages/core/src/system-context/index.ts:203]
-
-9. `insert` 读取 `EventV2.latestSequence` 作为 baseline seq,再插入 `SessionContextEpochTable` 的 baseline、snapshot 与 baseline_seq。[E: packages/core/src/session/context-epoch.ts:122][E: packages/core/src/session/context-epoch.ts:127][E: packages/core/src/session/context-epoch.ts:129][E: packages/core/src/session/context-epoch.ts:132][E: packages/core/src/session/context-epoch.ts:133][E: packages/core/src/session/context-epoch.ts:134]
-
-10. prompt promotion 后,runner 使用 initialized result 或调用 `SessionContextEpoch.prepare`;prepare 会并发读取当前 context、stored epoch 与 latest compaction。[E: packages/core/src/session/runner/llm.ts:197][E: packages/core/src/session/runner/llm.ts:198][E: packages/core/src/session/context-epoch.ts:31][E: packages/core/src/session/context-epoch.ts:37][E: packages/core/src/session/context-epoch.ts:46][E: packages/core/src/session/context-epoch.ts:47]
-
-11. `prepareOnce` 用 latest compaction seq 决定 replacement boundary:compaction seq 大于 stored baseline_seq 时走 `SystemContext.replace`,否则走 `SystemContext.reconcile`。[E: packages/core/src/session/context-epoch.ts:56][E: packages/core/src/session/context-epoch.ts:59][E: packages/core/src/session/context-epoch.ts:60][E: packages/core/src/session/context-epoch.ts:61][E: packages/core/src/session/context-epoch.ts:62]
-
-12. `SystemContext.reconcile` 会比较当前 sources 与 previous snapshot:unavailable source 保留旧 snapshot,新 source 追加 baseline text,changed source 追加 update text,可渲染 removal 时追加 removed text。[E: packages/core/src/system-context/index.ts:228][E: packages/core/src/system-context/index.ts:251][E: packages/core/src/system-context/index.ts:252][E: packages/core/src/system-context/index.ts:256][E: packages/core/src/system-context/index.ts:257][E: packages/core/src/system-context/index.ts:268][E: packages/core/src/system-context/index.ts:276]
-
-13. reconcile 产生 `Updated` 时,`prepareOnce` 发布 `SessionEvent.ContextUpdated`,并用 EventV2 local commit hook 调 `advance` 原子更新 epoch snapshot。[E: packages/core/src/session/context-epoch.ts:72][E: packages/core/src/session/context-epoch.ts:73][E: packages/core/src/session/context-epoch.ts:75][E: packages/core/src/session/context-epoch.ts:161][E: packages/core/src/session/context-epoch.ts:168]
-
-14. replacement ready 时,`prepareOnce` 以 compaction seq 或 latest seq 作为新 baseline seq,调用 `replace` 写入新 baseline/snapshot/baseline_seq。[E: packages/core/src/session/context-epoch.ts:66][E: packages/core/src/session/context-epoch.ts:67][E: packages/core/src/session/context-epoch.ts:68][E: packages/core/src/session/context-epoch.ts:147][E: packages/core/src/session/context-epoch.ts:150][E: packages/core/src/session/context-epoch.ts:152]
-
-15. `SessionHistory.latestCompaction` 从 projected `SessionMessageTable` 里找最新 `type = "compaction"` 的 seq;Session projector 会投影 `Compaction.Ended`,但当前文件没有注册 `Compaction.Started` projector。[E: packages/core/src/session/history.ts:13][E: packages/core/src/session/history.ts:17][E: packages/core/src/session/history.ts:18][E: packages/core/src/session/projector.ts:393]
-
-16. `SessionContextEpoch.reset` 仍会删除该 session 的 epoch row,但当前 `SessionProjector` 的 `Moved` 与 `RevertEvent.Committed` 都不再调用它。`Moved` 只改 session location fields;`Committed` 删除 boundary 之后的 `session_message`/`session_input` 并清 revert pointer。production packages 里没有 `reset` caller。[E: packages/core/src/session/context-epoch.ts:111][E: packages/core/src/session/context-epoch.ts:116][E: packages/core/src/session/projector.ts:242][E: packages/core/src/session/projector.ts:246][E: packages/core/src/session/projector.ts:413][E: packages/core/src/session/projector.ts:428][E: packages/core/src/session/projector.ts:445][U]
+1. **两阶段解析（`SessionContext.select` → `load`）**（`packages/core/src/session/context.ts`）：
+   - `select(sessionID)` 验证 Session 仍属于当前 `Location`（否则中断），`mcpTools.flush`，解析 `agent`、`Permission.Policy`、功能旗标（`full_codemode`、`codemode_repl`、`opencode_api`、`codemode_agents`）与 `modelTools` 策略 [E: packages/core/src/session/context.ts:203]。随后调用 `registry.snapshot` 生成工具快照并构造 Code Mode `opencode://` API 能力（仅限本地环境且旗标开启时启用）[E: packages/core/src/session/context.ts:237]。
+   - 并发加载全部指令源：`builtins`、`cwd`、`discovery`、`skills`、`references`、`mcp`、`machines`、`entries` [E: packages/core/src/session/context.ts:250]。
+   - `load(selection)` 再解析模型、读取活跃历史（`SessionHistory.entriesForRunner`）与 `attachmentPaths`（`media_blob` 开启时提供持久化附件路径以便跨请求保持缓存前缀一致）[E: packages/core/src/session/context.ts:317]。
+2. **共享度排序保护前缀缓存**：`Instructions.combine` 按「跨会话共享程度从高到低」排列指令源：先 `CodeModeInstructions`、`CodeModeAgents`，再 `mcp`、`references`、`skills`、`machines`、`discovery`、`builtins`、`cwd`、`entries`，最后才是 `AgentInstructions`（用户切换 agent 时只失效尾部）[E: packages/core/src/session/context.ts:269]。
+3. **内容寻址增量提交**（`InstructionState.prepare@packages/core/src/session/instruction-state.ts`）：每次进入模型执行前并发读取所有源并对比 `instruction_state.current_values` 中保存的 SHA-256 哈希 [E: packages/core/src/session/instruction-state.ts:21] [E: packages/core/src/session/instruction-state.ts:80]。
+   - **首次基线（`initial`）**：不生成更新正文（仅附 `metadata: { instructions: { initial: true } }`），与新 `instruction_blob` 同事务落盘 [E: packages/core/src/session/instruction-state.ts:38] [E: packages/core/src/session/instruction-state.ts:58]。若任一源返回 `unavailable`，初始同步受阻并把用户输入留在 inbox 中。
+   - **后续变更**：在提交当下利用原 Location 源渲染并把 `text` 冻结进耐久事件 `session.instructions.updated`，投影层在 `session_message` 中写入一条按时间序排列的 `system` 消息并更新 `current_values` [E: packages/core/src/session/instruction-state.ts:47]。
+4. **CWD 指令加载**（`packages/core/src/session/cwd-instructions.ts`）：`core/cwd-instructions` 源负责在非本地 Location、或会话显式切换了 `cwd` 且不被本地 `InstructionDiscovery` 覆盖时向上查找 `AGENTS.md` / `CLAUDE.md` [E: packages/core/src/session/cwd-instructions.ts:18] [E: packages/core/src/session/cwd-instructions.ts:79]。若目标环境尚未 `Ready`（如冷沙箱），会直接保留已有指令（`unavailable`）或返回 `removed`，避免仅为了探针文件而唤醒休眠环境 [E: packages/core/src/session/cwd-instructions.ts:111]。
+5. **按需祖先指令发现**（`packages/core/src/session/instructions.ts`）：当 `read` 等工具成功读取文件/目录后调用 `SessionInstructions.discover`，沿目标环境向上遍历直到当前工作目录/Location 根（配对机器上到其 home 为止）[E: packages/core/src/session/instructions.ts:129]。通过内存 `inFlight` 集合避免同一步并发读重复注入，并检查 `previouslyInjected` 跳过已注入文件（但仍会探测更高优先级文件名，如先注入了 `CLAUDE.md` 而目录新增了 `AGENTS.md`）[E: packages/core/src/session/instructions.ts:177]。命中的文件直接发布 `SessionEvent.Synthetic` 注入历史 [E: packages/core/src/session/instructions.ts:210]。
+6. **系统提示渲染**（`packages/core/src/session/system-prompt.ts`）：`SessionSystemPrompt.make` 把 `runner/prompt/system.txt` 中的 `${OPENCODE_TOOL_GUIDANCE}` 替换为按当前工具集（`shell`、`write`、`edit`）裁剪的操作指引 [E: packages/core/src/session/system-prompt.ts:15]。随后在 `SessionModelRequest.baseTranscript` 中将 `[agent.system || SessionSystemPrompt, Instructions.join(initial)]` 装入 `system` 数组 [E: packages/core/src/session/model-request.ts:144]。若启用 `full_codemode` 且工具快照含 `execute`，`replaceCodeModeParallel` 会将并行工具调用指引替换为 Code Mode `Promise.allSettled` 批处理说明 [E: packages/core/src/session/system-prompt.ts:8] [E: packages/core/src/session/model-request.ts:471]。
+7. **Epoch 推进、回退、移动与分叉**：
+   - **Compaction**：`SessionEvent.Compaction.Ended` 投影调用 `InstructionState.advanceEpoch(db, sessionID, event.durable.seq)`，把 `epoch_start` 推进至压缩完成序号并将 `initial_values = current_values`，不重新读源也不写额外指令事件 [E: packages/core/src/session/projector.ts:1188] [E: packages/core/src/session/instruction-state.ts:128]。
+   - **Move**：保留现有 `instruction_state`，目标目录的差异自然成为下一条时间序 `<system-update>` 消息。
+   - **Revert**：`RevertEvent.Committed` 调用 `InstructionState.rewind`，尝试用 `InstructionState.at(db, sessionID, boundary - 1)` 保留基线以维持缓存；若回退删除了 `epoch_start` 或无法重建，则整行删除使下一步重建新基线 [E: packages/core/src/session/instruction-state.ts:150] [E: packages/core/src/session/projector.ts:1233]。
+   - **Fork**：`projectFork` 优先用 `InstructionState.at(db, parentID, copiedSeq)` 复用父会话在分叉点处的基线与增量，让子会话首请求与父会话前缀完全一致以复用提示缓存；若分叉点早于父会话最后一次压缩则回退到父会话最新值 [E: packages/core/src/session/projector.ts:346]。
 
 ## 关键决策点
 
-- Safe provider-turn boundary 是 Context Epoch 的核心约束:runner promote input 后才 reconcile,变更作为 chronological System message 进入 history,并让 snapshot advance 与事件提交绑定。[E: packages/core/src/session/runner/llm.ts:187][E: packages/core/src/session/runner/llm.ts:197][E: packages/core/src/session/context-epoch.ts:72][E: packages/core/src/session/context-epoch.ts:75]
-- Replacement 与 reconcile 不同:replacement 要构造完整新 baseline,如果已准入 source unavailable 则返回 `ReplacementBlocked`,不会构造不完整 baseline。[E: packages/core/src/system-context/index.ts:283][E: packages/core/src/system-context/index.ts:283][E: packages/core/src/system-context/index.ts:287][E: packages/core/src/system-context/index.ts:289]
-- `SystemContext.Key` 是 context source 的 namespaced identity,`SystemContext.combine` 会立即拒绝重复 key。[E: packages/core/src/system-context/index.ts:22][E: packages/core/src/system-context/index.ts:176][E: packages/core/src/system-context/index.ts:178][E: packages/core/src/system-context/index.ts:314][E: packages/core/src/system-context/index.ts:317]
+- **没有全局指令注册表**：`SessionContext.select` 显式列出并组合所有指令源，避免隐式全局注册导致的顺序漂移与缓存失效。
+- **单文件大小上限**：`SessionInstructions.MAX_BYTES` 限制为 `512 * 1024`（512 KiB），超出体积的文件不被视作指导文件直接跳过 [E: packages/core/src/session/instructions.ts:23]。
+- **切换模型不是指令源**：模型差异在请求装配阶段处理（例如 `toLLMMessages` 过滤凭据/模型专属原生状态与 `unsupportedParts`），不污染持久化的 `instruction_state`。
 
-## 深挖入口
-- System Context algebra: `session-v2.system-context-algebra`
-- Compaction 如何影响 epoch replacement: `session-v2.compaction`
+## 深入阅读
+
+- 上下文与指令子系统：[context-instructions.md](../subsystems/session-v2/context-instructions.md)
+- 历史选择与裁剪：[history-selection.md](../subsystems/session-v2/history-selection.md)
+- 系统提示词详解：[system-prompts.md](../surface/prompts/system-prompts.md)
+- 压缩子系统：[compaction.md](../subsystems/session-v2/compaction.md)
 
 ## Sources
-- packages/core/src/session/context-epoch.ts
-- packages/core/src/session/sql.ts
-- packages/core/src/session/history.ts
-- packages/core/src/system-context/index.ts
-- packages/core/src/session/runner/llm.ts
-- packages/core/src/session/projector.ts
-- CONTEXT.md
-- specs/v2/session.md
+
+- `packages/core/src/session/context.ts`
+- `packages/core/src/session/instruction-state.ts`
+- `packages/core/src/session/instructions.ts`
+- `packages/core/src/session/cwd-instructions.ts`
+- `packages/core/src/session/system-prompt.ts`
+- `packages/core/src/session/runner/prompt/system.txt`
+- `packages/core/src/session/history.ts`
+- `packages/core/src/session/model-request.ts`
+- `packages/core/src/session/projector.ts`
 
 ## 相关
-- [session-v2.system-context-algebra](../subsystems/session-v2/system-context-algebra.md)
-- [session-v2.compaction](../subsystems/session-v2/compaction.md)
+
+- [v2-overview.md](./v2-overview.md)
+- [v2-provider-turn.md](./v2-provider-turn.md)
+- [context-instructions.md](../subsystems/session-v2/context-instructions.md)
+- [history-selection.md](../subsystems/session-v2/history-selection.md)
+- [system-prompts.md](../surface/prompts/system-prompts.md)
+- [session-v2 compaction](../subsystems/session-v2/compaction.md)

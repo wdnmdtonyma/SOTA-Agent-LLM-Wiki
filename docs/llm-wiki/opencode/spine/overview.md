@@ -1,120 +1,137 @@
 ---
 id: spine.overview
-title: opencode 源码总览
+title: OpenCode 2.x Monorepo 全景
 kind: flow
 tier: T0
-v: shared
-source: [packages/opencode/src/index.ts, packages/opencode/src/cli/cmd/run.ts, packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts, packages/opencode/src/session/prompt.ts, packages/opencode/src/session/processor.ts, AGENTS.md, package.json, packages/opencode/package.json, packages/opencode/src/tool/code-mode.ts, packages/opencode/src/tool/registry.ts, packages/opencode/src/effect/runtime-flags.ts, packages/codemode/package.json, packages/codemode/src/index.ts, packages/core/package.json, packages/cli/package.json, packages/core/src/session.ts, packages/core/src/effect/app-node-builder.ts, packages/core/src/location-services.ts, packages/core/src/session/runner/llm.ts, packages/llm/AGENTS.md, packages/opencode/src/session/llm.ts, packages/opencode/src/server/server.ts, packages/protocol/src/api.ts, packages/server/src/api.ts, packages/server/src/routes.ts, packages/opencode/src/session/message-v2.ts, packages/core/src/integration.ts, packages/core/src/credential.ts]
-symbols: [RunCommand, SessionPrompt, SessionProcessor, LLM, CodeModeTool, SessionV2, SessionExecution, SessionRunner, LLMClient, Integration, Credential]
-related: [spine.v1-v2-relationship, ref.package-index, integrations.integration-v2, tool.execute, subsys.tools.codemode]
+v: v2
+source:
+  - AGENTS.md
+  - package.json
+  - packages/core/src/plugin/internal.ts
+  - packages/core/src/session.ts
+  - packages/ai/AGENTS.md
+  - packages/desktop/AGENTS.md
+  - services/README.md
+  - packages/protocol/src/api.ts
+symbols: [PluginInternal, Api, Session]
+related:
+  - spine.boot
+  - spine.cli-to-session
+  - spine.v2-overview
+  - ref.package-index
+  - model-layer.ai-multimodal
+  - model-layer.ai-rs
+  - clients.desktop
+  - tui.cli-rs
+  - peripheral.process-daemon
+  - peripheral.data-platform
+  - peripheral.service-site
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> opencode 是一个 Bun/TypeScript/Effect 多包 monorepo,当前默认用户路径仍由 `packages/opencode` 的 V1 CLI 与 V1 session loop 承担,V2 `packages/core` 是 Effect-native durable/event-sourced 新内核。
+> OpenCode `2.6.7`（`b1bb6ba41f`）已完成 V1→V2 架构切换：`packages/core` 是唯一活跑运行时，monorepo 以 `schema → core / protocol → server → client / sdk / cli / tui` 的单向依赖分层，并配套多模态 `@opencode/ai` / `opencode-ai`（Rust）、`cli-rs`、Rust/Rune `packages/desktop`、常驻 PTY 守护进程 `packages/process-daemon` 以及独立部署的数据与站点服务 `services/*`。
 
 ## 能回答的问题
-- opencode 当前默认在跑的是 V1 还是 V2?
-- `packages/opencode`、`packages/core`、`packages/llm` 各自负责什么?
-- V1 的 EventV2Bridge 现在承担什么边界?
-- `packages/cli` 与 `packages/opencode/src/cli` 是什么关系?
-- 哪些命名容易误导 agent 检索?
+
+1. OpenCode 2.6.7 的 Bun workspace 与 Rust Cargo workspace 各包含哪些核心包？
+2. 运行时依赖方向为什么严格限制为 `schema → core / protocol → server → client / sdk`？
+3. `@opencode/ai` 与 `packages/ai-rs`、`packages/desktop`（Rune）及 `packages/cli` 如何协同？
+4. 内置插件与核心服务在 `packages/core/src/plugin/internal.ts` 中如何装配？
+5. `packages/data/*`、`packages/plugins/*` 与 `services/*` 各自承担什么职责？
+
+## 架构与依赖拓扑
 
 ```mermaid
 flowchart TD
-  User["terminal user"] --> Bin["packages/opencode/bin/opencode"]
-  Bin --> V1CLI["packages/opencode/src/index.ts yargs CLI"]
-  V1CLI --> V1Server["V1 Effect HttpApi server"]
-  V1Server --> V1Session["SessionPrompt.runLoop"]
-  V1Session --> V1Processor["SessionProcessor"]
-  V1Processor --> V1LLM["LLM.stream default ai-sdk"]
-  V1LLM --> NativeOpt["packages/llm optional native seam"]
-  V1Session -. "experimental execute tool" .-> CodeMode["packages/codemode confined interpreter"]
-  CodeMode --> MCPTools["permission-visible MCP tools"]
-  V1Processor -. "EventV2Bridge error/events" .-> EventV2["core EventV2"]
-  V2Routes["packages/server/src/routes.ts v2 API routes"] --> V2Session["SessionV2"]
-  V2Routes --> V2Execution["SessionExecutionLocal"]
-  V2Routes --> LocationMap["LocationServiceMap"]
-  LocationMap --> V2Runner
-  V2Execution --> V2Runner["SessionRunner"]
-  V2Runner --> V2LLM["packages/llm provider engine"]
-  V2Runner --> EventV2
-  Lildax["packages/cli lildax host"] -. "separate CLI host" .-> V2Routes
+  Schema["@opencode/schema<br/>(数据结构与事件契约)"]
+  AI["@opencode/ai ↔ packages/ai-rs<br/>(多模态 LLM/Media SDK + 共享 cassettes)"]
+  Util["@opencode/util / codemode / plugin"]
+  Core["@opencode/core<br/>(唯一运行时: Session/Tool/MCP/DB)"]
+  Protocol["@opencode/protocol<br/>(HttpApi 契约与中间件槽位)"]
+  Server["@opencode/server<br/>(HttpApiBuilder + EventFeed + 认证)"]
+  Client["@opencode/client & packages/cli-rs<br/>(生成的 TS/Rust HTTP+SSE 客户端)"]
+  SDK["@opencode/sdk<br/>(组合 Client + Core + Server)"]
+  CLI["@opencode/cli<br/>(CLI 命令/后台服务选举/run/acp)"]
+  TUI["@opencode/tui<br/>(OpenTUI 终端界面)"]
+  Desktop["packages/desktop<br/>(OpenCode Rune: Rust/WebGPU 桌面与 Web)"]
+  Daemon["packages/process-daemon<br/>(opencode-pty 持久终端守护进程)"]
+  Data["packages/data/* & services/*<br/>(data/files/site/update/legacy)"]
+
+  Schema --> Core
+  Schema --> Protocol
+  AI --> Core
+  Util --> Core
+  Core --> Server
+  Protocol --> Server
+  Schema --> Client
+  Protocol --> Client
+  Server --> SDK
+  Core --> SDK
+  Client --> SDK
+  Client --> CLI
+  Server --> CLI
+  Client --> TUI
+  Daemon --> Core
+  Client --> Desktop
+  CLI -. "内嵌 Web bundle" .-> Desktop
+  Data -. "独立部署" .-> CLI
 ```
 
-## V1
+## 端到端分层说明
 
-当前发布版本是 `1.18.33`（`packages/opencode`、`packages/core`、`packages/cli` 的 `version` 一致），根 workspace 使用 `bun@1.3.14`，workspace globs 展开为 36 个 package（`packages/slack` 不因双重 glob 双计）。[E: packages/opencode/package.json:3][E: packages/core/package.json:3][E: packages/cli/package.json:4][E: package.json:7][E: package.json:26][E: package.json:30]
+1. **工具链与 workspace 规模**：根 `package.json` 锁定版本为 `2.6.7` [E: package.json:5]、`bun@1.4.4` [E: package.json:8]、`effect` `4.1.0` [E: package.json:78]、`typescript` `6.0.2` [E: package.json:89] 与 `@typescript/native` `7.1.0-beta` [E: package.json:90]。`workspaces.packages` 声明 `packages/*`、`packages/plugins/*`、`services/*`、`packages/data/*` [E: package.json:37]，共展开为 36 个 Bun workspace 包；另有独立的 Rust Cargo workspace：`packages/ai-rs`、`packages/cli-rs`（同时属于 Bun workspace）、`packages/desktop`、`packages/process-daemon`。
+2. **严格单向依赖**：仓库约定运行时依赖从 `schema` 流向 `core` 和 `protocol`，再由 `core` 和 `protocol` 流向 `server`；`client` 运行时代码只能依赖 `schema` 和 `protocol`，严禁依赖 `core` 或 `server`；`sdk` 组合 `client`、`core` 与 `server` [E: AGENTS.md:4]。`protocol` 的 `makeApiFromGroup` 只定义中间件槽位，由 `server` 注入具体服务键以保持 `core` 身份留在下游 [E: packages/protocol/src/api.ts:147]。
+3. **代码生成链路**：变更 `protocol` 或 `server` 的公开 `HttpApi` 后，从 `packages/client` 运行 `bun run generate` 会同步重新生成 TS 客户端和 `packages/cli-rs` 的 Rust API 文件 [E: AGENTS.md:1]。面向 Code Mode `opencode://` 的白名单路由集中在 `CodeModeApi.allowed` (`packages/core/src/codemode/api.ts`)，修改后需重新生成 API skill [E: AGENTS.md:2]。
+4. **双语言 AI 模型层**：`@opencode/ai`（`packages/ai`）与 Rust `opencode-ai`（`packages/ai-rs`）必须保持能力、wire 行为与默认项同步 [E: packages/ai/AGENTS.md:5]。双方共享 models.dev 生成的 catalog JSON，并原地回放 `packages/ai/test/fixtures/recordings/` 中的 HTTP cassettes [E: packages/ai/AGENTS.md:10]。每个请求统一通过 `RequestExecutor` 发送，严禁绕过执行器直接调用 `fetch` [E: packages/ai/AGENTS.md:29]。
+5. **Core 唯一运行时与内置插件**：`PluginInternal` 在 `packages/core/src/plugin/internal.ts` 中将核心服务节点（`Agent`、`Model`、`Provider`、`Config`、`Database`、`Bus`、`Session`、`SessionCompaction`、`SessionContext`、`SessionInstructions`、`Tool`、`Mcp`、`Worktree` 等）组合为 `requirements` [E: packages/core/src/plugin/internal.ts:217]，并通过 `pre` [E: packages/core/src/plugin/internal.ts:223] 与 `post` [E: packages/core/src/plugin/internal.ts:274] 两组内置插件完成工具、provider、websearch、VCS、browser、config observer 与 policy 插件装配。仓库配置无法关闭受保护的 `OpencodePlugin` 与 `ConfigPolicyPlugin` [E: packages/core/src/plugin/internal.ts:303]。
+6. **Rust/Rune 桌面与 Web 客户端**：`packages/desktop` 是自包含的 Rust/Rune Cargo workspace，包含 `apps/desktop`（`opencode-desktop` 原生桌面）、`apps/web`（`wasm32`/WebGPU 浏览器入口）、`apps/installer`、`apps/desktop-thin` + `apps/desktop-library`，以及独立 sidecar `apps/browser-engine` 与 `apps/office-engine` [E: packages/desktop/AGENTS.md:13]。编译 `packages/cli` 时默认将 `packages/desktop/target/web` 的 Rune Web bundle 内嵌到 CLI 产物中 [E: AGENTS.md:20]。
+7. **常驻 PTY 守护进程**：`packages/process-daemon` 提供 `opencode-pty` 二进制 [E: packages/process-daemon/src/main.rs:2]，为持久终端与跨服务端重启 handoff 提供独立于 Node/Bun 进程的生命周期。
+8. **外围数据平台、官方插件与独立服务**：`packages/data/{app,core,server}` 承接数据站应用与同步；`packages/plugins/{cloudflare-artifacts,figma,s3-artifacts,vercel-artifacts}` 提供独立官方插件；`services/` 下有 `site`（官网与 V2 文档）、`data`（`/data` 站点与同步）、`updates`（发布元数据，目录名 `services/update`、`package.json` 为 `@opencode/update`）、`files`（`/files/*` 分发）和 `legacy`（废弃的 `opncd.ai`/`api.opencode.ai` 兼容）[E: services/README.md:8] [E: services/README.md:9] [E: services/README.md:10] [E: services/README.md:11] [E: services/README.md:12]。
 
-`packages/opencode` 的 package 名称是 `opencode`,当前 package manifest 标记为 `private: true`,其 `bin` 字段声明 `opencode` 指向 `./bin/opencode`。[E: packages/opencode/package.json:4][E: packages/opencode/package.json:7][E: packages/opencode/package.json:19] 这个包依赖 `@opencode-ai/codemode`、`@opencode-ai/llm`、`@opencode-ai/sdk`、`@opencode-ai/server`、`@opencode-ai/tui`,并且仍直接依赖 Vercel AI SDK 的 `ai` 包。[E: packages/opencode/package.json:87][E: packages/opencode/package.json:88][E: packages/opencode/package.json:93][E: packages/opencode/package.json:94][E: packages/opencode/package.json:95][E: packages/opencode/package.json:113]
+## 关键决策点
 
-V1 CLI 入口是 `packages/opencode/src/index.ts`:它创建 yargs 实例,注册 `RunCommand`、`ServeCommand`、`AgentCommand` 等命令,最后调用 `cli.parse(...)` 或 `cli.parse()`。[E: packages/opencode/src/index.ts:45][E: packages/opencode/src/index.ts:85][E: packages/opencode/src/index.ts:90][E: packages/opencode/src/index.ts:93][E: packages/opencode/src/index.ts:120][E: packages/opencode/src/index.ts:126] V1 非 attach prompt 链可核为 `RunCommand -> process-local fetch SDK client -> session handler -> SessionPrompt.prompt -> SessionProcessor.process -> LLM.stream`:RunCommand 本地路径创建带 fetch wrapper 的 SDK client,非交互 prompt 调 `client.session.prompt`,session handler 调 `promptSvc.prompt`,SessionPrompt 再进入 `state.ensureRunning(... runLoop(...))`,processor 在 `llm.stream(streamInput)` 打开模型流。[E: packages/opencode/src/cli/cmd/run.ts:948][E: packages/opencode/src/cli/cmd/run.ts:956][E: packages/opencode/src/cli/cmd/run.ts:864][E: packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts:300][E: packages/opencode/src/session/prompt.ts:1346][E: packages/opencode/src/session/processor.ts:641][E: packages/opencode/src/session/processor.ts:654]
+- **单一 `core` 运行时**：彻底移除了旧的 V1 运行时包，所有会话、权限、工具、插件与 SQLite 投影集中在 `packages/core/`。
+- **插件异步加载**：服务端 handler 绝不等待 `Plugin.awaitActivation`，冷 Location 查询直接返回当前已加载子集；长驻客户端订阅 `*.updated` 事件，一次性客户端在调用端等待所需插件就绪 [E: AGENTS.md:221]。
+- **功能旗标治理**：未成熟或高风险能力通过 `packages/schema/src/config/flag.ts` 注册并以 `Flag.enabled("<key>")` 控制，默认在 dev 构建开启、release 构建关闭（`optInOnly` 例外）[E: AGENTS.md:195]。
+- **桌面端零自动化测试**：`packages/desktop` 遵循应用代码即真相原则，不保留单元测试，改用 `scripts/guardrails.sh`、story 与 `--fixture` 校验 [E: packages/desktop/AGENTS.md:24] [E: packages/desktop/AGENTS.md:32]。
+- **会话与事件解耦**：Session 执行属进程本地（process-local），事件回放归属与执行归属分离，为未来聚类执行预留边界 [E: AGENTS.md:234] [E: AGENTS.md:237]。
 
-V1 的 LLM runtime 默认走 AI SDK: `packages/opencode/src/session/llm.ts` 导入 `streamText` 与 `wrapLanguageModel`,并在默认分支调用 `streamText`。[E: packages/opencode/src/session/llm.ts:9][E: packages/opencode/src/session/llm.ts:280] `OPENCODE_EXPERIMENTAL_NATIVE_LLM` 对应的 native seam 会先尝试 `LLMNativeRuntime.stream`,不支持时回落到默认 runtime。[E: packages/opencode/src/session/llm.ts:226][E: packages/opencode/src/session/llm.ts:278]
+## 深入阅读
 
-V1 还新增了独立 `packages/codemode` package 与 wire tool `execute`。该 package 的 public API 是 confined Effect runtime；V1 adapter 只在 `OPENCODE_EXPERIMENTAL_CODE_MODE` 生效时注册，并把 permission 可见的 MCP tools 映射成程序里的 explicit tool tree。[E: packages/codemode/package.json:3][E: packages/codemode/src/index.ts:1][E: packages/opencode/src/effect/runtime-flags.ts:48][E: packages/opencode/src/tool/registry.ts:118][E: packages/opencode/src/tool/code-mode.ts:12][E: packages/opencode/src/tool/code-mode.ts:210][E: packages/opencode/src/tool/code-mode.ts:239]
-
-## V2
-
-`packages/core` 的 package 名称是 `@opencode-ai/core`,其 `exports` 显式暴露 `./session/runner` 与 `./system-context`,并通过 `./*` wildcard 暴露 `./src/*.ts` 下的 core modules。[E: packages/core/package.json:4][E: packages/core/package.json:18][E: packages/core/package.json:21][E: packages/core/package.json:22][E: packages/core/package.json:23] V2 session service 的 tag 是 `@opencode/v2/Session`,这也是区分 V2 core 与 V1 `packages/opencode/src/session/*` 的最短可靠锚点。[E: packages/core/src/session.ts:182]
-
-V2 不是 V1 yargs CLI 的默认执行内核[I];当前源码中把 `SessionV2`、`SessionExecutionLocal`、`EventV2`、`LocationServiceMap` 接通为 v2 HTTP runtime 的入口在 `packages/server/src/routes.ts`:server service group 包含 `SessionV2.node` 与 `LocationServiceMap.node`,并用 `AppNodeBuilder.build(..., [[SessionExecution.node, SessionExecutionLocal.node]])` 编译服务层。[E: packages/server/src/routes.ts:26][E: packages/server/src/routes.ts:31][E: packages/server/src/routes.ts:36][E: packages/server/src/routes.ts:52] `AppNodeBuilder` 会在 root 需要 `LocationServiceMap` 且没有 replacement 时自动构建 location service map,location service map 内含 `SessionRunnerLLM.node`。[E: packages/core/src/effect/app-node-builder.ts:10][E: packages/core/src/effect/app-node-builder.ts:11][E: packages/core/src/location-services.ts:78][E: packages/core/src/location-services.ts:84] `packages/cli` 是另一个 package,包名为 `@opencode-ai/cli`,bin 名为 `lildax`,并依赖 `@opencode-ai/core`、`@opencode-ai/server`、`@opencode-ai/tui`。[E: packages/cli/package.json:3][E: packages/cli/package.json:8][E: packages/cli/package.json:20][E: packages/cli/package.json:22][E: packages/cli/package.json:23]
-
-V2 的设计约束来自根 `AGENTS.md`:prompt admission 必须 durable 且与 execution 分离,`SessionExecution` 是 process-global 且基于 `sessionID`,而 `SessionRunner`、model、tool registry、permission 等服务是 location-scoped。[E: AGENTS.md:153][E: AGENTS.md:155][E: AGENTS.md:156] 同一约束还要求每个 provider turn 只有一次显式 `llm.stream(request)`,provider/tool/history 的 continuation 由 runner 驱动,而不是把 provider stream 藏进多层 helper。[E: AGENTS.md:157]
-
-## packages/llm
-
-`packages/llm` 是 shared provider 协议引擎:它的架构文档把 `LLM.request(...)` 描述为构建 `LLMRequest`,把 `LLMClient.stream(request)` / `LLMClient.generate(request)` 描述为增量事件流或聚合响应入口,并把 route 分解为 Protocol、Endpoint、Auth、Framing 四个轴。[E: packages/llm/AGENTS.md:47][E: packages/llm/AGENTS.md:49][E: packages/llm/AGENTS.md:55] 在 V1 中,`packages/llm` 是 `OPENCODE_EXPERIMENTAL_NATIVE_LLM` 的可选 seam;在 V2 中,`SessionRunner` 文件直接从 `@opencode-ai/llm` 导入 `LLMClient`。[E: packages/opencode/src/session/llm.ts:226][E: packages/core/src/session/runner/llm.ts:3]
-
-## 命名陷阱
-
-两个 HTTP server 都是 Effect HttpApi/HttpRouter,不是 Hono:V1 server 通过 `HttpApiApp.webHandler` 与 `HttpRouter.serve(HttpApiApp.createRoutes(opts), ...)` 建路由,V2 protocol 通过 `HttpApi.make("server")` 定义 API,V2 server 通过 `HttpApiBuilder.layer(Api, ...)` 建路由。[E: packages/opencode/src/server/server.ts:57][E: packages/opencode/src/server/server.ts:101][E: packages/protocol/src/api.ts:37][E: packages/server/src/routes.ts:54]
-
-`packages/opencode/src/session/message-v2.ts` 的名字容易误导:该文件导入 V1 session 类型,同时导入 AI SDK 的 `convertToModelMessages` 和 `ModelMessage`,实际职责是 V1 message 与 AI SDK model message 的转换层,不是 `packages/core` 的 V2 session implementation。[E: packages/opencode/src/session/message-v2.ts:2][E: packages/opencode/src/session/message-v2.ts:20][E: packages/opencode/src/session/message-v2.ts:408]
-
-`packages/core/src/integration.ts` 是本地 provider authentication registry:它定义 `Integration.Info`、OAuth/key/env methods、connection/attempt surface，并通过 `Credential` service 写入持久 credential，不是 workspace/cloud connector 控制面。[E: packages/core/src/integration.ts:58][E: packages/core/src/integration.ts:67][E: packages/core/src/integration.ts:73][E: packages/core/src/integration.ts:82][E: packages/core/src/integration.ts:196][E: packages/core/src/integration.ts:224][E: packages/core/src/credential.ts:49]
-
-## 深挖入口
-- V1 默认 turn loop: `spine.v1-turn-loop`
-- V1/V2 dual-write 与嵌入式 V2 API: `spine.v1-v2-relationship`
-- V2 admission/coordinator/provider turn: `spine.v2-admission`, `spine.v2-coordinator`, `spine.v2-provider-turn`
-- 具体 trace: `spine.trace-first-prompt`, `spine.trace-tool-call`, `spine.trace-steer-mid-turn`, `spine.trace-compaction-overflow`
-- Code Mode 工具与运行时: `tool.execute`, `subsys.tools.codemode`
+- 启动与后台服务选举：[boot.md](./boot.md)
+- CLI 到 Session 请求流转：[cli-to-session.md](./cli-to-session.md)
+- Session Core 架构总览：[v2-overview.md](./v2-overview.md)
+- 完整包索引：[package-index.md](../reference/package-index.md)
+- 多模态 AI SDK：[ai-multimodal.md](../subsystems/model-layer/ai-multimodal.md)、[ai-rs.md](../subsystems/model-layer/ai-rs.md)
+- Rune 桌面端：[desktop.md](../subsystems/clients/desktop.md)
+- Rust CLI 客户端：[cli-rs.md](../subsystems/tui/cli-rs.md)
+- 持久终端守护进程：[process-daemon.md](../subsystems/peripheral/process-daemon.md)
+- 数据平台与站点服务：[data-platform.md](../subsystems/peripheral/data-platform.md)、[service-site.md](../subsystems/peripheral/service-site.md)
 
 ## Sources
-- packages/opencode/src/index.ts
-- packages/opencode/src/cli/cmd/run.ts
-- packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-- packages/opencode/src/session/prompt.ts
-- packages/opencode/src/session/processor.ts
-- AGENTS.md
-- package.json
-- packages/opencode/package.json
-- packages/opencode/src/tool/code-mode.ts
-- packages/opencode/src/tool/registry.ts
-- packages/opencode/src/effect/runtime-flags.ts
-- packages/codemode/package.json
-- packages/codemode/src/index.ts
-- packages/core/package.json
-- packages/cli/package.json
-- packages/core/src/session.ts
-- packages/core/src/effect/app-node-builder.ts
-- packages/core/src/location-services.ts
-- packages/core/src/session/runner/llm.ts
-- packages/llm/AGENTS.md
-- packages/opencode/src/session/llm.ts
-- packages/opencode/src/server/server.ts
-- packages/protocol/src/api.ts
-- packages/server/src/api.ts
-- packages/server/src/routes.ts
-- packages/opencode/src/session/message-v2.ts
-- packages/core/src/integration.ts
-- packages/core/src/credential.ts
+
+- `AGENTS.md`
+- `package.json`
+- `packages/core/src/plugin/internal.ts`
+- `packages/core/src/session.ts`
+- `packages/protocol/src/api.ts`
+- `packages/ai/AGENTS.md`
+- `packages/desktop/AGENTS.md`
+- `packages/process-daemon/src/main.rs`
+- `services/README.md`
 
 ## 相关
-- [spine.v1-v2-relationship](v1-v2-relationship.md)
-- [ref.package-index](../reference/package-index.md)
-- [integrations.integration-v2](../subsystems/integrations/integration-v2.md)
-- [tool.execute](../surface/tools/execute.md)
-- [subsys.tools.codemode](../subsystems/tools/codemode.md)
+
+- [boot.md](./boot.md)
+- [cli-to-session.md](./cli-to-session.md)
+- [v2-overview.md](./v2-overview.md)
+- [package-index.md](../reference/package-index.md)
+- [ai-multimodal.md](../subsystems/model-layer/ai-multimodal.md)
+- [ai-rs.md](../subsystems/model-layer/ai-rs.md)
+- [desktop.md](../subsystems/clients/desktop.md)
+- [cli-rs.md](../subsystems/tui/cli-rs.md)
+- [process-daemon.md](../subsystems/peripheral/process-daemon.md)
+- [data-platform.md](../subsystems/peripheral/data-platform.md)
+- [service-site.md](../subsystems/peripheral/service-site.md)

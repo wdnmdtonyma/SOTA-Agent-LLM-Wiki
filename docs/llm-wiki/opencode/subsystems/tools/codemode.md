@@ -1,113 +1,178 @@
 ---
 id: subsys.tools.codemode
-title: Code Mode confined orchestration 子系统
+title: Code Mode 运行时子系统
 kind: subsystem
 tier: T2
-v: v1
+v: v2
 source:
-  - packages/codemode/package.json
   - packages/codemode/src/index.ts
-  - packages/codemode/src/codemode.ts
-  - packages/codemode/src/tool.ts
-  - packages/codemode/src/tool-runtime.ts
-  - packages/codemode/src/tool-schema.ts
-  - packages/codemode/src/interpreter/model.ts
-  - packages/codemode/src/interpreter/runtime.ts
-  - packages/codemode/src/openapi/index.ts
-  - packages/codemode/src/openapi/spec.ts
-  - packages/codemode/src/openapi/runtime.ts
-  - packages/opencode/src/tool/code-mode.ts
-symbols: [CodeMode, CodeMode.make, CodeMode.execute, Tool.make, OpenAPI.fromSpec, executeWithLimits]
-related: [tool.execute, subsys.tools.v1, integrations.mcp-client, ref.package-index]
+  - packages/codemode/src/codemode/codemode.ts
+  - packages/codemode/src/codemode/tool-runtime.ts
+  - packages/codemode/src/codemode/extension.ts
+  - packages/core/src/codemode/tool.ts
+  - packages/core/src/codemode/catalog.ts
+  - packages/core/src/codemode/repl.ts
+  - packages/core/src/codemode/sql.ts
+  - packages/core/src/codemode/snapshots.ts
+  - packages/core/src/codemode/snapshot-file.ts
+  - packages/core/src/codemode/snapshot-sweep.ts
+  - packages/core/src/codemode/zstd.ts
+  - packages/core/src/codemode/zstd.bun.ts
+  - packages/core/src/codemode/fetch.ts
+  - packages/core/src/codemode/api.ts
+  - packages/core/src/codemode/bun.ts
+  - packages/core/src/codemode/path.ts
+  - packages/core/src/codemode/job.ts
+  - packages/core/src/codemode/agents.ts
+symbols:
+  - CodeMode.make
+  - CodeMode.execute
+  - CodeMode.compile
+  - CodeMode.warmup
+  - CodeModeTool.create
+  - CodeModeTool.suspend
+  - CodeModeTool.discard
+  - CodeModeCatalog.build
+  - CodeModeRepl.Service
+  - CodeModeSnapshots.Service
+  - CodeModeSnapshotFile.node
+  - CodeModeSnapshotSweep.sweep
+  - CodeModeApi.allowed
+  - CodeModeFetch.extension
+  - CodeModeBun.extension
+  - CodeModePath.extension
+  - CodeModeJob.make
+  - CodeModeAgents.Service
+  - Zstd
+related:
+  - subsys.tools.v2
+  - subsys.tools.output-bounding
+  - tool.execute
+  - execution.background
+  - execution.permissions-v2
+  - session-v2.subagents-background
+  - ref.db-schema
+  - ref.tool-catalog
+  - ref.tool-interface
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> `@opencode-ai/codemode` 是 Effect-native confined code execution package：host 显式提供 schema-described tool tree，程序在受限 JavaScript interpreter 内编排调用，没有 ambient application authority。
+> Code Mode 子系统由通用沙箱引擎封装 `@opencode/codemode`（`packages/codemode/src/`，基于 `psychoscript/effect`）与 Core 运行时集成层 `packages/core/src/codemode/` 构成，将大量工具收口到单一 `execute` 工具内的 JavaScript/TypeScript 运行时，并支持持久化 REPL、跨重启快照挂起/恢复、zstd 压缩存储、`fetch` / `opencode://` 受控访问、`Bun` 文件扩展与 `agent()` / `llm()` 编排。
 
 ## 能回答的问题
 
-- 为什么 `packages/codemode/` 值得独立 wiki 节点，而不是并入某个工具段落？
-- `CodeMode.execute` 与 `CodeMode.make` 的 API/生命周期差异是什么？
-- tool schema 如何跨 host/interpreter data boundary？
-- catalog budget、`tools.$codemode.search` 与 namespace fairness 如何工作？
-- timeout、tool-call count、output bytes 在哪一层 enforced？
-- OpenAPI 3.x document 如何变成 Code Mode tools，哪些 operation 会被跳过？
+- `@opencode/codemode` 与 `packages/core/src/codemode/` 各自承担什么职责？支持哪些资源限制？
+- Code Mode 目录渲染（`CodeModeCatalog`）与 `search()` 的 BM25 字段权重及 2,000-token 预算如何工作？
+- 持久化 REPL 的热缓存上限、IDLE TTL、SQLite 表结构以及 zstd 压缩在 Node 与 Bun 上有何区别？
+- 跨重启快照（`CodeModeSnapshotFile`）的二进制格式、64 MiB 上限、清理策略与 `RUN_STATE_FORMAT` 兼容性约束是什么？
+- `fetch` 如何处理 `opencode://` 白名单（`CodeModeApi.allowed`）、重定向校验、权限检查以及挂起限制？
+- `CodeModeJob` 与 `CodeModeAgents` 如何协作完成 2 分钟超时转后台与 `agent()` / `agent.start()` / `llm()`？
 
-## 1 职责边界与建节点判定
+## 分层与关键文件
 
-`packages/codemode` 的 package 名为 `@opencode-ai/codemode`，description 是 “Effect-native confined code execution over schema-described tools”，当前标记 `private: true`，root export 指向 `src/index.ts`。[E: packages/codemode/package.json:3][E: packages/codemode/package.json:5][E: packages/codemode/package.json:6][E: packages/codemode/package.json:10] `src/index.ts` 对外暴露 `CodeMode`、`Tool`、`OpenAPI` 与 `ToolError` 四组 API。[E: packages/codemode/src/index.ts:1][E: packages/codemode/src/index.ts:4]
+| 层 | 目录 / 文件 | 职责 |
+|---|---|---|
+| 通用包 | `packages/codemode/src/codemode/codemode.ts` | 封装 `psychoscript/effect` 的 `Runtime`，编译（`typescript: true`）、资源限制、扩展注入、一次性 program 与 `experimental.{session,restore,resume}` [E: packages/codemode/src/codemode/codemode.ts:27-30] [E: packages/codemode/src/codemode/codemode.ts:287-397] |
+| 通用包 | `packages/codemode/src/codemode/tool-runtime.ts` | `tools` trie、`search()` 索引与 BM25 检索、`maxToolCalls` 按 `runId` 计费、`beforeOnce` 幂等重放、`unlisted` 隐藏解析 [E: packages/codemode/src/codemode/tool-runtime.ts:108-224] [E: packages/codemode/src/codemode/tool-runtime.ts:628-660] |
+| 通用包 | `packages/codemode/src/codemode/extension.ts` | `Extension.make` 定义宿主全局对象与可 `import`/`require` 的模块映射，`StreamingResponse` 标记不可挂起响应体 [E: packages/codemode/src/codemode/extension.ts:28-59] |
+| Core 集成 | `packages/core/src/codemode/tool.ts` | 构造 `execute` 工具（含 `freeform: { type: "text", field: "code" }`）、维护进程级 `runs` 表、`suspend`/`discard`/`resume`、`catalog` 构建（LRU 目录缓存位于 `core/src/tool.ts`） [E: packages/core/src/codemode/tool.ts:335] [E: packages/core/src/codemode/tool.ts:528-609] [E: packages/core/src/codemode/tool.ts:1092-1141] [E: packages/core/src/codemode/tool.ts:1224-1244] |
+| Core 集成 | `packages/core/src/codemode/catalog.ts` | 按块生成 `CodeModeCatalog.Catalog`，置顶工具输出完整签名，未置顶顶层工具受 `BUDGET = 2_000` token 限制 [E: packages/core/src/codemode/catalog.ts:75-167] |
+| Core 集成 | `packages/core/src/codemode/repl.ts` + `sql.ts` | 持久化 REPL 会话热缓存、IDLE 驱逐、SQLite 持久化与内容寻址 zstd blob 去重 [E: packages/core/src/codemode/repl.ts:21-45] [E: packages/core/src/codemode/sql.ts:14-45] |
+| Core 集成 | `packages/core/src/codemode/snapshots.ts` / `snapshot-file.ts` / `snapshot-sweep.ts` | 挂起运行快照的抽象、磁盘原子写入（`0o700`/`0o600`）及每小时孤儿清理 [E: packages/core/src/codemode/snapshot-file.ts:11-20] [E: packages/core/src/codemode/snapshot-sweep.ts:54-79] |
+| 压缩适配 | `packages/core/src/codemode/zstd.ts` / `zstd.bun.ts` | 条件导出 `#zstd`：Node 用 `node:zlib` 异步 zstd（含 `pledgedSrcSize`），Bun 用 `Bun.zstdCompress`/`zstdDecompress` 避免主线程阻塞 [E: packages/core/src/codemode/zstd.ts:10-26] [E: packages/core/src/codemode/zstd.bun.ts:6-8] |
+| 扩展 | `packages/core/src/codemode/{fetch,api,bun,path,agents}.ts` | `fetch`（HTTP + `opencode://`）、`Bun`（`file`/`write`/`Glob`）、`path`（按 Location/远端路径规则解析）与 `agent()`/`agent.start()`/`llm()` [E: packages/core/src/codemode/tool.ts:211-214] |
+| 后台作业 | `packages/core/src/codemode/job.ts` | `full_codemode` 下把每次 `execute` 包装为可超时转后台（默认 2 分钟）的 `Job` 并发送 `<background-result kind="codemode">` 通知 [E: packages/core/src/codemode/job.ts:22-36] [E: packages/core/src/codemode/job.ts:248-328] |
 
-它有独立 interpreter、standard-library adapters、tool runtime/schema、OpenAPI adapter 和 package tests，不是单个 V1 leaf helper。[E: packages/codemode/src/interpreter/runtime.ts:115][E: packages/codemode/src/tool-runtime.ts:316][E: packages/codemode/src/openapi/index.ts:39] 当前 opencode product wiring 只存在于 V1 `tool.execute` adapter，所以本节点标 `v: v1`；package API 本身不依赖 V1 session types。[E: packages/opencode/src/tool/code-mode.ts:4][E: packages/opencode/src/tool/code-mode.ts:188][I]
+## 沙箱边界与资源限制
 
-## 2 关键文件
+`@opencode/codemode` 将脚本交给 `psychoscript/effect` 执行，并在 `CodeMode.make` 固定以下边界：
 
-| 文件 | 作用 |
-|---|---|
-| `src/codemode.ts` | Public schemas/types、limits、one-shot `execute`、reusable `make`。 |
-| `src/interpreter/runtime.ts` | TypeScript→JavaScript parse、AST evaluator、promise/tool-call fibers、diagnostic normalization、output bounding。 |
-| `src/tool.ts` / `src/tool-schema.ts` | Host tool definition；Effect Schema validation 与 render-only JSON Schema signature。 |
-| `src/tool-runtime.ts` | Tool tree、plain-data boundary、catalog/search/instructions、call budget/hooks。 |
-| `src/openapi/{index,spec,runtime}.ts` | OpenAPI operation planning、schema projection、auth/request/response runtime。 |
-| `packages/opencode/src/tool/code-mode.ts` | V1 MCP adapter；不是 package generic API 的一部分。 |
+- **语法与翻译**：开启 `typescript: true`（擦除类型语法），`maxValueDepth: 256`（防止可访问性树等深层 JSON 撞上 psychoscript 默认值 32），`translate: { functions: "drop", promises: "await", arrayBuffers: "preserve" }` [E: packages/codemode/src/codemode/codemode.ts:366-371]。
+- **全局与模块白名单**：无 `import`/timer/Node `fs`；`plain` 模式仅注入 `fetch` 扩展；`full`（`full_codemode`）追加 `path` 与 `Bun`（`modules: { bun: "Bun" }`，仅含 `file`/`write`/`Glob`）；`agents`（`codemode_agents`）追加 `agent`/`agent.start`/`llm` [E: packages/core/src/codemode/tool.ts:211-214] [E: packages/core/src/codemode/bun.ts:593-613]。
+- **禁止重名全局**：扩展全局名不可与 `psychoscript` `globalNames`、`"tools"`、`"search"` 或其他扩展冲突 [E: packages/codemode/src/codemode/codemode.ts:325-331]。
+- **执行预算（`ExecutionLimits`）**：支持 `timeoutMs`（>= 1 的安全整数，仅计活跃时间，跨挂起累计）、`maxToolCalls`（>= 0，按逻辑 `runId` 计数，幂等重跑不重复扣减）、`maxOutputBytes`（>= 0，限制结果与日志 UTF-8 字节；warnings 另有等额预算）[E: packages/codemode/src/codemode/codemode.ts:60-73] [E: packages/codemode/src/codemode/tool-runtime.ts:628-635]。
+- **输入块解析**：`full_codemode` 描述支持 `// @input: name <<'END'` 多行块（由 `CodeModeInputBlocks` 提取后注入 `inputs.<name>`）[E: packages/core/src/codemode/tool.ts:275-280]。
+- **引擎内部限制**：`psychoscript` 内部字节码执行、堆内存上限与挂起序列化算法属于外部依赖，本仓源码未包含 `[U]`。
 
-## 3 Public 数据模型
+## 目录构建与 `search()` 检索
 
-`CodeMode.ExecutionLimits` 有三个独立 optional budget：`timeoutMs`、`maxToolCalls`、`maxOutputBytes`；不提供就没有该项 limit。[E: packages/codemode/src/codemode.ts:10][E: packages/codemode/src/codemode.ts:16] `resolveExecutionLimits` 要求 timeout 至少 1，其余两项至少 0，且都必须是 safe integer。[E: packages/codemode/src/codemode.ts:119][E: packages/codemode/src/codemode.ts:125][E: packages/codemode/src/codemode.ts:130][E: packages/codemode/src/codemode.ts:133]
+1. `CodeModeCatalog.build` 按块（`tool` / `namespace` / `unlisted` / `other` / `more`）渲染稳定文本，方便跨步骤做增量 diff [E: packages/codemode/src/codemode/tool-runtime.ts:152-179] [E: packages/core/src/codemode/catalog.ts:30-42]。
+2. 置顶工具（`options.codemode.pinned === true` 或已弃用的 `options.pinned === true`）直接打印完整 TypeScript 签名；未置顶的顶层工具按注册顺序收入 `other`，累计估算超过 `BUDGET = 2_000` token 即截断并输出固定提示行 `More tools aren't listed here`（不含数量，以免工具增减破坏缓存前缀）[E: packages/core/src/codemode/catalog.ts:141-167]。
+3. `search()` 使用字段加权 BM25（`k1 = 1.2`、`b = 0.75`）：权重 `name: 3`、`namespace: 2`、`description: 1`、`namespaceDescription: 0.4`、`parameters: 0.3`，叠加短名加成 `brevityBoost = 0.5` 与 ≥4 字符前缀匹配权重 `0.3`；词索引按目录内容哈希通过 `WeakRef` + `FinalizationRegistry` 跨 Location 共享 [E: packages/codemode/src/codemode/tool-runtime.ts:222-235] [E: packages/codemode/src/codemode/tool-runtime.ts:293-303]。
 
-`Result` 是 `Success | Failure` 的 Effect Schema union。success 带 JSON `value`、optional logs/truncated 与 admitted `toolCalls`；failure 带 normalized `Diagnostic` 和同样的 audit fields。Program/schema/tool/limit failures是 result data，不占 Effect failure channel，host interruption仍保持 interruption。[E: packages/codemode/src/codemode.ts:62][E: packages/codemode/src/codemode.ts:72][E: packages/codemode/src/codemode.ts:87][E: packages/codemode/src/codemode.ts:97][E: packages/codemode/src/codemode.ts:108][E: packages/codemode/src/interpreter/runtime.ts:3394][E: packages/codemode/src/interpreter/runtime.ts:3405]
+## 持久化 REPL 与 zstd 存储
 
-`Tool.make` 接受 description、input、optional output 与 Effect-returning `run`。Effect Schema 会做 input decode/output encode-decode；JSON Schema 只渲染 model-visible signature，不负责 runtime validation，authorization 与 durable side effects 仍属于 host。[E: packages/codemode/src/tool.ts:33][E: packages/codemode/src/tool.ts:41][E: packages/codemode/src/tool.ts:51][E: packages/codemode/src/tool.ts:88][E: packages/codemode/src/tool.ts:95][E: packages/codemode/src/tool-schema.ts:290][E: packages/codemode/src/tool-schema.ts:298]
+`CodeModeRepl.Service` 在 `codemode_repl` 开启且处于 `full_codemode` 模式时，让同一会话的多次 `execute` 共享持久化 `globalThis`：
 
-## 4 执行控制流
+| 参数 / 表 | 值 / 主键 | 说明 |
+|---|---|---|
+| `MAX_WARM_SESSIONS` | `64` | 进程内最多保留的热解释器数量 [E: packages/core/src/codemode/repl.ts:21] |
+| `MAX_WARM_BYTES` | `256 * 1024 * 1024`（256 MiB） | 热解释器估算总字节软上限（单空会话基础开销 `600 KiB`）[E: packages/core/src/codemode/repl.ts:23] [E: packages/core/src/codemode/repl.ts:30] |
+| `IDLE_TTL_MS` / `SUBAGENT_IDLE_TTL_MS` | `30 min` / `5 min` | 主会话与子会话空闲驱逐回 SQLite 的 TTL [E: packages/core/src/codemode/repl.ts:25-27] |
+| `ZSTD_LEVEL` | `1` | 所有根快照与 unloaded blob 使用 zstd 级别 1 压缩 [E: packages/core/src/codemode/repl.ts:45] |
+| `codemode_repl_session` | `session_id`（PK, cascade） | 保存 `visible_seq`、`root_blob`、`bytes`、`metadata.{mode,build}`、`time_updated` [E: packages/core/src/codemode/sql.ts:14-23] |
+| `codemode_repl_blob` | `hash`（PK，未压缩字节 SHA-256） | 内容寻址的 zstd 压缩 blob 表 [E: packages/core/src/codemode/sql.ts:27-30] |
+| `codemode_repl_blob_ref` | `(session_id, hash)`（复合 PK） | 引用计数链接，支持会话 fork 零拷贝共享 blob [E: packages/core/src/codemode/sql.ts:34-45] |
 
-1. one-shot `CodeMode.execute(options)` 校验 reserved namespace，解析 limits，然后直接调用 `executeWithLimits`；`CodeMode.make(options)` 则预计算 tool catalog/search/instructions，返回可重复使用的 runtime。[E: packages/codemode/src/codemode.ts:137][E: packages/codemode/src/codemode.ts:142][E: packages/codemode/src/codemode.ts:146][E: packages/codemode/src/codemode.ts:157]
-2. `parseProgram` 先把 body 包进 implicit async function 交给 TypeScript transpiler，再用 Acorn 解析允许 top-level return/await 的 script AST；parse diagnostics 规范化为 `ParseError`。[E: packages/codemode/src/interpreter/runtime.ts:115][E: packages/codemode/src/interpreter/runtime.ts:127][E: packages/codemode/src/interpreter/runtime.ts:133][E: packages/codemode/src/interpreter/runtime.ts:142]
-3. `Interpreter` 只 seed explicit globals 与 `tools` reference；它保存的是 tool path reference 与 invoke/keys callbacks，不持有 host tool tree 本体。[E: packages/codemode/src/interpreter/runtime.ts:602][E: packages/codemode/src/interpreter/runtime.ts:604][E: packages/codemode/src/interpreter/runtime.ts:607][E: packages/codemode/src/interpreter/runtime.ts:622][E: packages/codemode/src/interpreter/runtime.ts:651]
-4. tool call 在 call site 立即 fork supervised child fiber，并受 concurrency semaphore 限制；未 await 的 pending settlement 会在 program completion 时 drain，未观察到的 failure 会成为明确的 unhandled-rejection diagnostic。[E: packages/codemode/src/interpreter/runtime.ts:611][E: packages/codemode/src/interpreter/runtime.ts:628][E: packages/codemode/src/interpreter/runtime.ts:705][E: packages/codemode/src/interpreter/runtime.ts:713][E: packages/codemode/src/interpreter/runtime.ts:726][E: packages/codemode/src/interpreter/runtime.ts:738]
-5. `ToolRuntime.make` 在调用前复制/验证 plain data、record call budget、执行 input decode 与 start hook；settle 后 decode output，并用 end hook记录 success/failure。[E: packages/codemode/src/tool-runtime.ts:748][E: packages/codemode/src/tool-runtime.ts:768][E: packages/codemode/src/tool-runtime.ts:771][E: packages/codemode/src/tool-runtime.ts:791][E: packages/codemode/src/tool-runtime.ts:796]
-6. 最终 result 再经过 data-boundary copy。配置 timeout 时用 `Effect.timeoutOrElse` 返回 `TimeoutExceeded`；配置 `maxOutputBytes` 时才调用 `boundOutput`，超限标 `truncated: true` 而不把成功改为失败。[E: packages/codemode/src/interpreter/runtime.ts:3366][E: packages/codemode/src/interpreter/runtime.ts:3375][E: packages/codemode/src/interpreter/runtime.ts:3378][E: packages/codemode/src/interpreter/runtime.ts:3389][E: packages/codemode/src/interpreter/runtime.ts:3405][E: packages/codemode/src/interpreter/runtime.ts:3427]
+- **Node vs Bun 压缩实现**：`#zstd` 导入在 Bun 下落到 `zstd.bun.ts`（调用 `Bun.zstdCompress` / `Bun.zstdDecompress` 原生线程池，注释记录 Bun 的 `node:zlib` 异步接口解压 26 MB 会阻塞主线程 220 ms）；其余运行时使用 `zstd.ts` 的 `node:zlib`（传入 `pledgedSrcSize`），两端产出兼容的标准 zstd 帧 [E: packages/core/src/codemode/zstd.ts:10-26] [E: packages/core/src/codemode/zstd.bun.ts:6-8]。
+- **空 REPL 提示**：当历史出现已完成的 `execute` 或 compaction 但当前会话无可用 REPL 状态时，通过 `needsEmptyNotice` 注入 `EMPTY_NOTICE` [E: packages/core/src/codemode/repl.ts:32-61]。
 
-## 5 Tool discovery
+## 快照挂起、恢复与清理
 
-runtime 会递归 tool tree 生成 dotted path 与 TypeScript signature。[E: packages/codemode/src/tool-runtime.ts:316][E: packages/codemode/src/tool-runtime.ts:332] catalog 默认只给完整 entries 约 2,000 estimated tokens；每个 namespace 总会列出 count，full signatures 按 namespace round-robin 尝试装入 budget，避免一个大 namespace 吞完额度。[E: packages/codemode/src/tool-runtime.ts:85][E: packages/codemode/src/tool-runtime.ts:495][E: packages/codemode/src/tool-runtime.ts:527][E: packages/codemode/src/tool-runtime.ts:532][E: packages/codemode/src/tool-runtime.ts:536]
+1. **格式与大小**：`CodeModeSnapshotFile` 将文件存于 `<global.cache>/codemode/<runID>.snapshot`（目录 `0o700`、临时文件与目标文件 `0o600`），写入头部 `OPENCODE_CODEMODE_SNAPSHOT` + 1 字节版本（`1`）+ 4 字节小端 JSON header 长度 + JSON header（含 `fingerprint`、`runID`、`sessionID`、`state`、`repl?`）+ 二进制 bytes；总上限 `MAX_BYTES = 64 MiB`，经同目录 `.tmp` `sync` 后原子 `rename` [E: packages/core/src/codemode/snapshot-file.ts:11-74]。
+2. **宿主格式校验**：`RUN_STATE_FORMAT = "run-state/1"`。修改 `RunState`、`AgentData` 或任意 durable 工具的 `start` 数据都必须递增该值；不匹配的快照在 `read()` 中若能解码 `RunState`，则先 `cancel` 内部 durable 工作再删除 [E: packages/core/src/codemode/tool.ts:388] [E: packages/core/src/codemode/tool.ts:448-460]。
+3. **挂起前提**：`CodeModeTool.suspend(runID)` 只能在脚本处于可挂起状态（无不可分离宿主调用、无仍存活的 `StreamingResponse` body）时成功；多 cell 共享同一 REPL 时会将同组活跃 sibling 一并纳入保存 [E: packages/core/src/codemode/tool.ts:528-609]。
+4. **周期清理**：`CodeModeSnapshotSweep` 仅在 `full_codemode` 开启且 `EnvironmentHost.available` 为真时运行，启动即扫并每小时重复；保留仍在 `SessionTable` 挂起或 `JobTable`（`kind = 'codemode' AND status = 'running'`）引用的快照，其余文件满 `GRACE = 1h` 清除，保留中文件超 `RETENTION = 7d` 清除 [E: packages/core/src/codemode/snapshot-file.ts:16-18] [E: packages/core/src/codemode/snapshot-file.ts:109-127] [E: packages/core/src/codemode/snapshot-sweep.ts:19-79]。
 
-`tools.$codemode.search` 始终注册，但只有 catalog partial 时才在 instructions 中广告。search 支持 query、namespace、limit、offset；score 按 exact path/segment、path substring、description、searchable schema text 累加，结果按 score 后 path 排序。[E: packages/codemode/src/tool-runtime.ts:386][E: packages/codemode/src/tool-runtime.ts:410][E: packages/codemode/src/tool-runtime.ts:437][E: packages/codemode/src/tool-runtime.ts:451][E: packages/codemode/src/tool-runtime.ts:475][E: packages/codemode/src/tool-runtime.ts:620][E: packages/codemode/src/tool-runtime.ts:638] host 不能占用 `$codemode` 顶层 namespace。[E: packages/codemode/src/tool-runtime.ts:478][E: packages/codemode/src/tool-runtime.ts:480]
+## `fetch` 与 `CodeModeApi.allowed` 白名单
 
-## 6 OpenAPI adapter
+`CodeModeFetch.extension` 将 `fetch` 暴露为 `type: "async"` 扩展，仅在方法为 `GET` 或 `HEAD` 时声明 `idempotent: true`（写请求在途时禁止挂起）[E: packages/core/src/codemode/fetch.ts:251-269]。
 
-`OpenAPI.fromSpec` 同步遍历 OpenAPI paths/HTTP methods，每个 representable operation 生成一个 `Tool.make` definition，并返回 `{ tools, skipped }`；auth resolver只在 host side使用，不进入 model-visible schema。[E: packages/codemode/src/openapi/index.ts:39][E: packages/codemode/src/openapi/index.ts:50][E: packages/codemode/src/openapi/index.ts:105][E: packages/codemode/src/openapi/index.ts:115]
+- **普通 HTTP/HTTPS**：禁止 `file:` 协议及带 URL 凭据（`user:pass@`）的地址；去除 `#fragment` 后按 `action: "webfetch"` 调用 `permission.assert`；手动实现最多 `MAX_REDIRECTS = 20` 跳重定向，逐跳调用 `permission.assertNotDenied`，跨源剥离 `authorization`/`cookie`/`proxy-authorization`；默认 `TIMEOUT_MS = 30_000` [E: packages/core/src/codemode/fetch.ts:12] [E: packages/core/src/codemode/fetch.ts:47-112] [E: packages/core/src/codemode/fetch.ts:229-242]。
+- **`opencode://` 本地 API**：仅接受规范化 `opencode:///api/...`（禁止主机名、`\`、`;`、编码后的 RFC 3986 unreserved 字符、`?auth_token=`），剥离 `authorization`/`cookie`/`host`/`origin`，拒绝在 `POST /api/session` 与 `PATCH /api/session/{id}` 请求体中写入 `permissions` 字段，并按 `action: "shell"` / `resources: ["opencode api <method> <path>"]` 检查权限 [E: packages/core/src/codemode/api.ts:164-195] [E: packages/core/src/codemode/fetch.ts:127-222]。
+- **`CodeModeApi.allowed` 白名单**（仅允许 `GET`/`POST`/`PUT`/`PATCH`/`DELETE`，刻意排除 `HEAD` 与 `OPTIONS` 防绕过 `opencode api get` 规则）[E: packages/core/src/codemode/api.ts:34-92]：
+  - **Session**：`GET/POST /api/session`、`GET /api/session/active`、`GET/PATCH/DELETE /api/session/{sessionID}`、`/fork`、`/agent`、`/model`、`/prompt`、`/command`、`/synthetic`、`/compact`、`/interrupt`、`/generate`、`POST /api/experimental/session/{sessionID}/wait`、`GET /context`、`GET /diff`、`* /inbox*`、`GET /message*`、`GET /form*`、`POST /form/{formID}/reply`、`GET /permission*`、`GET /api/form`、`GET /api/permission/request`。
+  - **调度与作业**：`* /api/experimental/automation*`、`GET /api/experimental/job`、`POST /api/experimental/job/{id}/cancel`。
+  - **环境与发现**：`* /api/location*`、`* /api/project*`、`* /api/worktree*`、`* /api/vcs*`、`GET /api/info`、`GET /api/agent*`、`GET /api/command`、`GET /api/skill`、`GET /api/model*`、`GET /api/provider*`、`GET /api/reference`、`GET /api/experimental/usage/limits`、`GET /api/mcp`、`GET /api/mcp/resource`、`POST /api/experimental/mcp/{server}/{connect,disconnect}`、`GET /api/plugin`、`POST /api/plugin/check`。
+  - **生成与 Blob**：`* /api/experimental/generate/*`、`* /api/experimental/blob*`。
 
-operation/server/input/security/output 任一不能安全表示时会进入 `skipped`，而不是产生半工作的 tool。[E: packages/codemode/src/openapi/index.ts:62][E: packages/codemode/src/openapi/index.ts:74][E: packages/codemode/src/openapi/index.ts:78][E: packages/codemode/src/openapi/index.ts:85] WebSocket、SSE 与 binary responses 当前明确不支持。[E: packages/codemode/src/openapi/spec.ts:311][E: packages/codemode/src/openapi/spec.ts:321][E: packages/codemode/src/openapi/spec.ts:327]
+## `CodeModeJob` 与 `CodeModeAgents`
 
-runtime 在 auth resolution 前先验证/构造 model-controlled URL/body/headers/query；非 2xx response 变成带 status 与截断 body summary 的 safe tool failure，response body 上限 50 MiB。[E: packages/codemode/src/openapi/runtime.ts:8][E: packages/codemode/src/openapi/runtime.ts:9][E: packages/codemode/src/openapi/runtime.ts:15][E: packages/codemode/src/openapi/runtime.ts:17][E: packages/codemode/src/openapi/runtime.ts:36][E: packages/codemode/src/openapi/runtime.ts:45][E: packages/codemode/src/openapi/runtime.ts:60][E: packages/codemode/src/openapi/runtime.ts:67][E: packages/codemode/src/openapi/runtime.ts:297][E: packages/codemode/src/openapi/runtime.ts:303][E: packages/codemode/src/openapi/runtime.ts:304]
-
-## 7 设计权衡与 gotchas
-
-- confinement 依赖 interpreter allowlist + explicit host tool tree；它不是 OS sandbox。没有 ambient `fetch`/process/filesystem authority，但 host tool 的 `run` 自己仍可拥有 Effect services，permission必须由 host adapter实施。[E: packages/codemode/src/codemode.ts:40][E: packages/codemode/src/tool.ts:41][E: packages/codemode/src/tool-runtime.ts:604][E: packages/codemode/src/tool-runtime.ts:609][I]
-- plain-data boundary 限制深度为 32，拒绝 circular values、blocked `__proto__/constructor/prototype` members 与 un-awaited promise data，从而不把 opaque host objects泄漏到解释器。[E: packages/codemode/src/tool-runtime.ts:122][E: packages/codemode/src/tool-runtime.ts:152][E: packages/codemode/src/tool-runtime.ts:181][E: packages/codemode/src/tool-runtime.ts:204][E: packages/codemode/src/tool-runtime.ts:205]
-- output limit 默认不是隐含安全上限；host不传 `maxOutputBytes` 就不做 package-level bounding。[E: packages/codemode/src/codemode.ts:16][E: packages/codemode/src/interpreter/runtime.ts:3405]
-- OpenAPI redirect policy由注入的 `HttpClient` 所有；adapter会加 auth header/query，但源码没有在此层声明跨 origin redirect stripping。[E: packages/codemode/src/openapi/runtime.ts:17][E: packages/codemode/src/openapi/runtime.ts:23][I]
+- **自动后台化（`CodeModeJob`）**：仅当 `full_codemode` 开启时生效，创建 `cm_<id>` 作业；默认等待 `BLOCK_TIMEOUT = "2 minutes"`（可被 `FullInput.timeout` 覆盖，或由 `background: true` 立即返回），超时后转入后台并通过 `deliver` 发送 `<background-result kind="codemode" id="..." state="...">` synthetic 通知，消息 ID 为 `msg_<id>` [E: packages/core/src/codemode/job.ts:22-38] [E: packages/core/src/codemode/job.ts:134-184] [E: packages/core/src/codemode/job.ts:248-328]。
+- **多 Agent 编排（`CodeModeAgents`）**：在 `codemode_agents` 开启时注册实现；`agent()` 是 durable 调用（子会话元数据标记 `kind: "agent"` 与 `runID`，重启后可重连），`agent.start()` 是 worker 句柄（`kind: "worker"`，持久化 `closed` 标记防误唤醒），带 schema 的子会话仅通过 `structured_output` 工具返回结构化结果 [E: packages/core/src/codemode/agents.ts:23-41] [E: packages/core/src/codemode/agents.ts:203-214]。
 
 ## Sources
 
-- packages/codemode/package.json
-- packages/codemode/src/index.ts
-- packages/codemode/src/codemode.ts
-- packages/codemode/src/tool.ts
-- packages/codemode/src/tool-runtime.ts
-- packages/codemode/src/tool-schema.ts
-- packages/codemode/src/interpreter/model.ts
-- packages/codemode/src/interpreter/runtime.ts
-- packages/codemode/src/openapi/index.ts
-- packages/codemode/src/openapi/spec.ts
-- packages/codemode/src/openapi/runtime.ts
-- packages/opencode/src/tool/code-mode.ts
+- `packages/codemode/src/index.ts`
+- `packages/codemode/src/codemode/codemode.ts`
+- `packages/codemode/src/codemode/tool-runtime.ts`
+- `packages/codemode/src/codemode/extension.ts`
+- `packages/core/src/codemode/tool.ts`
+- `packages/core/src/codemode/catalog.ts`
+- `packages/core/src/codemode/repl.ts`
+- `packages/core/src/codemode/sql.ts`
+- `packages/core/src/codemode/snapshots.ts`
+- `packages/core/src/codemode/snapshot-file.ts`
+- `packages/core/src/codemode/snapshot-sweep.ts`
+- `packages/core/src/codemode/zstd.ts`
+- `packages/core/src/codemode/zstd.bun.ts`
+- `packages/core/src/codemode/fetch.ts`
+- `packages/core/src/codemode/api.ts`
+- `packages/core/src/codemode/bun.ts`
+- `packages/core/src/codemode/path.ts`
+- `packages/core/src/codemode/job.ts`
+- `packages/core/src/codemode/agents.ts`
 
 ## 相关
 
-- [Execute / Code Mode 工具](../../surface/tools/execute.md)
-- [V1 工具系统](v1.md)
-- [MCP 客户端](../integrations/mcp-client.md)
-- [Package Index](../../reference/package-index.md)
+- [Tool 注册与执行子系统（V2）](./v2.md)
+- [工具输出截断与文件留存（ToolOutput）](./output-bounding.md)
+- [Execute 工具](../../surface/tools/execute.md)
+- [后台作业子系统](../execution/background.md)
+- [权限子系统（V2）](../execution/permissions-v2.md)
+- [子 Agent 与后台通知](../session-v2/subagents-background.md)
+- [数据库 Schema 参考](../../reference/db-schema.md)
+- [工具接口规范](../../reference/tool-interface.md)
+- [内置工具目录](../../reference/tool-catalog.md)

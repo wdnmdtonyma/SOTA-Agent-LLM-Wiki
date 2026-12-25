@@ -1,6 +1,6 @@
 # RUN — 填充令(opencode 源码 LLM Wiki)
 
-你是执行者。把本 wiki(`Best/docs/llm-wiki/opencode/`)从"只有骨架"填成完整的、给 agent 检索的 LLM wiki。文档对象是 SST **opencode** 真实源码(`Best/opencode/`,相对本目录 `../../../opencode/`,27-package Bun/TS Effect monorepo)。要细到每个工具的字段与设计动机。
+你是执行者。把本 wiki(`docs/llm-wiki/opencode/`)维护为给 agent 检索的 OpenCode 2.x LLM wiki。文档对象是 Anomaly **opencode** 真实源码(`opencode/`,相对本目录 `../../../opencode/`,OpenCode `2.6.7`,36 个 Bun workspace package + 4 个 Rust Cargo workspace 根)。要细到每个工具的字段与设计动机。
 
 ## 0. 先读这五个文件(权威规范,必须遵守)
 1. `README.md` —— 形态、四支柱、证据图例、优先级、opencode 画像(尤其 V1/V2 主线)。
@@ -22,7 +22,7 @@
 5. **T3 `reference/`**(catalog、glossary、package 索引、uncertainty)。
 
 ## 3. 每个节点的循环:L1 → L2 → L3
-1. **读源**:打开该 node `source:` 列的真实源文件读,不靠记忆、不靠本 RUN/survey 的转述。工具节点的 ground truth 是 `packages/opencode/src/tool/registry.ts`(V1)与 `packages/core/src/tool/tools.ts`+`builtins.ts`(V2)。
+1. **读源**:打开该 node `source:` 列的真实源文件读,不靠记忆、不靠本 RUN/survey 的转述。工具节点的 ground truth 是 `packages/core/src/plugin/internal.ts`、`packages/core/src/codemode/tool.ts`、`packages/core/src/plugin/provider/opencode-watches.ts` 与 `packages/plugin-browser/src/rpc.ts`。
 2. **写**:套 `conventions.md` 对应模板。中文讲解 + 英文术语;**自包含**(显式实体名,禁"见上文/见某节/如前所述");每条 load-bearing 且非显然的论断就近标 `[E: path:line]`(相对 `Best/opencode/`,行号落在被断言那行本身,不是上方注释),推断标 `[I]`,存疑标 `[U]`。**`v:shared` 节点必须把 V1 与 V2 实现显式分开讲**(用 `## V1`/`## V2` 或 V1/V2 列)。
 3. **L1 机械校验**:`node tools/lint.mjs` —— 必须 **0 error** 才算这步过。
 4. **L2 独立证伪(关键,绝不可省)**:**另起一个干净的 subagent**,只给它"这个节点 + 它引用的源文件",让它**逐条尝试推翻** `[E]` 论断(它没有你的上下文,只信源码)。被驳倒的改 `[I]/[U]` 或修正。**同时核对每个 `[E: path:line]` 行号确实落在被断言那行代码上(不是上方注释/JSDoc),漂移就改准——行号精确可核是本 wiki 的卖点。**
@@ -31,11 +31,11 @@
 
 > ⚠️ **lint 过 ≠ 完成**。lint 只是结构下限(防漂移),真正把关是 L2 独立证伪。**不要写能骗过 lint 的模板化空话**。
 
-## 4. opencode 专属硬约定
-- **V1/V2 标对**:每个节点 `v:` 必须填准。`shared` 节点不许把 V1/V2 混讲——读者要能一眼看出某行为属哪一代、哪个是当前活跑路径。拿不准某代码是否 live-wired 就 `[I]` 并说明。
-- **工具 ground truth + gating**:每个工具节点写清它的 wire name、在哪个 registry 装配、被哪个 agent permission / runtime flag / 模型族门控(如 `apply_patch` 仅 GPT-patch 模型、`lsp`/`plan_exit` 仅对应 experimental flag、`task` 背景模式需 `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`)。
-- **两个 server 都是 Effect HttpApi**(不是 Hono):别把 "V1 server" 写成 Hono。V1 = `packages/opencode/src/server`(挂全部,含 `/api/*`),V2 = `@opencode-ai/server`(`/api/*`)。
-- **命名陷阱**(写时点明,避免读者混淆):`session/message-v2.ts` 其实是 V1↔AI-SDK 消息转换层;`core/src/integration.ts` + `core/src/credential.ts` 是本地 provider authentication/credential registry(不是云连接器);`storage/schema.ts` re-export 的是 V2 Drizzle 表。
+## 4. OpenCode 2.x 专属硬约定
+- **V1→V2 切换已完成**:`packages/opencode/` 已删除,`packages/core/` 是唯一活跑运行时。`v: v2` 与 `v: na` 节点直接写 2.x 实现,只有迁移/兼容节点(`v: shared`)保留 V1/V2 对比。
+- **工具 ground truth + gating**:每个工具节点写清 wire name、namespace、`codemode` 开关、permission action/resources/save、flag/模型门控(如 `patch` 仅 GPT-5+、`todowrite` 受 `optInOnly` flag `todo` 门控、`shell` 含 durable `start`/`wait`/`cancel`)。
+- **HTTP server 是单个 Effect HttpApi**:`@opencode/protocol` 定义契约,`@opencode/server` 注入服务并挂 `/api/*`(33 个顶层 `HttpApiGroup` / 213 端点),不是 Hono。
+- **命名陷阱**:`packages/effect-drizzle-sqlite/` 仅保留 `examples/`,实际 adapter 在 `packages/core/src/database/drizzle/`;`packages/cli` 直接封装 `effect/cli`,不再依赖 `lildax`;`packages/core/src/integration.ts` + `credential.ts` 是本地 provider 认证与凭据注册表(不是云连接器)。
 
 ## 5. 纪律
 - **歧义自己定**:记成 `[I]/[U]`,继续;不卡单点(查不动 → 标 `[U]` 跳过,先推进其它)。

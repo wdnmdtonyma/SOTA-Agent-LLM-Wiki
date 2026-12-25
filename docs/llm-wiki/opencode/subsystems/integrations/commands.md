@@ -1,143 +1,111 @@
 ---
 id: integrations.commands
-title: Commands integration
+title: Commands 注册与斜杠命令执行
 kind: subsystem
 tier: T2
-v: shared
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/command/index.ts
-  - packages/opencode/src/config/command.ts
-  - packages/opencode/src/session/prompt.ts
   - packages/core/src/command.ts
   - packages/core/src/plugin/command.ts
-  - packages/core/src/config/plugin/command.ts
-  - packages/core/src/config/command.ts
-  - packages/protocol/src/groups/command.ts
-  - packages/server/src/handlers/command.ts
+  - packages/core/src/session/command.ts
 symbols:
-  - Command.Service
-  - Command.Event.Executed
-  - CommandV2.Service
-  - CommandPlugin.Plugin
-  - ConfigCommandPlugin.Plugin
+  - Command
+  - CommandPlugin
+  - SessionCommand
+  - parseArguments
+  - NotFoundError
+  - ExecutionError
 related:
-  - integrations.skills
   - integrations.mcp-client
+  - session-v2.inbox
+  - server.plugin-system
+  - persistence.eventing
+  - config.v2-integrations
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> Commands integration 是 V1/V2 共享概念但两套执行形态：V1 live 把 built-in/config/MCP prompts/skills 汇总成 slash command 并在 `SessionPrompt.command` 中执行；V2 core 提供 Effect-native command registry 和 plugin transforms，目前主要经 V2 server API 暴露 list。
+> OpenCode 2.x 的 `Command`（`@opencode/Command`）是每个 `Location` 内的斜杠命令注册表，`CommandPlugin` 向其注册内置 `/init` 与 `/review` 以及动态同步的 MCP prompts，`SessionCommand.execute()` 则负责在会话所属 `Instance` 上等待插件激活并派发执行。
 
 ## 能回答的问题
 
-- V1 slash command 来源有哪些，优先级如何。
-- V1 MCP prompt 如何变成 command，skill 如何补成 command。
-- V1 command argument placeholder、shell fenced block、subtask 是怎样执行的。
-- V2 command registry 如何被 built-in plugin 和 config plugin 填充。
-- V2 command endpoint 当前只做什么。
+- `Command.Service` 的数据结构、事件通知与错误映射是什么？
+- `Command.parseArguments()` 如何解析带引号参数与 `[Image N]` 占位符？
+- `CommandPlugin` 注册了哪些内置命令，以及如何把 MCP prompt 投影为 `server:prompt` 命令？
+- `SessionCommand.execute()` 在调用 `commands.execute()` 前做了哪些保证，默认 `delivery` 模式是什么？
+- MCP prompt 缺失必填参数、含可选参数或返回非文本资源时如何处理？
 
-## V1
+## 职责边界
 
-### 职责
+- **`Command.Service`**（Location 级节点）[E: packages/core/src/command.ts:99]：管理命令 `name → Definition` 的内存映射，对外仅暴露 `{ name, description }`（`Command.Info`），执行时捕获异常并包装为 `ExecutionError`，变更时发布 `Command.Event.Updated` [E: packages/core/src/command.ts:57-90]。
+- **`CommandPlugin`**（`opencode.command`）[E: packages/core/src/plugin/command.ts:12-13]：注册内置命令 `init` 与 `review`（模板来自 `plugin/command/initialize.txt` 与 `plugin/command/review.txt`），并订阅 `Mcp.PromptsChanged` 动态重加载所有 MCP prompt 命令 [E: packages/core/src/plugin/command.ts:19-48]。
+- **`SessionCommand.execute()`**（`packages/core/src/session/command.ts`）：在 `Instance.provide(input.session)` 上下文中等待 `Plugin.awaitActivation`，再向 `Command.Service` 派发执行，默认投递方式为 `"steer"` [E: packages/core/src/session/command.ts:11-37]。
 
-V1 `Command.Service` 聚合四类 command：内建 init/review、config command markdown、MCP prompt、以及 `skill.all()` 返回的全部 skill（不做 permission 过滤）。[E: packages/opencode/src/command/index.ts:70] [E: packages/opencode/src/command/index.ts:90] [E: packages/opencode/src/command/index.ts:105] [E: packages/opencode/src/command/index.ts:134] 它只提供 `get` 和 `list`，真正执行在 `packages/opencode/src/session/prompt.ts` 的 `command(input)` 流程里。[E: packages/opencode/src/command/index.ts:51] [E: packages/opencode/src/session/prompt.ts:1356]
+## 关键文件
 
-`Command.Event.Executed` 记录 `name`、`sessionID`、`arguments`、`messageID`，用于 V1 event stream 订阅方了解 slash command 何时执行。[E: packages/opencode/src/command/index.ts:18]
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/core/src/command.ts` | Location 服务、参数分词、错误类 | `Service`, `Invocation`, `Definition`, `Editor`, `NotFoundError`, `ExecutionError`, `parseArguments`, `node` |
+| `packages/core/src/plugin/command.ts` | 内置命令与 MCP prompt 桥接插件 | `CommandPlugin.Plugin` |
+| `packages/core/src/session/command.ts` | 会话级命令入口函数 | `SessionCommand.execute` |
 
-### 数据模型
+## 数据模型
 
-V1 `Command.Info` 包含 `name`、可选 `description`、`agent`、`model`、`source`、`template`、`subtask`、`hints`。[E: packages/opencode/src/command/index.ts:22] `source` 只能是 `command`、`mcp`、`skill`。[E: packages/opencode/src/command/index.ts:27]
+- **`Command.Invocation`**：包含 `sessionID`、`prompt: PromptInput.Prompt`、`delivery: SessionInbox.Delivery` [E: packages/core/src/command.ts:17-19]。
+- **`Command.Definition`**：包含 `name`、可选 `description` 与 `execute: (input: Invocation) => Effect.Effect<void, unknown>` [E: packages/core/src/command.ts:23-25]。
+- **错误类**：
+  - `NotFoundError`（`Command.NotFoundError`）：命令未注册时返回 `{ command, message }` [E: packages/core/src/command.ts:33-34]。
+  - `ExecutionError`（`Command.ExecutionError`）：执行失败时记录 error 日志并将 `Error` / `string` / 含 `message` 对象归一化为 `{ command, message }` [E: packages/core/src/command.ts:38-39] [E: packages/core/src/command.ts:90] [E: packages/core/src/command.ts:114-119]。
 
-`hints(template)` 会扫描 `$1`、`$2` 等 positional placeholders 和 `$ARGUMENTS`，用于提示 command 需要哪些参数。[E: packages/opencode/src/command/index.ts:36]
+## 控制流
 
-config command markdown 由 `packages/opencode/src/config/command.ts` 扫描 `{command,commands}/**/*.md` 生成，name 来自相对路径并去掉 `command/` 或 `commands/` 前缀和 `.md` 后缀。[E: packages/opencode/src/config/command.ts:13] [E: packages/opencode/src/config/command.ts:24]
+### 1. 注册与变更通知
 
-### 构建流程
+1. `State.create` 以 `Map<string, Definition>` 初始化状态，`editor.add(definition)` 直接按 `definition.name` 写入或覆盖 [E: packages/core/src/command.ts:62-66]。
+2. `notify` 回调通过 `State.changes` 对比投影后的 `Info[]`，有实质变更时发布 `Command.Event.Updated` [E: packages/core/src/command.ts:68-70]。
 
-1. service 初始化时创建内建 `init` command，template 让模型分析项目并创建 AGENTS.md。[E: packages/opencode/src/command/index.ts:70]
-2. service 创建内建 `review` command，并标记 `subtask: true`。[E: packages/opencode/src/command/index.ts:79] [E: packages/opencode/src/command/index.ts:86]
-3. config command 从 `cfg.command` 转成 `Command.Info`，source 设为 `command`。[E: packages/opencode/src/command/index.ts:90] [E: packages/opencode/src/command/index.ts:96]
-4. MCP prompts 被拉成 command：name 来自 `mcp.prompts()` 返回 map 的 key，template 是 getter 返回的 Promise/string，读取时调用 `mcp.getPrompt(prompt.client, prompt.name, args)`。[E: packages/opencode/src/command/index.ts:105] [E: packages/opencode/src/command/index.ts:111] [E: packages/opencode/src/command/index.ts:113]
-5. MCP prompt response 中只有 text content 会被 join 成 template 输出。[E: packages/opencode/src/command/index.ts:123] [E: packages/opencode/src/command/index.ts:125]
-6. `skill.all()` 会补成 command，但只有在没有同名 command 时才加入，避免覆盖已有 command；这里不走 `skill.available(agent)`。[E: packages/opencode/src/command/index.ts:134] [E: packages/opencode/src/command/index.ts:135]
-7. service 的 `get(name)` 做 name lookup，`list()` 返回 command map values。[E: packages/opencode/src/command/index.ts:161] [E: packages/opencode/src/command/index.ts:166]
+### 2. 参数分词（`Command.parseArguments`）
 
-### 执行流程
+正则 `/\[Image\s+\d+\]|(?<!\S)"[^"]*"(?!\S)|(?<!\S)'[^']*'(?!\S)|\S+/gi` 将 `[Image N]` 占位符和**独占整个词边界**的双/单引号片段保持完整，并去掉成对的首尾引号；单词内部撇号（如 `don't`）保留字面量 [E: packages/core/src/command.ts:107-112]。
 
-1. `SessionPrompt.command` 先用 `Command.get(input.command)` 查找 command；找不到时列出 available command hints 并抛错。[E: packages/opencode/src/session/prompt.ts:1362] [E: packages/opencode/src/session/prompt.ts:1364]
-2. arguments 通过 shell word parser 解析；`cmd.template` 可以是 string 或 Promise-like value，执行层用 `Effect.promise(async () => cmd.template)` 取出 template text。[E: packages/opencode/src/session/prompt.ts:1372] [E: packages/opencode/src/session/prompt.ts:1374]
-3. positional placeholder `$1`、`$2` 等会替换成对应参数；最后一个 placeholder 会消费剩余参数。[E: packages/opencode/src/session/prompt.ts:1376] [E: packages/opencode/src/session/prompt.ts:1387]
-4. `$ARGUMENTS` 被替换成完整 argument string。[E: packages/opencode/src/session/prompt.ts:1390] [E: packages/opencode/src/session/prompt.ts:1391]
-5. 如果 template 没有 placeholder 且用户传了参数，参数会追加到 message 尾部。[E: packages/opencode/src/session/prompt.ts:1393]
-6. fenced shell block 会按当前 shell 执行，并把 `Process.text(...).text` 结果拼回 message。[E: packages/opencode/src/session/prompt.ts:1397] [E: packages/opencode/src/session/prompt.ts:1401] [E: packages/opencode/src/session/prompt.ts:1407]
-7. task model precedence 是 command model、command agent model、input model、当前 session model。[E: packages/opencode/src/session/prompt.ts:1411]
-8. command agent 优先 `cmd.agent`，否则用 input agent；两者都空时用 default agent。`agents.get` 找不到该 name 时抛错，提示列出非 hidden agents；已存在的 hidden agent 仍可被显式选中。[E: packages/opencode/src/session/prompt.ts:1370] [E: packages/opencode/src/session/prompt.ts:1423] [E: packages/opencode/src/session/prompt.ts:1425]
-9. 如果 agent mode 是 `subagent` 且 command 没有显式 `subtask: false`，或者 command 本身 `subtask === true`，会生成 subtask part；否则会把 command 结果作为普通 prompt 输入继续 run loop。[E: packages/opencode/src/session/prompt.ts:1439] [E: packages/opencode/src/session/prompt.ts:1440] [E: packages/opencode/src/session/prompt.ts:1466]
-10. 执行后发布 `Command.Event.Executed`。[E: packages/opencode/src/session/prompt.ts:1474]
+### 3. 内置命令与 MCP Prompt 同步
 
-## V2
+1. `CommandPlugin` 启动时先订阅 `Mcp.PromptsChanged` 并立即拉取 `mcp.prompts()`，避免订阅与初次加载间丢失变更 [E: packages/core/src/plugin/command.ts:19-28]。
+2. 注册两个内置命令：`init`（描述 `"guided AGENTS.md setup"`，模板 `PROMPT_INITIALIZE`）与 `review`（描述 `"review changes [commit|branch|pr], defaults to uncommitted"`，模板 `PROMPT_REVIEW`）；执行时先将 `${path}` 替换为 `location.project.directory`，若模板含 `$ARGUMENTS` 则全部替换为 `input.prompt.text.trim()`，否则以 `\n\n` 追加到末尾，再调用 `ctx.session.prompt()` [E: packages/core/src/plugin/command.ts:30-45] [E: packages/core/src/plugin/command.ts:100-103]。
+3. 对每个 MCP prompt，命令名经 `sanitize` 将非 `[a-zA-Z0-9_-]` 字符替换为 `_`，拼装为 `<server>:<prompt>` [E: packages/core/src/plugin/command.ts:48-49] [E: packages/core/src/plugin/command.ts:113-118]。
+4. 执行 MCP prompt 命令时，使用 `Command.parseArguments` 解析位置参数；若有 `required` 参数缺失，返回含 `<req>` / `[opt]` 用法提示的错误；可选参数若未提供则**省略**（不传空字符串） [E: packages/core/src/plugin/command.ts:55-74]。
+5. `mcp.prompt()` 返回的 `messages` 中，仅提取 `type === "text"` 的文本及 `type === "resource"` 且带 `text` 字段的嵌入式文本资源，用 `\n` 拼接并 `trim()` 后通过 `ctx.session.prompt()` 发送 [E: packages/core/src/plugin/command.ts:86-93] [E: packages/core/src/plugin/command.ts:106-110]。
 
-### 职责
+### 4. 会话入口 `SessionCommand.execute`
 
-V2 `CommandV2.Service` 是 Effect-native command registry，暴露 transform/update/get/list。[E: packages/core/src/command.ts:22] 它本身只管理 registry；built-in command 和 config command 通过 plugin transform 写入。[E: packages/core/src/plugin/command.ts:9] [E: packages/core/src/config/plugin/command.ts:15]
-
-### 数据模型
-
-V2 `Command.Info` 包含 `name`、`template`、可选 `description`、`agent`、`model`、`subtask`。[E: packages/core/src/command.ts:8] 当前 V2 command info 没有 V1 的 `source` 和 `hints` 字段。[E: packages/core/src/command.ts:8]
-
-`CommandV2.Service.update` 如果 name 不存在，会创建默认 `{ name, template: "" }`，再把 transform 后的 command 写回 map。[E: packages/core/src/command.ts:38] [E: packages/core/src/command.ts:40]
-
-### Built-in 与 config plugin
-
-1. `packages/core/src/plugin/command.ts` 注册 plugin id `command`。[E: packages/core/src/plugin/command.ts:9]
-2. 这个 plugin 在 transform 里写入 `init` 和 `review` 两个内建 command，其中 `review` 标记 `subtask: true`。[E: packages/core/src/plugin/command.ts:14] [E: packages/core/src/plugin/command.ts:21]
-3. `packages/core/src/config/plugin/command.ts` 注册 plugin id `config-command`。[E: packages/core/src/config/plugin/command.ts:15]
-4. config plugin 读取 document 或 directory source，并把 config command 字段写进 `CommandV2.Service`。[E: packages/core/src/config/plugin/command.ts:22] [E: packages/core/src/config/plugin/command.ts:31]
-5. directory loader glob `{command,commands}/**/*.md`，并用相对路径去掉 `command/` 或 `commands/` 前缀与 `.md` 后缀生成 name。[E: packages/core/src/config/plugin/command.ts:55] [E: packages/core/src/config/plugin/command.ts:76] [E: packages/core/src/config/plugin/command.ts:80]
-
-### Server API
-
-V2 protocol `command` group 当前定义 `GET /api/command`，response 是 `Array(Command.Info)`，identifier 是 `v2.command.list`。[E: packages/protocol/src/groups/command.ts:9] [E: packages/protocol/src/groups/command.ts:11] [E: packages/protocol/src/groups/command.ts:16] server handler 只调用 `CommandV2.Service.list()`。[E: packages/server/src/handlers/command.ts:7]
-
-## V1 / V2 差异表
-
-| 维度 | V1 live | V2 core |
-| --- | --- | --- |
-| command 来源 | built-in、config markdown、MCP prompts、skills。 | built-in plugin、config plugin。 |
-| 执行位置 | `SessionPrompt.command`，接入 V1 run loop。 | 当前源码中 command service/list API 已有；默认 V2 execution path 未在本节点源文件中直接体现。[I] |
-| MCP prompt command | V1 service 直接从 `MCP.prompts()` 生成。 | 本节点源文件未显示 V2 MCP prompt 到 command 的 bridge。[I] |
-| skill command | V1 把 `skill.all()` 中尚无同名 command 的 skill 补成 command。 | V2 skill guidance/tool 独立；本节点源文件未显示自动补 command。[I] |
-| metadata | 有 `source`、`hints`。 | `Command.Info` 无 `source`、`hints`。 |
+1. 获取 `Instance.Service`，通过 `instances.provide(input.session)` 切入会话所在 `Location` 实例 [E: packages/core/src/session/command.ts:20-37]。
+2. `yield* Plugin.awaitActivation` 确保所有内建与配置插件完成命令注册 [E: packages/core/src/session/command.ts:22]。
+3. 调用 `commands.execute()`，`delivery` 未指定时默认 `"steer"` [E: packages/core/src/session/command.ts:24-34]。
 
 ## 设计动机与权衡
 
-V1 command 是“用户输入入口聚合器”：它把本地 markdown、外部 MCP prompt、skill 都统一成 slash command，让 session prompt 执行层只面对 `Command.Info`。[I] 聚合来源集中在 `Command.Service` 初始化体内。[E: packages/opencode/src/command/index.ts:65]
+- **统一通过 `ctx.session.prompt` 投递**：内置模板命令与 MCP prompt 命令不直接绕过会话入队机制，因此天然复用附件（`files` / `agents` / `skills`）和 `delivery`（如 `steer` / `follow_up`）语义 [E: packages/core/src/plugin/command.ts:38-45] [E: packages/core/src/plugin/command.ts:86-93]。
+- **引号只在词边界分组**：避免自然语言中的撇号导致分词错误 [E: packages/core/src/command.ts:107-111]。
+- **MCP prompt 位置参数映射**：斜杠命令没有具名参数语法，因此按 `prompt.arguments` 声明顺序将分词结果映射到参数名 [E: packages/core/src/plugin/command.ts:50-74]。
 
-V2 command 则向 plugin transform 迁移：core service 管 registry，plugin 负责写入 built-in/config command。[I] 这种形态与 V2 core 的 plugin boot/transform 体系一致，减少 core service 对 config source 的直接依赖。[E: packages/core/src/command.ts:22] [E: packages/core/src/config/plugin/command.ts:15]
+## Gotchas
 
-## 易踩坑
-
-- `packages/opencode/src/session/message-v2.ts` 虽然带 v2 名称，但 command execution 仍在 V1 `session/prompt.ts`；不要把它当 V2 command runtime。[I]
-- V1 MCP prompt command name 来自 `mcp.prompts()` map key；MCP prompt/resource catalog 使用冒号 key，而 MCP tool final key 使用下划线。[E: packages/opencode/src/command/index.ts:105] [I]
-- V1 skill command 只在没有同名 command 时加入，因此 config command 可以遮蔽同名 skill command。[E: packages/opencode/src/command/index.ts:135]
-- shell fenced block 会真实执行本地 shell command，属于 command template 的执行副作用。[E: packages/opencode/src/session/prompt.ts:1397]
-- V2 protocol API 当前在 `CommandGroup` 中只显示 list endpoint；不要从这个文件推断 V2 已经提供完整 slash command execution HTTP endpoint。[E: packages/protocol/src/groups/command.ts:9] [I]
+- `Command.Service` 的 `editor.add` 后写覆盖先写，同名命令没有优先级或冲突报错 [E: packages/core/src/command.ts:65]。
+- MCP prompt 返回的二进制资源、图片或音频消息在 `promptMessageText()` 中被静默丢弃为空字符串 [E: packages/core/src/plugin/command.ts:106-110]。
+- `packages/core/src/plugin/command/automation.txt` 虽在同目录存在，但 `CommandPlugin` 当前只注册了 `init` 与 `review` 两个内置模板命令 [E: packages/core/src/plugin/command.ts:30-33]。
+- `template.replace("${path}", ...)` 仅替换首个 `${path}` 占位符，而 `$ARGUMENTS` 使用 `replaceAll` 且包裹为回调 `() => value` 以防用户输入含 `$&` 等替换模式 [E: packages/core/src/plugin/command.ts:42] [E: packages/core/src/plugin/command.ts:102]。
 
 ## Sources
 
-- packages/opencode/src/command/index.ts
-- packages/opencode/src/config/command.ts
-- packages/opencode/src/session/prompt.ts
-- packages/core/src/command.ts
-- packages/core/src/plugin/command.ts
-- packages/core/src/config/plugin/command.ts
-- packages/core/src/config/command.ts
-- packages/protocol/src/groups/command.ts
-- packages/server/src/handlers/command.ts
+- `packages/core/src/command.ts`
+- `packages/core/src/plugin/command.ts`
+- `packages/core/src/session/command.ts`
 
 ## 相关
 
-- integrations.skills
-- integrations.mcp-client
+- [MCP Client](mcp-client.md)
+- [Session Inbox](../session-v2/inbox.md)
+- [Plugin System](../server/plugin-system.md)
+- [Eventing](../persistence/eventing.md)
+- [Config v2 Integrations](../../surface/config/v2-integrations.md)

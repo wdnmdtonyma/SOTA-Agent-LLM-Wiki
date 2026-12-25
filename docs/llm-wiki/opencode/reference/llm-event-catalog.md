@@ -1,105 +1,178 @@
 ---
 id: ref.llm-event-catalog
-title: LLM Event Catalog
-kind: reference
+title: "@opencode/ai StreamEvent、Usage、FinishDetails 与 AIErrorReason 目录"
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/llm/src/schema/events.ts
-  - packages/llm/src/schema/errors.ts
-  - packages/llm/src/route/protocol.ts
-status: verified
-updated: 7945de2089
-evidence: explicit
+  - packages/ai/src/schema/events.ts
+  - packages/ai/src/schema/errors.ts
+  - packages/ai/src/schema/finish.ts
+  - packages/ai/src/provider-error.ts
+  - packages/ai/src/image.ts
+  - packages/ai/src/video.ts
+  - packages/ai/src/speech.ts
+  - packages/ai/src/transcription.ts
+  - packages/ai/src/generation.ts
+  - packages/schema/src/llm.ts
 symbols:
-  - LLMEvent
+  - StreamEvent
   - Usage
-  - LLMError
+  - FinishDetails
+  - FinishReason
+  - AIError
+  - AIErrorReason
   - ToolFailure
+  - classifyProviderFailure
+  - ImageEvent
+  - VideoEvent
+  - SpeechEvent
+  - TranscriptionEvent
 related:
   - model-layer.llm-schema
+  - model-layer.ai-multimodal
+  - session-v2.llm-event-publisher
+  - session-v2.usage-stats-errors
+  - ref.events
+  - ref.llm-protocol-catalog
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-# LLM Event Catalog
+> 本目录完整列出 OpenCode 2.x `@opencode/ai` 的 **18** 种 `StreamEvent` 联合变体、4 类媒体流事件（`ImageEvent`/`VideoEvent`/`SpeechEvent`/`TranscriptionEvent`）、`Usage` 计量契约、`FinishDetails`/`FinishReason`、`AIError` 及其全部 **17** 个 `AIErrorReason` tagged error 类与分类管线。
 
-本节点列出 `packages/llm` 的 stream event、usage 和 error reason catalog。V1 native seam 与 V2 engine 共享这些 schemas；差异在于谁消费事件：V1 optional native path 把事件桥接回 V1 session/UI，[I] V2 runner 直接把这些 provider-neutral events 持久化或投影到 Session execution flow。[I]
+## 能回答的问题
 
-## V1
+- `StreamEvent` 有哪些事件类型，各自携带什么关键字段和构造函数？
+- 图像、视频、语音、转写四类多模态流式 API 各发出哪些事件？
+- `Usage` 的 inclusive 总量与非重叠细分字段满足什么不变量，如何按模态计量？
+- `AIErrorReason` 联合类型包含哪 17 个 tagged error，哪些默认 `isRetryable`？
+- `classifyProviderFailure()` 按什么优先级把 HTTP 状态码、provider code 与响应文本映射到 `AIErrorReason`？
 
-V1 默认 Vercel AI SDK path 不直接以 `LLMEvent` 为唯一事件源；启用 native seam 时，protocol adapters 会产出本节点的事件 union，再由 V1 bridge 转换成 session-visible facts。[I]
+## 1. 语言模型 `StreamEvent`（18 种）
 
-## V2
+定义在 `packages/ai/src/schema/events.ts` [E: packages/ai/src/schema/events.ts:303] [E: packages/ai/src/schema/events.ts:333]，以 `type` 字段作为 tagged union 判别键。
 
-V2 使用 `LLMEvent` 作为 provider stream 的统一语义输出：protocol state machine 的 `step` contract 返回 `ReadonlyArray<LLMEvent>`，不把 provider-specific raw chunks 直接泄漏给 runner。[E: packages/llm/src/route/protocol.ts:58]
+| `type` / Schema | 核心字段 | 构造函数 / 说明 | 源码 |
+|---|---|---|---|
+| `compaction` (`CompactionPart`) | `CompactionPart` 字段 | `StreamEvent.compaction` | [E: packages/ai/src/schema/events.ts:304] |
+| `step-start` (`StepStart`) | `index` | `StreamEvent.stepStart`；步骤起点，不标记 `state.output = true` | [E: packages/ai/src/schema/events.ts:155] |
+| `text-start` (`TextStart`) | `id: ContentBlockID`, `native?` | `StreamEvent.textStart` | [E: packages/ai/src/schema/events.ts:161] |
+| `text-delta` (`TextDelta`) | `id`, `text`, `native?` | `StreamEvent.textDelta` | [E: packages/ai/src/schema/events.ts:168] |
+| `text-end` (`TextEnd`) | `id`, `text?`, `native?` | `StreamEvent.textEnd`；带 `text` 时权威覆盖累积 delta | [E: packages/ai/src/schema/events.ts:176] |
+| `reasoning-start` (`ReasoningStart`) | `id: ContentBlockID`, `native?` | `StreamEvent.reasoningStart` | [E: packages/ai/src/schema/events.ts:185] |
+| `reasoning-delta` (`ReasoningDelta`) | `id`, `text`, `native?` | `StreamEvent.reasoningDelta` | [E: packages/ai/src/schema/events.ts:192] |
+| `reasoning-end` (`ReasoningEnd`) | `id`, `text?`, `native?` | `StreamEvent.reasoningEnd`；带 `text` 时权威覆盖累积 delta | [E: packages/ai/src/schema/events.ts:200] |
+| `tool-input-start` (`ToolInputStart`) | `id: ToolCallID`, `name`, `namespace?`, `providerExecuted?`, `native?` | `StreamEvent.toolInputStart` | [E: packages/ai/src/schema/events.ts:209] |
+| `tool-input-delta` (`ToolInputDelta`) | `id`, `name`, `namespace?`, `text` | `StreamEvent.toolInputDelta` | [E: packages/ai/src/schema/events.ts:219] |
+| `tool-input-end` (`ToolInputEnd`) | `id`, `name`, `namespace?`, `native?` | `StreamEvent.toolInputEnd` | [E: packages/ai/src/schema/events.ts:228] |
+| `tool-input-error` (`ToolInputError`) | `id`, `name`, `namespace?`, `raw` | `StreamEvent.toolInputError`；最终 JSON 无法解码 | [E: packages/ai/src/schema/events.ts:238] |
+| `tool-call` (`ToolCall`) | `id`, `name`, `namespace?`, `input`, `providerExecuted?`, `native?` | `StreamEvent.toolCall` / `toolCallText`（空文本按 `{}` 解码） | [E: packages/ai/src/schema/events.ts:247] |
+| `tool-result` (`ToolResult`) | `id`, `name`, `namespace?`, `result: ToolResultValue`, `providerExecuted?`, `native?` | `StreamEvent.toolResult` | [E: packages/ai/src/schema/events.ts:258] |
+| `media` (`MediaEvent`) | `media: Media.AssetSchema`, `native?` | `StreamEvent.media`；模型直接产出的图像/音频等资产 | [E: packages/ai/src/schema/events.ts:289] |
+| `step-finish` (`StepFinish`) | `index`, `...FinishDetails.fields`, `usage?`, `native?` | `StreamEvent.stepFinish` | [E: packages/ai/src/schema/events.ts:269] |
+| `finish` (`Finish`) | `...FinishDetails.fields`, `usage?`, `message?: AssistantMessage`, `native?` | `StreamEvent.finish`；`message` 由 `ai.stream`/`ai.loop` 填充 | [E: packages/ai/src/schema/events.ts:278] |
+| `raw` (`RawEvent`) | `data: unknown` | `StreamEvent.raw`；仅 `includeRaw` 时在解析前发射 | [E: packages/ai/src/schema/events.ts:297] |
 
-## Usage
+另导出 `CompactionResponse`（`replacement`, `usage?`）与 `CompactionCheckpointResponse`（`checkpoint`, `responseID`, `usage?`） [E: packages/ai/src/schema/events.ts:141] [E: packages/ai/src/schema/events.ts:147]，以及包内折叠器 `ResponseFold` [E: packages/ai/src/schema/events.ts:546]。
 
-| 字段 | 类型 | 语义 |
-| --- | --- | --- |
-| `inputTokens` | optional number | provider 报告的输入 token 总数。[E: packages/llm/src/schema/events.ts:51] [E: packages/llm/src/schema/events.ts:52] |
-| `outputTokens` | optional number | provider 报告的输出 token 总数。[E: packages/llm/src/schema/events.ts:53] |
-| `nonCachedInputTokens` | optional number | 非 cache read/write 的输入 token 估算或 provider breakdown。[E: packages/llm/src/schema/events.ts:54] |
-| `cacheReadInputTokens` | optional number | cache read token 数。[E: packages/llm/src/schema/events.ts:55] |
-| `cacheWriteInputTokens` | optional number | cache write token 数。[E: packages/llm/src/schema/events.ts:56] |
-| `reasoningTokens` | optional number | reasoning/thought token 数。[E: packages/llm/src/schema/events.ts:57] |
-| `totalTokens` | optional number | provider total 或 input/output 合计。[E: packages/llm/src/schema/events.ts:58] |
-| `providerMetadata` | optional metadata | provider-specific raw usage metadata。[E: packages/llm/src/schema/events.ts:59] |
-| `visibleOutputTokens` | computed getter | `outputTokens - reasoningTokens` 且 clamp 到 0，防止 negative downstream schema crash。[E: packages/llm/src/schema/events.ts:67] [E: packages/llm/src/schema/events.ts:68] |
+## 2. 多模态媒体流事件
 
-## Sixteen LLM Events
+四类媒体 API 均复用 `generation.ts` 的 `ProgressEvent`（`type: "generation-progress"`） [E: packages/ai/src/generation.ts:102]：
 
-| Event type | 字段 | 语义 |
-| --- | --- | --- |
-| `step-start` | `index` | provider step 开始。[E: packages/llm/src/schema/events.ts:78] [E: packages/llm/src/schema/events.ts:80] |
-| `text-start` | `id`, `providerMetadata?` | text content block 开始。[E: packages/llm/src/schema/events.ts:84] [E: packages/llm/src/schema/events.ts:87] |
-| `text-delta` | `id`, `text`, `providerMetadata?` | text token/content delta。[E: packages/llm/src/schema/events.ts:91] [E: packages/llm/src/schema/events.ts:95] |
-| `text-end` | `id`, `providerMetadata?` | text content block 结束。[E: packages/llm/src/schema/events.ts:99] [E: packages/llm/src/schema/events.ts:102] |
-| `reasoning-start` | `id`, `providerMetadata?` | reasoning block 开始。[E: packages/llm/src/schema/events.ts:106] [E: packages/llm/src/schema/events.ts:109] |
-| `reasoning-delta` | `id`, `text`, `providerMetadata?` | reasoning/thought delta。[E: packages/llm/src/schema/events.ts:113] [E: packages/llm/src/schema/events.ts:117] |
-| `reasoning-end` | `id`, `providerMetadata?` | reasoning block 结束。[E: packages/llm/src/schema/events.ts:121] [E: packages/llm/src/schema/events.ts:124] |
-| `tool-input-start` | `id`, `name`, `providerMetadata?` | streamed tool argument block 开始。[E: packages/llm/src/schema/events.ts:128] [E: packages/llm/src/schema/events.ts:132] |
-| `tool-input-delta` | `id`, `name`, `text` | tool argument JSON/text delta。[E: packages/llm/src/schema/events.ts:136] [E: packages/llm/src/schema/events.ts:140] |
-| `tool-input-end` | `id`, `name`, `providerMetadata?` | streamed tool input 结束。[E: packages/llm/src/schema/events.ts:144] [E: packages/llm/src/schema/events.ts:148] |
-| `tool-call` | `id`, `name`, `input`, `providerExecuted?`, `providerMetadata?` | 完整 tool call；provider-hosted tool 用 `providerExecuted` 标记。[E: packages/llm/src/schema/events.ts:152] [E: packages/llm/src/schema/events.ts:158] |
-| `tool-result` | `id`, `name`, `result`, `output?`, `providerExecuted?`, `providerMetadata?` | 完整 tool result；同时保留 legacy `result` 和 normalized `output?`。[E: packages/llm/src/schema/events.ts:162] [E: packages/llm/src/schema/events.ts:170] |
-| `tool-error` | `id`, `name`, `message`, `error?`, `providerMetadata?` | model-visible expected tool failure event。[E: packages/llm/src/schema/events.ts:173] [E: packages/llm/src/schema/events.ts:180] |
-| `step-finish` | `index`, `reason`, `usage?`, `providerMetadata?` | provider step 结束，通常伴随 finish reason 与 usage。[E: packages/llm/src/schema/events.ts:183] [E: packages/llm/src/schema/events.ts:189] |
-| `finish` | `reason`, `usage?`, `providerMetadata?` | 完整 response stream 结束。[E: packages/llm/src/schema/events.ts:192] [E: packages/llm/src/schema/events.ts:197] |
-| `provider-error` | `message`, `classification?`, `retryable?`, `providerMetadata?` | provider stream 中的非 tool error。[E: packages/llm/src/schema/events.ts:200] [E: packages/llm/src/schema/events.ts:205] |
+| 联合类型 | 成员事件 `type` | 源码 |
+|---|---|---|
+| `ImageEvent` | `generation-progress`, `image-partial`, `image`, `finish` | [E: packages/ai/src/image.ts:91] · [E: packages/ai/src/image.ts:110] |
+| `VideoEvent` | `generation-progress`, `video`, `finish` | [E: packages/ai/src/video.ts:94] · [E: packages/ai/src/video.ts:106] |
+| `SpeechEvent` | `generation-progress`, `audio-delta` (`chunk: Uint8Array`), `timestamps` (`items`), `finish` (`audio` 聚合全段 PCM/音频) | [E: packages/ai/src/speech.ts:88] · [E: packages/ai/src/speech.ts:106] |
+| `TranscriptionEvent` | `generation-progress`, `text-delta`, `segment`, `finish`（含 `text`, `segments?`, `words?`, `language?`, `durationSeconds?`） | [E: packages/ai/src/transcription.ts:111] · [E: packages/ai/src/transcription.ts:127] |
 
-`llmEventTagged` union 明确包含这 16 个 event schema，并按 `type` tagged union 化。[E: packages/llm/src/schema/events.ts:209] [E: packages/llm/src/schema/events.ts:226] `LLMEvent` namespace 提供 constructors 和 guards；constructors 会规范化 content block ID 与 tool call ID。[E: packages/llm/src/schema/events.ts:241] [E: packages/llm/src/schema/events.ts:264] Guards 覆盖每个 event type。[E: packages/llm/src/schema/events.ts:276] [E: packages/llm/src/schema/events.ts:292]
+## 3. `Usage` 与 `FinishDetails`
 
-## Response Helpers
+### `Usage`（`AI.Usage`）
 
-`LLMResponse.text` 串联所有 `text-delta`，`LLMResponse.reasoning` 串联所有 `reasoning-delta`，`LLMResponse.toolCalls` 过滤 `tool-call`。[E: packages/llm/src/schema/events.ts:320] [E: packages/llm/src/schema/events.ts:326] [E: packages/llm/src/schema/events.ts:614] namespace helper 也提供 `text/usage/toolCalls/reasoning` 静态函数。[E: packages/llm/src/schema/events.ts:608] [E: packages/llm/src/schema/events.ts:611] [E: packages/llm/src/schema/events.ts:614] [E: packages/llm/src/schema/events.ts:617]
+不变量：`nonCachedInputTokens + cacheReadInputTokens + cacheWriteInputTokens = inputTokens`，且 `reasoningTokens ≤ outputTokens`；唯一内置减法 helper 为 `Usage.visibleOutputTokens(usage)`（夹逼到 ≥0） [E: packages/ai/src/schema/events.ts:91] [E: packages/ai/src/schema/events.ts:129]。
 
-## Error Reasons
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `contextTokens` | `number?` | 末次消息迭代的有效输入规模（非计费总计） |
+| `inputTokens` / `outputTokens` / `totalTokens` | `number?` | Inclusive 总量（`inputTokens` 含缓存读写，`outputTokens` 含 reasoning） |
+| `nonCachedInputTokens` / `cacheReadInputTokens` / `cacheWriteInputTokens` | `number?` | 非重叠输入细分 |
+| `reasoningTokens` | `number?` | 隐藏推理消耗的 token（`outputTokens` 子集） |
+| `webSearches` | `number?` | provider 内建搜索次数 |
+| `image` / `audio` / `video` | `{ input?, output? }` | 使用 `ImageMeter`（`tokens`/`images`/`megapixels`）、`AudioMeter`/`VideoMeter`（`tokens`/`seconds`） [E: packages/ai/src/schema/events.ts:19] |
+| `experimental` | `{ inputCharacters?, planCredits? }` | 字符计费与非 USD 计划点数 |
+| `cost` | `{ usd, source: "provider" \| "estimate" }` | 供应商账单优先于本地估算 |
+| `native` | `NativeMetadata?` | 按 provider key 保存原始 usage 载荷 |
 
-| Reason | 字段 | retryable | 语义 |
-| --- | --- | --- | --- |
-| `InvalidRequest` | `message`, `parameter?`, `classification?`, `providerMetadata?`, `http?` | false | 请求构造或 provider 400-style 错误。[E: packages/llm/src/schema/errors.ts:34] [E: packages/llm/src/schema/errors.ts:43] |
-| `NoRoute` | `route`, `provider`, `model` | false | 没有 matching LLM route；message getter 包含 provider/model/route。[E: packages/llm/src/schema/errors.ts:47] [E: packages/llm/src/schema/errors.ts:58] |
-| `Authentication` | `message`, `kind`, `providerMetadata?`, `http?` | false | kind 枚举 missing/invalid/expired/insufficient-permissions/unknown。[E: packages/llm/src/schema/errors.ts:62] [E: packages/llm/src/schema/errors.ts:65] |
-| `RateLimit` | `message`, `retryAfterMs?`, `rateLimit?`, `providerMetadata?`, `http?` | true | rate limit，可重试。[E: packages/llm/src/schema/errors.ts:74] [E: packages/llm/src/schema/errors.ts:83] |
-| `QuotaExceeded` | `message`, `providerMetadata?`, `http?` | false | quota exhausted，不自动重试。[E: packages/llm/src/schema/errors.ts:87] [E: packages/llm/src/schema/errors.ts:94] |
-| `ContentPolicy` | `message`, `providerMetadata?`, `http?` | false | content policy/filtering hard error。[E: packages/llm/src/schema/errors.ts:98] [E: packages/llm/src/schema/errors.ts:105] |
-| `ProviderInternal` | `message`, `status`, `retryAfterMs?`, `providerMetadata?`, `http?` | true | provider 5xx/internal 类错误。[E: packages/llm/src/schema/errors.ts:109] [E: packages/llm/src/schema/errors.ts:118] |
-| `Transport` | `message`, `kind?`, `url?`, `http?` | false | transport/network/request framing 类错误。[E: packages/llm/src/schema/errors.ts:122] [E: packages/llm/src/schema/errors.ts:130] |
-| `InvalidProviderOutput` | `message`, `route?`, `raw?`, `providerMetadata?` | false | provider response schema/parse 不符合预期。[E: packages/llm/src/schema/errors.ts:134] [E: packages/llm/src/schema/errors.ts:134] |
-| `UnknownProvider` | `message`, `status?`, `providerMetadata?`, `http?` | false | provider-specific 未分类错误。[E: packages/llm/src/schema/errors.ts:148] [E: packages/llm/src/schema/errors.ts:156] |
+### `FinishDetails`、`FinishReason` 与 `PartialResponse`
 
-`LLMErrorReason` union 由这 10 个 reason 组成。[E: packages/llm/src/schema/errors.ts:160] [E: packages/llm/src/schema/errors.ts:171] `LLMError` 自身带 `module/method/reason`，`retryable` 和 `retryAfterMs` 代理到 reason，message 形如 `${module}.${method}: ${reason.message}`。[E: packages/llm/src/schema/errors.ts:174] [E: packages/llm/src/schema/errors.ts:190]
+- `FinishReason` 复用 `@opencode/schema/llm` 的 6 项枚举：`"stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"` [E: packages/schema/src/llm.ts:5]。
+- `FinishDetails`：`{ reason, detail?, raw? }` [E: packages/ai/src/schema/finish.ts:8]。
+- `PartialResponse`：`{ text: string }`，挂在 `AIError.partial` 上保存失败前已到达文本 [E: packages/ai/src/schema/finish.ts:20]。
 
-## ToolFailure
+## 4. `AIError` 与 17 个 `AIErrorReason` tagged error
 
-`ToolFailure` 是 tool executor 的 expected failure type。runtime 捕获它后会生成 `tool-error` event 加一个 error tool-result，让模型自我纠正；非 `ToolFailure` 的 thrown/yielded error 被视为 defect 并失败 stream。[E: packages/llm/src/schema/errors.ts:203] [E: packages/llm/src/schema/errors.ts:203]
+`AIError`（`_tag: "AI.Error"`）封装 `{ reason: AIErrorReason, partial?: PartialResponse }`，并把 17 个 reason 类作为静态属性挂载 [E: packages/ai/src/schema/errors.ts:302]；工具执行错误则单独使用 `ToolFailure extends Tool.Error` [E: packages/ai/src/schema/errors.ts:411]。
+
+所有 reason 共享 `ReasonFields`（`message`, `body?`, `http?: HttpContext`, `cause?`）；provider 上报类另加 `code?: string`（`ProviderReportFields`） [E: packages/ai/src/schema/errors.ts:20] [E: packages/ai/src/schema/errors.ts:29]。`retryHint(http)` 仅在 `http.status >= 400` 时采纳响应头 `x-should-retry` [E: packages/ai/src/schema/errors.ts:39]。
+
+| `_tag` | 专有字段 | 默认 `isRetryable` | 源码 |
+|---|---|---|---|
+| `RateLimit` | `code?`, `retryAfterMs?`, `rateLimit?: HttpRateLimitDetails` | `retryHint ?? true` | [E: packages/ai/src/schema/errors.ts:48] |
+| `QuotaExceeded` | `code?`, `retryAfterMs?` | `body` 含 `FreeLimitGoActiveError` 时恒 `false`，否则 `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:60] |
+| `ContextOverflow` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:72] |
+| `PayloadTooLarge` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:82] |
+| `MediaLimit` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:92] |
+| `InvalidReasoning` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:102] |
+| `InvalidRequest` | `code?`, `parameter?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:112] |
+| `Authentication` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:122] |
+| `ContentFilter` | `code?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:132] |
+| `Provider` | `code?`, `problem: "internal" \| "incomplete-stream" \| "unknown"`, `retryAfterMs?` | `retryHint ?? true` | [E: packages/ai/src/schema/errors.ts:145] |
+| `InvalidOutput` | `code?`, `route?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:158] |
+| `Timeout` | `scope?: "headers" \| "chunk" \| "total" \| "poll"`, `timeoutMs?`, `operation?`, `url?` | `retryHint ?? (scope !== "poll")` | [E: packages/ai/src/schema/errors.ts:181] |
+| `Network` | `code?`, `transport: "http" \| "websocket"`, `operation`, `url?`, `phase?`, `delivery?`, `recovery?` | `retryHint ?? (delivery !== "rejected" && (delivery !== "accepted" \|\| operation === "read"))` | [E: packages/ai/src/schema/errors.ts:196] |
+| `Unsupported` | `operation`, `provider?`, `route?` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:225] |
+| `ProviderConfiguration` | `provider: ProviderID` | 恒 `false` | [E: packages/ai/src/schema/errors.ts:240] |
+| `Incomplete` | `finish: FinishDetails` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:257] |
+| `JobIncomplete` | `state: "running" \| "cancelled" \| "expired"`, `jobId` | `retryHint ?? false` | [E: packages/ai/src/schema/errors.ts:267] |
+
+## 5. `classifyProviderFailure()` 判定顺序
+
+`packages/ai/src/provider-error.ts` 的 `classifyProviderFailure` [E: packages/ai/src/provider-error.ts:243] 按以下确定性顺序分类（排除 `throttlingexception` 与 429 误判）：
+
+1. **`MediaLimit`**：status 缺省或 400/413/422 且命中 `MEDIA_LIMIT_CODES` 或 `isMediaLimit` 文本。
+2. **`PayloadTooLarge`（显式体积）**：非 429 且命中 `request_too_large` / `user_request_timeout` / `payloadPatterns`（优先于 `ContextOverflow` 处理网关封装的 413 体积上限）。
+3. **`ContextOverflow`**：4xx/无状态码，命中 `context_length_exceeded` / `model_context_window_exceeded` 或（非 429 且非节流时）`isContextOverflowMessage`。
+4. **裸 413 → `PayloadTooLarge`**。
+5. **`InvalidReasoning`**：4xx/无状态码（非 429）且命中 `THINKING_SIGNATURE_TEXT`。
+6. **`ContentFilter`**：命中 `CONTENT_POLICY_CODES` 或 4xx/无状态码命中 `CONTENT_POLICY_TEXT`。
+7. **`QuotaExceeded`**：402、`QUOTA_CODES` 或 429 下命中 `QUOTA_TEXT`。
+8. **`Authentication`**：401/403、`AUTH_CODES` 或 400 下命中 `AUTH_TEXT`。
+9. **`RateLimit`**：429、`rate_limit`/`too_many_requests`/`throttlingexception` 或 `RATE_LIMIT_TEXT`。
+10. **`Provider(problem: "internal")`**：408/409/5xx，或无 4xx 冲突时命中 `SERVER_ERROR_TEXT` / `SERVER_CODES`。
+11. **`InvalidRequest`**：命中 `INVALID_REQUEST_CODES` 或剩余任意 4xx。
+12. **兜底 `Provider(problem: "unknown")`**：保持可重试。
 
 ## Sources
 
-- packages/llm/src/schema/events.ts
-- packages/llm/src/schema/errors.ts
-- packages/llm/src/route/protocol.ts
+- `packages/ai/src/schema/events.ts`
+- `packages/ai/src/schema/errors.ts`
+- `packages/ai/src/schema/finish.ts`
+- `packages/ai/src/provider-error.ts`
+- `packages/ai/src/image.ts`
+- `packages/ai/src/video.ts`
+- `packages/ai/src/speech.ts`
+- `packages/ai/src/transcription.ts`
+- `packages/ai/src/generation.ts`
+- `packages/schema/src/llm.ts`
 
-## Related
+## 相关
 
-- model-layer.llm-schema
+- [`@opencode/ai` Schema 与消息契约](../subsystems/model-layer/llm-schema.md)
+- [`@opencode/ai` 多模态接口](../subsystems/model-layer/ai-multimodal.md)
+- [Session V2 LLM 事件发布器](../subsystems/session-v2/llm-event-publisher.md)
+- [Session V2 用量统计与错误分类](../subsystems/session-v2/usage-stats-errors.md)
+- [总线事件目录](./events.md)
+- [`@opencode/ai` 协议模块目录](./llm-protocol-catalog.md)

@@ -1,90 +1,121 @@
 ---
 id: cli.lildax-framework
-title: lildax CLI Framework
-status: verified
-owner: surface-config-cli
-v: v2
+title: CLI 框架与后台服务托管（effect/cli + services + server-process）
 kind: surface
 tier: T1
-schema: node
+v: v2
 source:
-  - packages/cli/src/framework/runtime.ts
-  - packages/cli/src/framework/spec.ts
-  - packages/cli/src/services/daemon.ts
-  - packages/cli/src/commands/commands.ts
-  - packages/cli/src/commands/handlers/
   - packages/cli/src/index.ts
-  - packages/cli/src/tui.ts
-updated: 7945de2089
+  - packages/cli/src/framework/spec.ts
+  - packages/cli/src/framework/runtime.ts
+  - packages/cli/src/framework/flag.ts
+  - packages/cli/src/server-process.ts
+  - packages/cli/src/shutdown-deadline.ts
+  - packages/cli/src/services/server-connection.ts
+  - packages/cli/src/services/service-config.ts
+  - packages/cli/src/services/service-registration.ts
+  - packages/cli/src/services/standalone.ts
+  - packages/cli/src/services/service-urls.ts
+  - packages/cli/src/services/web-ui.ts
+  - packages/cli/src/services/remote-tunnel.ts
+  - packages/cli/src/services/port-owner.ts
+  - packages/cli/src/services/retained-image.ts
+  - packages/cli/src/services/updater.ts
+  - packages/cli/src/services/updater-action.ts
+  - packages/cli/src/services/update-preflight.tsx
+  - packages/cli/src/services/plugin-startup.ts
+symbols: [Spec.make, Runtime.handlers, Runtime.run, CliFlag.optionalValue, ServerProcess.run, ShutdownDeadline.install, ServerConnection.resolve, ServiceConfig.Info, ServiceRegistration.register, Standalone.start, WebUi.handler, RemoteTunnel.run]
+related: [cli.commands, cli.run, spine.boot, spine.cli-to-session, server.http-server, ref.env-vars]
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> `cli.lildax-framework` 描述 `packages/cli` 的 V2 preview CLI host。它使用 Effect CLI specs、lazy handlers 和 daemon service，不是 V1 `packages/opencode/src/index.ts` 的 yargs host。
+> 本节点沿用历史 ID `cli.lildax-framework`，但 OpenCode 2.6.7 中已不存在 `lildax` 依赖；`packages/cli/src/framework/` 现为基于 `effect/cli` 的极简声明式包装层（`Spec`、`Runtime`、`CliFlag`），配合 `packages/cli/src/services/`、`server-process.ts` 与 `shutdown-deadline.ts` 完成命令懒加载、后台托管服务、stdio 独立子进程、Web UI 嵌入与有界退出。
 
 ## 能回答的问题
 
-- `packages/cli` 如何声明 command tree 和 lazy handlers。
-- daemon 如何生成 password、启动 `serve --register`、检查 health。
-- V2 preview CLI 的 root commands 与 V1 yargs root commands 有什么关系。
-- TUI package 如何被新的 CLI host 调用。
+- CLI 命令树如何声明，如何通过 `Runtime.handlers` 实现按需动态 `import()`？
+- 为什么 `packages/cli/src/index.ts` 启动时要合并 `NO_PROXY`/`no_proxy` 并对 `service set` 参数脱敏？
+- `ServerConnection.resolve` 在 `--server`、`--standalone` 与托管后台服务之间如何路由？
+- `opencode serve` 的三种模式（`default`、`service`、`stdio`）有什么差异，注册文件与端口冲突如何处理？
+- `ShutdownDeadline.install` 如何防止卡死的 Effect finalizer 无限挂住退出？
 
-## Command Spec
+## `packages/cli/src/framework/` 包装层
 
-`Spec.make(name, options)` 把 command name、description、args、options、children 包装成 Effect `Command`，并把 children array 转成 `commands` map。[E: packages/cli/src/framework/spec.ts:27] [E: packages/cli/src/framework/spec.ts:32] 这意味着 lildax 的 command tree 是声明式数据，不是 yargs 的链式 `.command(...)` 注册。[I]
+| 模块 | 核心导出 | 职责 |
+|---|---|---|
+| `spec.ts` | `Spec.make` | 封装 `effect/cli` 的 `Command.make`，统一挂载描述、全局 flag、`Command.unlisted`（隐藏命令）与多别名（首个用原生 `Command.withAlias`，其余复制为同级 sibling node） [E: packages/cli/src/framework/spec.ts:27] [E: packages/cli/src/framework/spec.ts:42] |
+| `runtime.ts` | `Runtime.handler` / `Runtime.handlers` / `Runtime.run` | 用嵌套对象将 `Spec` 树映射到懒加载 `() => import(...)`；根命令挂载全局 `PrintLogs` flag，命中后设置 `process.env.OPENCODE_PRINT_LOGS = "1"` 再动态加载 handler 模块 [E: packages/cli/src/framework/runtime.ts:53] [E: packages/cli/src/framework/runtime.ts:80] [E: packages/cli/src/framework/runtime.ts:94] |
+| `flag.ts` | `CliFlag.optionalValue` | 实现类似 `git --color[=when]` 的可选值 flag：`--name` / `--name=` 解析为 `true`，`--name=value` 解析为字符串，不吞掉后续位置参数 [E: packages/cli/src/framework/flag.ts:5] |
 
-`packages/cli/src/commands/commands.ts` 把 root command name 设为 `OPENCODE_CLI_NAME` 或默认 `opencode`，description 是 `OpenCode 2.0 preview command line interface`。[E: packages/cli/src/commands/commands.ts:6] [E: packages/cli/src/commands/commands.ts:7]
+## CLI 进程入口与启动守护（`index.ts`）
 
-| V2 preview command | 声明位置 | handler |
-| --- | --- | --- |
-| default root `$` | root command | `commands/handlers/default.ts` 运行 TUI。[E: packages/cli/src/index.ts:11] |
-| `api` | root child | `commands/handlers/api.ts` 对运行中的 server 发 OpenAPI operation 或 raw HTTP request。[E: packages/cli/src/commands/commands.ts:9] [E: packages/cli/src/index.ts:12] [E: packages/cli/src/commands/handlers/api.ts:17] |
-| `debug agents` | `Commands.debug` child | `commands/handlers/debug/agents.ts`。[E: packages/cli/src/index.ts:14] |
-| `migrate` | root child | `commands/handlers/migrate.ts`。[E: packages/cli/src/index.ts:16] |
-| `service start` | `service` child | `commands/handlers/service/start.ts`。[E: packages/cli/src/index.ts:18] |
-| `service restart` | `service` child | `commands/handlers/service/restart.ts`。[E: packages/cli/src/index.ts:19] |
-| `service status` | `service` child | `commands/handlers/service/status.ts`。[E: packages/cli/src/index.ts:20] |
-| `service stop` | `service` child | `commands/handlers/service/stop.ts`。[E: packages/cli/src/index.ts:21] |
-| `service password [password]` | `service` child | `commands/handlers/service/password.ts`。[E: packages/cli/src/index.ts:22] |
-| `serve` | root child | `commands/handlers/serve.ts`。[E: packages/cli/src/index.ts:24] |
+`packages/cli/src/index.ts` 在运行 `Runtime.run(Commands, Handlers, ...)` 前执行以下关键初始化：
 
-## Runtime
+1. **回环代理豁免**：合并 `NO_PROXY`、`no_proxy` 与 `127.0.0.1,localhost,::1`，同时写回大小写两个环境变量（Bun 只要看到小写 `no_proxy` 就会忽略大写） [E: packages/cli/src/index.ts:24]。
+2. **清除父终端令牌**：删除 `OSC7577_TOKEN`，防止泄露到后台服务或子 shell [E: packages/cli/src/index.ts:36]。
+3. **插件运行时与 SSH Askpass**：调用 `ensurePluginRuntime()`；若设置 `OPENCODE_SSH_ASKPASS_PORT`，直接进入 `ssh-askpass` 流程并退出 [E: packages/cli/src/index.ts:38] [E: packages/cli/src/index.ts:40]。
+4. **日志脱敏**：定位参数中的 `service set`，在 `service set <key> <value>` 或 `service set env <name> <value>` 之后的位置全部替换为 `<redacted>` [E: packages/cli/src/index.ts:49]。
+5. **诊断与退出码**：安装 `Heap.listen`、`CpuProfile.listen` 与 `ShutdownDeadline.install()`，记录 `SIGTERM` 以便在退出时将中断码 `130` 修正为 `143`，并等待 `stdout`/`stderr` flush 后退出 [E: packages/cli/src/index.ts:119] [E: packages/cli/src/index.ts:124] [E: packages/cli/src/index.ts:193]。
 
-`Runtime.handlers(root, handlers)` 接受递归 typed handlers object（节点可以有 `$` handler 或 child handler），并拍平成 `LazyHandler[]`。[E: packages/cli/src/framework/runtime.ts:42] [E: packages/cli/src/framework/runtime.ts:54] [E: packages/cli/src/framework/runtime.ts:55] `Runtime.provide` 会对每个 command 调用 `Command.withHandler`，执行时 lazy-import 对应 module，然后调用 module default export。[E: packages/cli/src/framework/runtime.ts:62] [E: packages/cli/src/framework/runtime.ts:66] `Runtime.run` 用 Effect CLI 的 `Command.run` 加 version 运行整个 command graph。[E: packages/cli/src/framework/runtime.ts:58] [E: packages/cli/src/framework/runtime.ts:59]
+## `server-process.ts`：三种服务端模式
 
-`packages/cli/src/index.ts` 把 root spec `Commands` 和 `Handlers` 传给 `Runtime.run`，并提供 `Daemon.layer` 与 `NodeServices.layer` 后 `runMain`。[E: packages/cli/src/index.ts:27] [E: packages/cli/src/index.ts:28] [E: packages/cli/src/index.ts:29] [E: packages/cli/src/index.ts:31]
+`ServerProcess.run` 通过动态导入 `@opencode/server/process` 启动 HTTP API 服务，支持 `default`、`service`、`stdio` 三种模式 [E: packages/cli/src/server-process.ts:21] [E: packages/cli/src/server-process.ts:84]：
 
-## Daemon Service
+- **`default`（前台）**：默认监听 `127.0.0.1` 随机/指定端口；未设环境密码时自动生成 32 字节 random base64url 密码并在 stdout 打印 `server password <password>`；永久等待 `Effect.never` [E: packages/cli/src/server-process.ts:70] [E: packages/cli/src/server-process.ts:227] [E: packages/cli/src/server-process.ts:238]。
+- **`service`（后台托管）**：启动时尝试 `chdir(global.home)`；读取 `ServiceConfig`（默认端口：主流 channel 为 `0xC0DE`、local 为 `0xC0DF`，Windows 下大于等于 `0x8000` 时映射到 `0x7000 | (port & 0xfff)` 避开 Hyper-V/WSL 保留端口段）[E: packages/cli/src/server-process.ts:63] [E: packages/cli/src/services/service-config.ts:69] [E: packages/cli/src/services/service-config.ts:79]。遇到 `EADDRINUSE` 会在 15 秒窗口内探测已有 incumbent 或用 `PortOwner.describe`/`reserved` 诊断占用进程与 Windows 保留段 [E: packages/cli/src/server-process.ts:174] [E: packages/cli/src/server-process.ts:194]。通过 `ServiceRegistration.register` 以 `0o600` 原子写入注册 JSON，并每 5 秒自检归属权，失权即主动 shutdown [E: packages/cli/src/services/service-registration.ts:40] [E: packages/cli/src/services/service-registration.ts:71]。若启用 `config.remote`，还会启动 `RemoteTunnel.run` 暴露路由 [E: packages/cli/src/server-process.ts:227]。
+- **`stdio`（私有租约）**：向 stdout 输出单行 JSON `{"url":"..."}`，启动后立即删除进程环境中的 `OPENCODE_PASSWORD`/`OPENCODE_SERVER_PASSWORD` 避免泄露给工具，并监听 stdin EOF 作为租约结束信号触发关闭 [E: packages/cli/src/server-process.ts:88] [E: packages/cli/src/server-process.ts:237] [E: packages/cli/src/server-process.ts:249]。
 
-daemon service interface 暴露 `client`、`transport`、`start`、`status`、`stop`、`password`、`register`。[E: packages/cli/src/services/daemon.ts:11] password 文件路径来自 `Global.Path.state/server.json` 和 `Global.Path.state/password`。[E: packages/cli/src/services/daemon.ts:39] `password()` 会读取已有密码；没有密码时生成 32 bytes random base64url，写入临时文件再 rename，文件权限为 `0o600`。[E: packages/cli/src/services/daemon.ts:44] [E: packages/cli/src/services/daemon.ts:50] [E: packages/cli/src/services/daemon.ts:53]
+此外，`ServerProcess` 在启动前消费并清理 `OPENCODE_PTY_HANDOFF` 以支持重启期间持久终端接力，并在 Windows 自管安装下通过 `RetainedImage.retain` 保留硬链接使升级器可以替换运行中的二进制文件 [E: packages/cli/src/server-process.ts:49] [E: packages/cli/src/server-process.ts:83]。
 
-daemon client 通过 `createOpencodeClient` 创建，header 使用 `ServerAuth.headers({ password })`。[E: packages/cli/src/services/daemon.ts:62] `healthy()` 读取 registration 后调用 `client.v2.health.get`，并要求 response `healthy === true`。[E: packages/cli/src/services/daemon.ts:66] `compatible()` 额外比较 registration version 与 `InstallationVersion`。[E: packages/cli/src/services/daemon.ts:74]
+## `shutdown-deadline.ts`：有界关闭
 
-`start()` 只有在已有 healthy registration 版本等于 `InstallationVersion` 且 CLI 不是直接用 `bun` 运行时，才直接返回 existing URL。[E: packages/cli/src/services/daemon.ts:111] [E: packages/cli/src/services/daemon.ts:114] 否则它会 stop 旧进程，然后 detached spawn 当前 `process.execPath`，参数是 optional entrypoint 加 `serve --register`，再轮询 compatible registration。[E: packages/cli/src/services/daemon.ts:115] [E: packages/cli/src/services/daemon.ts:122] [E: packages/cli/src/services/daemon.ts:130] `register()` 把 daemon metadata 写进 `server.json`，权限同样是 `0o600`，并设置 finalizer 清理 registration。[E: packages/cli/src/services/daemon.ts:164]
+`ShutdownDeadline.install` 限制 `SIGTERM`/`SIGINT` 引发的 teardown 时间（默认值取自 `@opencode/client/effect/service` 的 `shutdownDeadline`），超时后打印 `Teardown.pending()` 中卡住的 `LayerNode` 标签与耗时，等待 `shutdownLogFlush` 后强制 `process.exit(1)`；关闭期间再次收到信号会立即打印并退出 [E: packages/cli/src/shutdown-deadline.ts:6] [E: packages/cli/src/shutdown-deadline.ts:21] [E: packages/cli/src/shutdown-deadline.ts:35]。当 stdin 或 stdout 是 TTY 时，还会将 `SIGHUP` 转发为 `SIGTERM` 以便终端关闭时仍执行清理（守护进程无 TTY 时不挂载，避免覆盖 `nohup`） [E: packages/cli/src/shutdown-deadline.ts:45]。
 
-## Serve 与 TUI Host
+## `packages/cli/src/services/` 服务模块总览
 
-`serve` handler 调用 `listen`，如果带 `--register` 就执行 daemon registration，然后记录 listening URL 并 `Effect.never` 保持进程。[E: packages/cli/src/commands/handlers/serve.ts:22] [E: packages/cli/src/commands/handlers/serve.ts:23] [E: packages/cli/src/commands/handlers/serve.ts:24] `listen` 有显式 port 时直接 bind；没有 port 时从 `4096` 开始，bind 失败就递增端口直到 `65535`。[E: packages/cli/src/commands/handlers/serve.ts:30] [E: packages/cli/src/commands/handlers/serve.ts:34] [E: packages/cli/src/commands/handlers/serve.ts:36] HTTP app 使用 Effect `HttpRouter.serve(createRoutes(password))` 加 Node HTTP server layer，不是 Hono。[E: packages/cli/src/commands/handlers/serve.ts:41]
-
-default handler 获取 daemon transport 后动态导入 `../../tui` 并调用 `runTui(transport)`。[E: packages/cli/src/commands/handlers/default.ts:9] [E: packages/cli/src/commands/handlers/default.ts:10] [E: packages/cli/src/commands/handlers/default.ts:11] `runTui` 使用 `@opencode-ai/tui` 的 `run`，传入 `gracefulFetch`、empty plugin host，并通过 `AppNodeBuilder.build(Global.node)` 提供 host layer。[E: packages/cli/src/tui.ts:8] [E: packages/cli/src/tui.ts:9] [E: packages/cli/src/tui.ts:13] [E: packages/cli/src/tui.ts:14] [E: packages/cli/src/tui.ts:18]
-
-## V1 关系
-
-这个节点是 `v: v2`。V1 CLI host 仍由 `packages/opencode/src/index.ts` 的 yargs command tree 提供；V2 lildax host 是独立 preview host，当前 command set 显著更小。[I]
+| 文件 | 核心作用 |
+|---|---|
+| `server-connection.ts` | 统一解析连接目标：互斥检查 `--server` 与 `--standalone` → `--server` 走 `server.info()` 校验版本告警 → `--standalone` 或 `service.disabled` 调 `Standalone.start()` → 托管服务支持 `mismatch: "replace" \| "ignore" \| "error"` 与 `autostart: false` [E: packages/cli/src/services/server-connection.ts:27] [E: packages/cli/src/services/server-connection.ts:31] [E: packages/cli/src/services/server-connection.ts:49] [E: packages/cli/src/services/server-connection.ts:89] |
+| `standalone.ts` | 通过 `ChildProcessSpawner` 拉起 `self serve --stdio --port 0`，注入随机 `OPENCODE_PASSWORD`，通过 stdout 首行 JSON 获知监听 URL 并持续 drain 防止 `EPIPE` [E: packages/cli/src/services/standalone.ts:17] [E: packages/cli/src/services/standalone.ts:42] |
+| `service-config.ts` | 读写 `service.json`（含 `disabled`、`remote`、`remoteAccepted`、`hostname`、`port`、`password`、`cors`、`env`）及 channel 端口/注册文件名迁移 [E: packages/cli/src/services/service-config.ts:16] [E: packages/cli/src/services/service-config.ts:41] |
+| `service-registration.ts` | 注册文件原子写（`0o600`）、Windows EPERM 重试与 5s 周期归属权守卫 [E: packages/cli/src/services/service-registration.ts:40] |
+| `service-urls.ts` | `parseServerURL`（拒绝凭据/query/fragment）与 `inferServerURL`（裸 host 对回环补 `http://`，远端补 `https://` 防明文发送密码） [E: packages/cli/src/services/service-urls.ts:4] [E: packages/cli/src/services/service-urls.ts:14] |
+| `web-ui.ts` | 在 API 认证前拦截非 `/api`、`/auth/`、`/openapi.json` 请求并返回内置 Rune Web 静态资产（支持 Brotli 透传、ETag `304` 与严格 CSP，包含 `'wasm-unsafe-eval'`、`worker-src blob:` 与 `media-src blob:`） [E: packages/cli/src/services/web-ui.ts:22] [E: packages/cli/src/services/web-ui.ts:52] [E: packages/cli/src/services/web-ui.ts:180] |
+| `remote-tunnel.ts` | 基于 `@opentunnel/client/effect` 为 `config.remote.route` 保持随机子域隧道，非致命错误指数退避（1s→30s） [E: packages/cli/src/services/remote-tunnel.ts:15] [E: packages/cli/src/services/remote-tunnel.ts:37] |
+| `port-owner.ts` | 跨平台（`lsof`+`ps` / `netstat`+`tasklist`+`netsh excludedportrange`）定位端口占用者与 Windows 保留段 [E: packages/cli/src/services/port-owner.ts:9] [E: packages/cli/src/services/port-owner.ts:33] |
+| `retained-image.ts` | Windows 运行中二进制文件硬链接保留与过期清理，防止更新器卡死 [E: packages/cli/src/services/retained-image.ts:15] |
+| `updater.ts` / `updater-action.ts` / `update-preflight.tsx` | 支持 8 种安装方式（`curl`/`npm`/`pnpm`/`bun`/`yarn`/`vp`/`brew`/`winget`）的版本检查、semver 判定与服务替换期间的 OpenTUI 过渡界面 [E: packages/cli/src/services/updater.ts:14] [E: packages/cli/src/services/updater-action.ts:8] [E: packages/cli/src/services/update-preflight.tsx:25] |
+| `plugin-startup.ts` | `waitForPlugins` 轮询 `client.plugin.list`（每 25ms，上限 5s），供一次性 CLI 命令等待冷启动 Location 激活完成 [E: packages/cli/src/services/plugin-startup.ts:6] |
 
 ## Sources
 
+- `packages/cli/src/index.ts`
 - `packages/cli/src/framework/spec.ts`
 - `packages/cli/src/framework/runtime.ts`
-- `packages/cli/src/commands/commands.ts`
-- `packages/cli/src/index.ts`
-- `packages/cli/src/services/daemon.ts`
-- `packages/cli/src/commands/handlers/api.ts`
-- `packages/cli/src/commands/handlers/default.ts`
-- `packages/cli/src/commands/handlers/serve.ts`
-- `packages/cli/src/tui.ts`
+- `packages/cli/src/framework/flag.ts`
+- `packages/cli/src/server-process.ts`
+- `packages/cli/src/shutdown-deadline.ts`
+- `packages/cli/src/services/server-connection.ts`
+- `packages/cli/src/services/service-config.ts`
+- `packages/cli/src/services/service-registration.ts`
+- `packages/cli/src/services/standalone.ts`
+- `packages/cli/src/services/service-urls.ts`
+- `packages/cli/src/services/web-ui.ts`
+- `packages/cli/src/services/remote-tunnel.ts`
+- `packages/cli/src/services/port-owner.ts`
+- `packages/cli/src/services/retained-image.ts`
+- `packages/cli/src/services/updater.ts`
+- `packages/cli/src/services/updater-action.ts`
+- `packages/cli/src/services/update-preflight.tsx`
+- `packages/cli/src/services/plugin-startup.ts`
 
 ## 相关
 
-- `cli.opencode-yargs`
-- `config.tui`
-- `surface-server.httpapi`
+- [cli.commands](./commands.md) — 完整 CLI 子命令与参数目录
+- [cli.run](./run.md) — `run` 非交互执行与 `mini` 终端前端
+- [spine.boot](../../spine/boot.md) — 系统启动总览
+- [spine.cli-to-session](../../spine/cli-to-session.md) — 从 CLI 命令到会话执行的端到端链路
+- [server.http-server](../../subsystems/server/http-server.md) — `@opencode/server/process` HTTP 服务实现
+- [ref.env-vars](../../reference/env-vars.md) — `OPENCODE_*` 环境变量参考

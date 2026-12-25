@@ -1,6 +1,6 @@
 ---
 id: infra.build-monorepo
-title: 构建与 monorepo(Bun + Turbo + catalog)
+title: 构建与 Monorepo（Bun 1.4.4 + Turbo + oxlint + ast-grep）
 kind: subsystem
 tier: T2
 v: na
@@ -8,84 +8,92 @@ source:
   - package.json
   - turbo.json
   - bunfig.toml
-  - packages/opencode/package.json
+  - .oxlintrc.json
+  - script/ast-grep/sgconfig.yml
   - AGENTS.md
 symbols:
   - packageManager
+  - workspaces.packages
   - workspaces.catalog
+  - patchedDependencies
   - turbo.tasks
   - bunfig.install
 related:
   - infra.native-binary-release
+  - infra.ci-workflows
+  - infra.nix
+  - ref.package-index
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> 构建与 monorepo 节点描述 opencode 仓库的 root-level 包管理、脚本入口、Turbo task graph 和 Bun install 策略；它是终端 AI agent、Web/Desktop/Console 客户端与发布脚本共用的工程地基。
+> 本节点描述 OpenCode `2.6.7` 仓库的根级工程底座：Bun `1.4.4` workspaces（36 个 JS/TS 包）与依赖 catalog、Effect `4.1.0`、TypeScript 6 / `@typescript/native` 7 双编译器、Turbo 任务图，以及 `oxlint` + `script/ast-grep/` Effect 规则门禁。
 
 ## 能回答的问题
 
-- root `package.json` 如何组织 opencode 的 Bun workspaces?
-- `workspaces.catalog` 为什么是依赖版本的单一来源?
-- root `test` 为什么不能跑, 正确的局部测试边界是什么?
-- Turbo 只缓存哪些任务输出?
-- Bun install 策略怎样降低供应链与漂移风险?
+- 根 `package.json` 的 `workspaces.packages` 展开出哪些 36 个 Bun workspace 包，与 Rust Cargo workspace 有何边界？
+- `bun check`（TS 6 / native 7）与 CI 的 `typecheck:tsc` 在 `turbo.json` 中如何分工？
+- `oxlint` 与 `script/ast-grep/` 强制检查哪些 Effect 与代码风格约束？
+- `bunfig.toml` 如何配置 exact install 与最小发布冷却期（`minimumReleaseAge`）？
+- 为什么根 `bun test` 会直接 exit 1？
 
-## 职责边界
+## 工具链与 Workspace 布局
 
-monorepo 构建层只规定包集合、脚本入口、依赖版本与任务图, 不实现 V1 `SessionPrompt.runLoop` 或 V2 `SessionRunner` [I]。root package 是 private ESM 包, package manager 固定为 `bun@1.3.14` [E: package.json:5] [E: package.json:6] [E: package.json:7]。root workspaces 包含 `packages/*`, `packages/console/*`, `packages/stats/*`, `packages/sdk/js`, `packages/slack` 五类 glob；`packages/slack` 被 `packages/*` 与显式 glob 同时列出，展开后仍计 36 个 package，不双计 [E: package.json:25] [E: package.json:27] [E: package.json:28] [E: package.json:29] [E: package.json:30] [E: package.json:31]。
+| 项目 | 固定版本 / 配置 | 证据 |
+| --- | --- | --- |
+| 仓库发布版本 | `2.6.7`（`private: true`, `type: "module"`） | [E: package.json:5] [E: package.json:6] [E: package.json:7] |
+| 包管理器 | `bun@1.4.4` | [E: package.json:8] |
+| 核心运行时 | `effect` `4.1.0`（含 `@effect/platform-node`、`@effect/sql-sqlite-{bun,node}`） | [E: package.json:45] [E: package.json:47] [E: package.json:78] |
+| TypeScript 双编译器 | `typescript`: `npm:@typescript/typescript6@6.0.2`、`@typescript/native`: `npm:typescript@7.1.0-beta` | [E: package.json:89] [E: package.json:90] |
+| 任务编排 / Lint | `turbo` `2.10.2`、`oxlint` `1.93.0`、`@ast-grep/cli` `0.44.0`、`prettier` `3.6.2` | [E: package.json:111] [E: package.json:122] [E: package.json:123] [E: package.json:125] |
 
-V1/V2 关系: monorepo build 是 `v: na`。V1 当前活跑代码在 `packages/opencode`, V2 新内核在 `packages/core`, 但 root catalog 和 Turbo task graph 对两代代码都是共享的工程基础 [I]。
+`workspaces.packages` 包含 4 条 glob：`packages/*`、`packages/plugins/*`、`services/*`、`packages/data/*` [E: package.json:37] [E: package.json:38] [E: package.json:39] [E: package.json:40]，展开共 **36 个** 含 `package.json` 的 Bun workspace 包。仓库另有独立的 Rust Cargo workspace（`packages/ai-rs`、`packages/cli-rs`、`packages/desktop`、`packages/process-daemon`）与独立扩展 `sdks/vscode`。
 
-## 技术栈
+## Turbo 任务图（`turbo.json`）
 
-- Bun workspaces: root `packageManager` 固定 Bun 版本, package scripts 直接用 `bun run --cwd ...` 进入各包 [E: package.json:7] [E: package.json:9] [E: package.json:10] [E: package.json:11]。
-- Turbo: root `typecheck` 运行 `bun turbo typecheck`, `turbo.json` 定义 `typecheck`, `build`, `opencode#test`, `@opencode-ai/core#test`, `@opencode-ai/function#test`, `@opencode-ai/app#test`, `@opencode-ai/ui#test`, `@opencode-ai/session-ui#test` 任务 [E: package.json:16] [E: turbo.json:6] [E: turbo.json:7] [E: turbo.json:11] [E: turbo.json:16] [E: turbo.json:20] [E: turbo.json:23] [E: turbo.json:27] [E: turbo.json:31]。
-- Bun catalog: root `workspaces.catalog` 固定 Effect、AI SDK、Solid、SST、Vite、Tailwind、OpenTUI 等版本, package 内用 `catalog:` 消费这些版本 [E: package.json:33] [E: package.json:66] [E: package.json:67] [E: package.json:82] [E: packages/opencode/package.json:79] [E: packages/opencode/package.json:113]。
+`turbo.json` 通过虚拟 `transit` 任务把所有上游 workspace 依赖折叠进下游缓存哈希，确保上游修改自动触发下游重检，而无需等待构建产物 [E: turbo.json:17] [E: turbo.json:49]：
 
-## 关键文件
+- **`typecheck`**：本地运行 `bun turbo typecheck --concurrency=3`（底层调用 `bun check` 直接读源码） [E: package.json:22] [E: turbo.json:17]。
+- **`typecheck:tsc`**：CI 使用官方编译器 `tsc`；`@opencode/{cli,sdk,server,simulation,tui}#typecheck:tsc` 额外显式依赖 `@opencode/core#typecheck:tsc` 生成声明文件 [E: package.json:23] [E: turbo.json:23] [E: turbo.json:26] [E: turbo.json:38]。
+- **`build`**：输出 `dist/**` [E: turbo.json:41] [E: turbo.json:43]。
+- **`test` 与 `test:tear`**：`outputs: []`，后者用于固定种子预算的 `@anomaly/tear` 模型化测试 [E: turbo.json:53] [E: turbo.json:58]。
+- **`globalDependencies`**：覆盖 `patches/**`、`bunfig.toml`、`.npmrc`、`.github/actions/setup-bun/**`、`.github/workflows/check-test.yml` 与 `package.json`；全局环境变量透传 `CI` 与 `OPENCODE_DISABLE_SHARE` [E: turbo.json:3] [E: turbo.json:11] [E: turbo.json:12]。
 
-| 文件 | 角色 |
-| --- | --- |
-| `package.json` | root workspace manifest。定义 dev/typecheck/test 脚本、workspace globs、catalog、trusted dependencies、overrides、patched dependencies [E: package.json:8] [E: package.json:25] [E: package.json:33] [E: package.json:129] [E: package.json:139] [E: package.json:148]。 |
-| `turbo.json` | task graph。`build` 输出 `dist/**`, `opencode#test` 依赖上游 build, core/app/ui/session-ui test 也依赖上游 build；`@opencode-ai/function#test` 只有 `outputs: []`，不声明 `dependsOn` [E: turbo.json:7] [E: turbo.json:9] [E: turbo.json:11] [E: turbo.json:12] [E: turbo.json:16] [E: turbo.json:20] [E: turbo.json:21] [E: turbo.json:23] [E: turbo.json:27] [E: turbo.json:31]。 |
-| `bunfig.toml` | Bun install/test guard。开启 exact install, 新解析版本默认要求发布至少 259200 秒, root test 指向 `./do-not-run-tests-from-root` [E: bunfig.toml:2] [E: bunfig.toml:4] [E: bunfig.toml:8]。 |
-| `packages/opencode/package.json` | V1 CLI package manifest。发布 `version` 为 `1.18.33`，`build` 调 `script/build.ts`, `bin.opencode` 指向 `./bin/opencode`, dependency 列表同时包含 Vercel AI SDK provider（含 `@ai-sdk/togetherai` `2.0.68`、`gitlab-ai-provider` `6.18.0`、`@ai-sdk/gateway` `3.0.191`）和 `@opencode-ai/llm` native provider 引擎 [E: packages/opencode/package.json:3] [E: packages/opencode/package.json:14] [E: packages/opencode/package.json:19] [E: packages/opencode/package.json:65] [E: packages/opencode/package.json:74] [E: packages/opencode/package.json:88] [E: packages/opencode/package.json:123]。 |
-| `AGENTS.md` | repo-local agent 操作约束。默认分支是 `dev`, root tests 明确禁止, typecheck 必须从 package directory 跑 `bun typecheck` [E: AGENTS.md:4] [E: AGENTS.md:145] [E: AGENTS.md:149]。 |
+根 `bun run test` 故意打印 `'do not run tests from root'` 并 `exit 1`，`bunfig.toml` 也将 `[test].root` 指向 `./do-not-run-tests-from-root` [E: package.json:33] [E: bunfig.toml:8]。
 
-## 数据模型
+## `oxlint` 与 `script/ast-grep/` 规则
 
-`workspaces.catalog` 是 monorepo 的版本 catalog。包内使用 `catalog:` 指向 root 版本, 例如 `packages/opencode/package.json` 的 `typescript`, `@effect/opentelemetry`, `@effect/platform-node`, `ai`, `effect`, `zod` 都从 catalog 取版本 [E: package.json:33] [E: packages/opencode/package.json:50] [E: packages/opencode/package.json:79] [E: packages/opencode/package.json:80] [E: packages/opencode/package.json:113] [E: packages/opencode/package.json:121] [E: packages/opencode/package.json:154]。这种设计把高频共享依赖的版本决策收拢到 root manifest, 减少 36-workspace-package 级别的 provider/runtime/UI 版本漂移 [I]。
+根 `bun run lint` 串联 5 项检查：`oxlint`、`ast-grep scan --rule script/ast-grep/dialog-size.yml packages`、`script/check-greys.ts`、`packages/ai` 的 `providers.ts --check` 以及 `packages/core` 的 `provider-packages.ts --check` [E: package.json:16]。
 
-`turbo.tasks` 是任务图数据。`build.outputs` 只有 `dist/**`, test 任务 `outputs: []`, 因此测试不会把结果当作构建产物复用 [E: turbo.json:7] [E: turbo.json:9] [E: turbo.json:13] [E: turbo.json:18] [E: turbo.json:21]。`globalEnv` 与 `globalPassThroughEnv` 都包含 `CI` 和 `OPENCODE_DISABLE_SHARE`, 表明这两个变量参与 Turbo cache 或透传边界 [E: turbo.json:3] [E: turbo.json:4]。
+- **`.oxlintrc.json`**：加载自定义 JS 插件 `anti-slop` 与 `anti-slop-effect`；全局禁用 `Reflect`；在 `packages/ai/src/**` 中禁止直接调用 `fetch` 或导入 `HttpClient`/`FetchHttpClient`（仅 `route/executor.ts` 例外，以保障 HTTP middleware 钩子不被绕过）；在 `packages/tui/src/**` 中限制从 `@opentui/solid` 直接导入 `useTerminalDimensions`/`onResize`；在 `packages/ui/**` 中启用 18 条 `anti-slop/*` 与 `oxc/no-accumulating-spread` 警告 [E: .oxlintrc.json:4] [E: .oxlintrc.json:17] [E: .oxlintrc.json:27] [E: .oxlintrc.json:61] [E: .oxlintrc.json:85]。
+- **`script/ast-grep/`（Effect 模式规则）**：`lint:effect-patterns` 扫描 `packages/{util,core,server,protocol,cli}/src`，规则集 `script/ast-grep/rules/` 含 **6 条规则**：`no-drizzle-column-name.yml`、`no-effect-die-string.yml`、`no-import-alias.yml`、`no-json-parse-cast.yml`、`no-nested-effect-service-yield.yml`、`no-star-import.yml` [E: package.json:18] [E: script/ast-grep/sgconfig.yml:1]。另有 `effect-simplifications/rules/` **10 条规则**（5 组 TS/TSX 成对：`no-effect-and-then-succeed-undefined`、`no-effect-catch-fail`、`no-effect-catch-succeed`、`no-effect-flat-map-suspend`、`no-identity-pipe`） [E: package.json:19]。
 
-## 控制流
+## 依赖供应链与补丁（`bunfig.toml` & `package.json`）
 
-1. 开发 CLI 时, root `dev` 进入 `packages/opencode` 并运行 `src/index.ts` [E: package.json:9]。
-2. 开发 Desktop/Web/Console/Storybook 时, root scripts 分别进入 `packages/desktop`, `packages/app`, `packages/console/app`, `packages/storybook` [E: package.json:10] [E: package.json:11] [E: package.json:12] [E: package.json:14]。
-3. 类型检查从 root 触发 `bun turbo typecheck`, Turbo 把 `typecheck` 作为无额外 outputs 的任务执行 [E: package.json:16] [E: turbo.json:6]。
-4. 构建任务写 `dist/**`, 后续 package-specific test 可以声明依赖 `^build` [E: turbo.json:7] [E: turbo.json:11]。
-5. root `test` 故意输出 `do not run tests from root` 并 exit 1, repo 指令要求从包目录执行测试 [E: package.json:23] [E: AGENTS.md:145]。
-
-## 设计动机与权衡
-
-root `bunfig.toml` 用 `exact = true` 和 minimum release age 限制新解析依赖, 但把 AI provider、OpenTUI、Electron builder 等发布节奏敏感的包列入 exclude, 这是稳定性与上游快速发布之间的折中 [E: bunfig.toml:2] [E: bunfig.toml:4] [E: bunfig.toml:5]。root `trustedDependencies` 明确允许会执行 install scripts 或 native setup 的依赖, 包括 esbuild、node-pty、tree-sitter、web-tree-sitter、electron [E: package.json:129] [E: package.json:131] [E: package.json:133] [E: package.json:136] [E: package.json:137]。
+- **`bunfig.toml`**：开启 `exact = true` 与 `minimumReleaseAge = 259200`（3 天发布冷却期），同时把快速迭代的 AI SDK、OpenTUI、Tear、Strobe、Electron、TextJS、Psychoscript 等包列入 `minimumReleaseAgeExcludes` [E: bunfig.toml:2] [E: bunfig.toml:4] [E: bunfig.toml:5]。
+- **`trustedDependencies`**：仅放行 `esbuild`、`node-pty`、`protobufjs` [E: package.json:142] [E: package.json:143] [E: package.json:144]。
+- **`patchedDependencies`**：维护 14 个 `patches/*.patch` 补丁，涵盖 `solid-js@1.9.17`、`vite@8.2.4`、`@kobalte/core@0.13.13`、`@modelcontextprotocol/client@2.4.0`、`bun-pty@0.4.11` 与若干 AI SDK provider [E: package.json:163] [E: package.json:169] [E: package.json:171] [E: package.json:172]。
+- **`overrides`**：统一强制 `@opentui/*`、`@effect/platform-node-shared`、`effect`、`solid-js`、`bun-types: 1.4.4` 与 `open: 11.0.4` [E: package.json:146] [E: package.json:153] [E: package.json:155]。
 
 ## Gotcha
 
-- root `bun test` 不是总测试入口, 它是 guard。局部测试应从受影响 package 内运行, 这与 repo-local `AGENTS.md` 的测试约束一致 [E: package.json:23] [E: AGENTS.md:145]。
-- root `package.json` 的 `dependencies` 不等于 CLI runtime 全部依赖。CLI runtime 主要在 `packages/opencode/package.json` 内声明, root dependencies 只放 workspace-level 脚本和 SDK/plugin/script 共享依赖 [E: package.json:112] [E: packages/opencode/package.json:54]。
-- `catalog:` 是 Bun workspace 版本引用, 不是 npm 包名的一部分 [I]。
+- `postinstall` 会运行 `bun run --cwd packages/core fix-node-pty` [E: package.json:29]。
+- `packages/desktop` 与 `packages/process-daemon` 等 Rust workspace 不由 Bun `workspaces.packages` 发现，需分别通过 Cargo 或 `dev:desktop` 脚本运行 [E: package.json:14]。
+- `packages/cli-rs` 虽然出现在 `workspaces.packages` 解析结果中（含 `package.json`），但其主体实现仍为 Rust Cargo workspace `[I]`。
 
 ## Sources
 
 - `package.json`
 - `turbo.json`
 - `bunfig.toml`
-- `packages/opencode/package.json`
+- `.oxlintrc.json`
+- `script/ast-grep/sgconfig.yml`
 - `AGENTS.md`
 
 ## 相关
 
 - [原生二进制与发布](native-binary-release.md)
+- [CI 工作流](ci-workflows.md)
+- [Nix 构建](nix.md)
+- [包索引](../../reference/package-index.md)

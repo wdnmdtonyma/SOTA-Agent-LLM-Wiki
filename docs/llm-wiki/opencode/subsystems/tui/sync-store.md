@@ -1,100 +1,129 @@
 ---
 id: tui.sync-store
-title: TUI 服务端状态 Sync store
+title: TUI 响应式服务端状态同步
 kind: subsystem
 tier: T2
 v: na
-source: [packages/tui/src/context/sync.tsx, packages/tui/src/context/sdk.tsx, packages/tui/src/context/data.tsx]
-symbols: [SDKProvider, EventSource, SyncProvider, useSync, DataProvider, useData]
-related: [tui.architecture, sdk.overview]
+source:
+  - packages/tui/src/context/client.tsx
+  - packages/tui/src/context/data.tsx
+  - packages/tui/src/context/location.tsx
+  - packages/client/src/solid/index.ts
+  - packages/client/src/solid/connection.ts
+  - packages/client/src/solid/data.ts
+  - packages/client/src/solid/retention.ts
+  - packages/client/src/solid/usage.ts
+  - packages/client/src/solid/pty.ts
+symbols: [ClientProvider, useClient, DataProvider, useData, createClientConnection, createData, createSessionRetention, lastAssistantWithUsage, locationKey, settleMs]
+related: [tui.architecture, tui.session-screen, spine.v2-event-sourcing, server-api.overview, sdk.overview, ref.events, tui.cli-rs]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> TUI Sync store 是 server state 的 reactive mirror：`SDKProvider` 把 HTTP/SSE 或 host event source 合成 `sdk.event`，`SyncProvider` 维护 V1 SDK-shaped state，`DataProvider` 维护 V2 `session.next.*`/location state。
+> OpenCode `2.6.7` 把客户端响应式状态缓存与 SSE 重连从 TUI 抽离至 `@opencode/client/solid`（核心 `createData()` 与 `createClientConnection()`）；`packages/tui/src/context/data.tsx` 在其上叠加 `media:<hash>` 引用改写、按需丢弃内联截图载荷以及标题生成 pending 状态 [E: packages/client/src/solid/index.ts:1] [E: packages/tui/src/context/data.tsx:14]。
 
 ## 能回答的问题
 
-- TUI 如何创建 `@opencode-ai/sdk/v2` client？
-- SDK global event stream 如何 16ms batching，避免 streaming 事件每条都 render？
-- `SyncProvider` 的 central store 有哪些 top-level 字段？
-- Bootstrap 分 blocking/non-blocking 两阶段的原因是什么？
-- V1-style `SyncProvider` 和 V2-style `DataProvider` 如何并存？
+- `@opencode/client/solid` 提供哪五个共享模块，TUI 与其他 SolidJS 客户端如何复用它们？
+- `createClientConnection()` 如何管理 SSE 事件流、10ms 批处理、45s 空闲看门狗与托管服务重连？
+- `createData()` 的 SolidJS store 有哪些顶级域、分页大小与 `150ms` 防抖机制？
+- 乐观发送（`outbox`、`sessionOutbox`、`sending` 串行链）与消息乱序合并（`mergeAssistant`）如何避免状态回退？
+- `DataProvider` 为何把 `client.api` 包成 `withMediaRefs(client.api)` 并动态读取 `omitToolFileData`？
 
 ## 职责边界
 
-`SDKProvider` 创建 `createOpencodeClient`，传入 `baseUrl`、abort signal、directory、custom fetch 和 headers。[E: packages/tui/src/context/sdk.tsx:24] [E: packages/tui/src/context/sdk.tsx:25] [E: packages/tui/src/context/sdk.tsx:26] [E: packages/tui/src/context/sdk.tsx:27] [E: packages/tui/src/context/sdk.tsx:28] [E: packages/tui/src/context/sdk.tsx:29] 它对外暴露 `client` getter、`directory`、`event` emitter、effective `fetch` 和 `url`。[E: packages/tui/src/context/sdk.tsx:142] [E: packages/tui/src/context/sdk.tsx:145] [E: packages/tui/src/context/sdk.tsx:146] [E: packages/tui/src/context/sdk.tsx:147] [E: packages/tui/src/context/sdk.tsx:148]
+- **所属层**：客户端连接与增量投影层（`v: na`）。底层服务端事件模型见 [spine.v2-event-sourcing](../../spine/v2-event-sourcing.md)，完整事件清单见 [ref.events](../../reference/events.md)。
+- **TUI 与共享包的分工**：
+  - `@opencode/client/solid` 负责协议无关的 SSE 连接状态机、Solid store 投影、会话淘汰策略、上下文用量计算与 PTY 消息 Schema，无 TUI 渲染依赖 [E: packages/client/src/solid/index.ts:1]。
+  - `packages/tui/src/context/client.tsx` 把 `OpenCodeClient`、`createGlobalEmitter` 事件总线、`persistentPty` 客户端与 `media` 缓存绑定到 `ClientContext` [E: packages/tui/src/context/client.tsx:28]。
+  - `packages/tui/src/context/data.tsx` 包装 `createData()`，确保结果严格满足 `Plugin.Context["data"]` 契约，并补充 `location.sync()` 级联刷新与 `session.title.generate()` [E: packages/tui/src/context/data.tsx:38]。
+- **Rust 对应实现**：`packages/cli-rs/crates/store` 以锁定 `State` + 256 条变更日志 `Changes` 移植了 `createData` 的语义，详见 [tui.cli-rs](./cli-rs.md)。
 
-`SyncProvider` 的 store 是 legacy/current TUI 消费面，字段包含 provider/default/auth、console_state、agent、command、permission、question、config、session、session_status、session_diff、todo、message、part、lsp、mcp、mcp_resource、formatter、vcs 等。[E: packages/tui/src/context/sync.tsx:70] [E: packages/tui/src/context/sync.tsx:114] `DataProvider` 是 V2 mirror，字段分成 `session.info/message/permission/question`、`project.permission`、`location` caches。[E: packages/tui/src/context/data.tsx:37] [E: packages/tui/src/context/data.tsx:47]
+## 关键文件
 
-## SDK event stream
+| 文件 | 角色 |
+| --- | --- |
+| `packages/client/src/solid/connection.ts` | 279 行 SSE 连接管理器：`createClientConnection()`、批处理队列、超时看门狗与 `resync()` [E: packages/client/src/solid/connection.ts:41] |
+| `packages/client/src/solid/data.ts` | 2,865 行响应式 store 核心：`createData()`、`createSync()`、`mergeAssistant()`、`admitLocal()`、`retractLocal()` [E: packages/client/src/solid/data.ts:414] |
+| `packages/client/src/solid/retention.ts` | `createSessionRetention()`：按最近访问与保留集合淘汰根会话树 [E: packages/client/src/solid/retention.ts:4] |
+| `packages/client/src/solid/usage.ts` | `lastAssistantWithUsage()`：定位最近一次已完成 compaction 后、revert 边界前的 assistant token 用量 [E: packages/client/src/solid/usage.ts:8] |
+| `packages/client/src/solid/pty.ts` | `PersistentPtyMessage` Effect Schema 与 WebSocket 持久终端客户端 [E: packages/client/src/solid/pty.ts:7] |
+| `packages/tui/src/context/client.tsx` | 绑定 `api`、事件总线、`persistentPty`、`media` 缓存与托管服务 `reconnect`/`restart` [E: packages/tui/src/context/client.tsx:16] |
+| `packages/tui/src/context/data.tsx` | TUI 定制层：`withMediaRefs`、`omitToolFileData` 开关、`restoreFiles()` 与标题生成状态 [E: packages/tui/src/context/data.tsx:14] |
+| `packages/tui/src/context/location.tsx` | 追踪当前激活的 Location 引用并触发同步 [E: packages/tui/src/context/location.tsx:15] |
 
-`SDKProvider` 接受可选 host `EventSource`，其 contract 是 `subscribe(handler) => Promise<unsubscribe>`。[E: packages/tui/src/context/sdk.tsx:8] 如果 host 没提供 event source，`SDKProvider` 在 `onMount` 的 fallback 分支启动自己的 SSE loop，调用 `sdk.global.event({ signal, sseMaxRetryAttempts: 0 })` 并读取 `events.stream`。[E: packages/tui/src/context/sdk.tsx:119] [E: packages/tui/src/context/sdk.tsx:130] [E: packages/tui/src/context/sdk.tsx:91] [E: packages/tui/src/context/sdk.tsx:102] 如果 `Flag.OPENCODE_EXPERIMENTAL_WORKSPACES` 开启，SSE/host event subscription 建立后会调用 `sdk.sync.start()` 启动 workspace sync。[E: packages/tui/src/context/sdk.tsx:96] [E: packages/tui/src/context/sdk.tsx:99] [E: packages/tui/src/context/sdk.tsx:124] [E: packages/tui/src/context/sdk.tsx:127]
+## 数据模型
 
-事件不会立即逐条 emit：`handleEvent` 先 push 到 `queue`，如果距离上次 flush 小于 16ms，就 `setTimeout(flush, 16)`；`flush` 用 Solid `batch()` emit 队列里的所有 events，使多个 store 更新合成一次 render。[E: packages/tui/src/context/sdk.tsx:69] [E: packages/tui/src/context/sdk.tsx:70] [E: packages/tui/src/context/sdk.tsx:75] [E: packages/tui/src/context/sdk.tsx:76] [E: packages/tui/src/context/sdk.tsx:61] [E: packages/tui/src/context/sdk.tsx:63]
+### `createData()` Store 结构
 
-`context/event.ts` 会过滤 `payload.type === "sync"` 的 global event，只把普通 `Event` 交给 handler，并附带 `directory`/`workspace` metadata。[E: packages/tui/src/context/event.ts:12] [E: packages/tui/src/context/event.ts:14] [E: packages/tui/src/context/event.ts:18]
+Store 分五大根切片 [E: packages/client/src/solid/data.ts:130]：
 
-## SyncProvider 数据模型
+- `session`：`info`（会话元数据）、`missing`、`family`（以根会话或已知最远祖先为键的平铺家族 ID 索引）、`active`（`"idle" | "running"`）、`message`（有序消息数组）、`messageCursor`、`messageLoading`、`pending`（未消费 inbox 项）、`permission`、`form`（以 sessionID 或临时 `"global"` 为键的待答表单）。
+- `project`：`info` 与已保存权限 `permission`。
+- `location`：按 `locationKey(location)`（`JSON.stringify([directory, workspaceID])`）索引的 `LocationData`，含 `info`、`vcs`、`agent`、`command`、`config`、`integration`、`mcpServer`、`mcpResource`、`model`、`provider`、`reference`、`websearch`、`usageLimits`、`shell`（仅运行中）、`skill` 与服务端下发的 `flags` [E: packages/client/src/solid/data.ts:106] [E: packages/client/src/solid/data.ts:160]。
+- `job` / `jobTree`：按 job ID 索引的后台任务，以及按树根会话 ID 维护的所属 job ID 集合（因 `session.info` 仅达直接子会话，防止孙会话 job 丢失）[E: packages/client/src/solid/data.ts:157]。
 
-`SyncProvider` 初始化状态为 `status: "loading"`；bootstrap 成功后先变 `partial`，non-blocking resources 完成后变 `complete`。[E: packages/tui/src/context/sync.tsx:126] [E: packages/tui/src/context/sync.tsx:518] [E: packages/tui/src/context/sync.tsx:537]
+关键常量：
 
-| Store 字段 | 说明 |
-|---|---|
-| `provider`, `provider_default`, `provider_next`, `provider_auth` | provider config/list/auth 方法。[E: packages/tui/src/context/sync.tsx:72] [E: packages/tui/src/context/sync.tsx:79] |
-| `agent`, `command`, `config` | app agents、slash/server commands、server config。[E: packages/tui/src/context/sync.tsx:80] [E: packages/tui/src/context/sync.tsx:88] |
-| `permission`, `question` | 以 `sessionID` 分组的 pending permission/question requests。[E: packages/tui/src/context/sync.tsx:82] [E: packages/tui/src/context/sync.tsx:86] |
-| `session`, `message`, `part`, `todo`, `session_diff`, `session_status` | transcript/session screen 主数据。[E: packages/tui/src/context/sync.tsx:89] [E: packages/tui/src/context/sync.tsx:90] [E: packages/tui/src/context/sync.tsx:93] [E: packages/tui/src/context/sync.tsx:96] [E: packages/tui/src/context/sync.tsx:99] [E: packages/tui/src/context/sync.tsx:102] |
-| `lsp`, `mcp`, `mcp_resource`, `formatter`, `vcs` | sidebar/status/feature plugin 数据源。[E: packages/tui/src/context/sync.tsx:105] [E: packages/tui/src/context/sync.tsx:113] |
+| 常量 | 值 | 含义 |
+| --- | --- | --- |
+| `messagePageLimit` | `20` | 单页消息拉取条数 [E: packages/client/src/solid/data.ts:93] |
+| `bridgePageLimits` | `[20, 40, 140]` | 重连或跳过事件导致最新页与已加载历史断开时的递增补洞分页上限 [E: packages/client/src/solid/data.ts:96] |
+| `settleMs` | `150` | 同键事件突发时的尾部防抖重拉窗口 [E: packages/client/src/solid/data.ts:98] |
+| `SEQUENCE_HANDOFF_MS` | `250` | 保持长连接的请求在 `sending` 链中释放下一请求的等待窗口 [E: packages/client/src/solid/data.ts:411] |
+| `DELETED_SESSION_LIMIT` | `512` | 已删除会话记录上限 [E: packages/client/src/solid/data.ts:412] |
+| `connectTimeout` / `defaultReconnectDelay` | `2_000` / `1_000` | SSE 连接建立超时与默认重连间隔（ms）[E: packages/client/src/solid/connection.ts:33] |
+| `defaultIdleTimeout` | `45_000` | 静默断流检测阈值（服务端每 15s 发 keepalive）[E: packages/client/src/solid/connection.ts:26] [E: packages/client/src/solid/connection.ts:36] |
+| `foregroundIdleThreshold` | `20_000` | 浏览器类页面切回前台时判定半开连接的静默阈值 [E: packages/client/src/solid/connection.ts:39] |
 
-`sessionListQuery()` 会在 session directory filter disabled 时只传 `{ scope: "project" }`；如果有 worktree+directory，则传相对 worktree 的 `path`，用于按当前 subdirectory 过滤 session list。[E: packages/tui/src/context/sync.tsx:161] [E: packages/tui/src/context/sync.tsx:162] [E: packages/tui/src/context/sync.tsx:164] [E: packages/tui/src/context/sync.tsx:165] [E: packages/tui/src/context/sync.tsx:166] `listSessions()` 还会把 `start` 设为现在往前 30 天，所以 TUI session list 不是全量历史。[E: packages/tui/src/context/sync.tsx:170] [E: packages/tui/src/context/sync.tsx:172]
+## 控制流
 
-## SyncProvider event reducers
+### 1. SSE 连接与批处理（`createClientConnection`）
 
-1. `server.instance.disposed` 会重新 `bootstrap()`，用于 worker/server reload 后刷新全局 mirror。[E: packages/tui/src/context/sync.tsx:176] [E: packages/tui/src/context/sync.tsx:179]
-2. `permission.asked`/`permission.replied` 和 `question.asked`/`question.replied`/`question.rejected` 维护 per-session sorted-ish request arrays，使用 binary `search()` 按 request id 插入/替换/删除；若 permission mode 为 `auto`，`permission.asked` 会直接 `permission.reply({ reply: "once" })`，不入 store。[E: packages/tui/src/context/sync.tsx:41] [E: packages/tui/src/context/sync.tsx:196] [E: packages/tui/src/context/sync.tsx:198] [E: packages/tui/src/context/sync.tsx:199] [E: packages/tui/src/context/sync.tsx:227]
-3. `todo.updated`、`session.diff`、`session.status` 直接更新对应 session map。[E: packages/tui/src/context/sync.tsx:266] [E: packages/tui/src/context/sync.tsx:270] [E: packages/tui/src/context/sync.tsx:317]
-4. `session.updated` 按 session id 查找并 reconcile 或插入 `store.session`。[E: packages/tui/src/context/sync.tsx:274] [E: packages/tui/src/context/sync.tsx:288] [E: packages/tui/src/context/sync.tsx:294]
-5. `message.updated` 会 touch hydrating tracker、按 `messageKey`（`time.created + id`）二分插入/reconcile message，并把每个 session 的 visible messages 限制为最近 100 条；被 shift 掉的 oldest message 会删除对应 `part`。[E: packages/tui/src/context/sync.tsx:54] [E: packages/tui/src/context/sync.tsx:58] [E: packages/tui/src/context/sync.tsx:321] [E: packages/tui/src/context/sync.tsx:328] [E: packages/tui/src/context/sync.tsx:341] [E: packages/tui/src/context/sync.tsx:354]
-6. `message.part.delta` 把 delta append 到目标 part 的动态 field；`message.part.updated`/`removed` 分别 reconcile/删除 part。[E: packages/tui/src/context/sync.tsx:398] [E: packages/tui/src/context/sync.tsx:411] [E: packages/tui/src/context/sync.tsx:376] [E: packages/tui/src/context/sync.tsx:385] [E: packages/tui/src/context/sync.tsx:417] [E: packages/tui/src/context/sync.tsx:426]
-7. `lsp.updated` 触发 `sdk.client.lsp.status()` refresh；`vcs.branch.updated` 只在 event workspace 等于 current workspace 时更新 branch。[E: packages/tui/src/context/sync.tsx:433] [E: packages/tui/src/context/sync.tsx:439]
+1. 发起 `api.event.subscribe({ signal, onActivity: touch })`，校验首条事件必须是 `server.connected`，否则中止并重连 [E: packages/client/src/solid/connection.ts:99]。
+2. 每次收到任意字节（包括 keepalive 注释）都会调用 `touch()` 重置 `45s` 空闲看门狗 [E: packages/client/src/solid/connection.ts:89]。
+3. 非首条事件先推入 `pending` 队列，每 `flushInterval`（默认 `10ms`）在一个 SolidJS `batch()` 内批量派发给 `options.onEvent` [E: packages/client/src/solid/connection.ts:67]。
+4. 断连后若提供 `options.reconnect`（托管背景服务模式），先尝试重新发现/拉起服务并热替换 `ClientProvider` 闭包中的 `api`、`url`、`headers` 与 `persistentPty`；第 1 次重连成功取得新端点时会立即跳过等待重试 [E: packages/client/src/solid/connection.ts:167] [E: packages/tui/src/context/client.tsx:38]。
+5. 连接状态历史最多保留 `50` 条 `client.connection` 记录供调试面板读取 [E: packages/client/src/solid/connection.ts:35] [E: packages/client/src/solid/connection.ts:62]。
 
-## Bootstrap 两阶段
+### 2. 串行重验证与防竞态合并
 
-`bootstrap()` 先同步 project path/current project，然后发起 session list promise。[E: packages/tui/src/context/sync.tsx:454] [E: packages/tui/src/context/sync.tsx:455] blocking phase 等 provider config、provider list、agents、config、project，以及 `--continue` 情况下的 session list；这些成功后 batch 写入 provider/agent/config/session 等关键数据。[E: packages/tui/src/context/sync.tsx:458] [E: packages/tui/src/context/sync.tsx:477] [E: packages/tui/src/context/sync.tsx:505] [E: packages/tui/src/context/sync.tsx:513]
-
-blocking 成功后如果尚未 complete 就设为 `partial`，再并发加载 session list、console state、command、lsp、mcp、resource、formatter、session.status、provider.auth、vcs、workspace，全部完成后设 `complete`。[E: packages/tui/src/context/sync.tsx:517] [E: packages/tui/src/context/sync.tsx:520] [E: packages/tui/src/context/sync.tsx:537]
-
-`sync.session.sync(sessionID)` 有 full-sync guard 和 in-flight promise map；它一次加载 session info、最近 100 条 messages、todo、diff，hydrate 后 `infos.sort(compareMessage)`（creation time，并列比 id），再用 hydrating tracker 避免 SSE 已到的新 message/part 被 hydration 旧数据覆盖。[E: packages/tui/src/context/sync.tsx:595] [E: packages/tui/src/context/sync.tsx:597] [E: packages/tui/src/context/sync.tsx:601] [E: packages/tui/src/context/sync.tsx:603] [E: packages/tui/src/context/sync.tsx:614] [E: packages/tui/src/context/sync.tsx:624] [E: packages/tui/src/context/sync.tsx:636] [E: packages/tui/src/context/sync.tsx:660] 这保证 transcript 按 persisted creation time 排列，但不声明能消除全部 hydrate/SSE 竞态。[I]
-
-## DataProvider(V2 mirror)
-
-`DataProvider` 用 `LocationRef` 作为 location cache key，`locationKey(location)` 是 `JSON.stringify([directory, workspaceID])`。[E: packages/tui/src/context/data.tsx:50] [E: packages/tui/src/context/data.tsx:51] 它订阅 `session.next.*` events，把 agent/model switches、`session.next.prompted`、context updated、synthetic、shell started/ended、step started/ended/failed、text/reasoning/tool streaming events 转成 `SessionMessage[]` mutable store；`session.next.prompt.admitted` 是空分支。[E: packages/tui/src/context/data.tsx:124] [E: packages/tui/src/context/data.tsx:152] [E: packages/tui/src/context/data.tsx:165] [E: packages/tui/src/context/data.tsx:167] [E: packages/tui/src/context/data.tsx:177] [E: packages/tui/src/context/data.tsx:188] [E: packages/tui/src/context/data.tsx:200] [E: packages/tui/src/context/data.tsx:208] [E: packages/tui/src/context/data.tsx:224] [E: packages/tui/src/context/data.tsx:236] [E: packages/tui/src/context/data.tsx:245] [E: packages/tui/src/context/data.tsx:266] [E: packages/tui/src/context/data.tsx:306] [E: packages/tui/src/context/data.tsx:345]
-
-V2 location data refreshers 走 generated SDK 的 `v2.*` namespaces：`v2.agent.list`、`v2.command.list`、`v2.integration.list`、`v2.model.list`、`v2.provider.list`、`v2.reference.list`、`v2.skill.list`。[E: packages/tui/src/context/data.tsx:480] [E: packages/tui/src/context/data.tsx:490] [E: packages/tui/src/context/data.tsx:495] [E: packages/tui/src/context/data.tsx:500] [E: packages/tui/src/context/data.tsx:513] [E: packages/tui/src/context/data.tsx:523] [E: packages/tui/src/context/data.tsx:533] [E: packages/tui/src/context/data.tsx:543] `onMount` 会 `Promise.allSettled` refresh default location 的这些 lists，并把 failures 只写 console。[E: packages/tui/src/context/data.tsx:551] [E: packages/tui/src/context/data.tsx:555]
+- **`createSync()`**：按 key 追踪加载状态（`true` 已新鲜、`Pending` 进行中）。若读请求在飞行途中发生 `invalidate(key)`，仅把已启动（`started: true`）的条目置 `invalidated = true`，后续 `run()` 会串联在前一次 `promise` 之后执行，确保旧响应绝不会覆盖新响应 [E: packages/client/src/solid/data.ts:332]。
+- **`mergeAssistant()`**：当拉取快照与流式事件交错时，按 `tool:<id>` 或 `text:<ordinal>` / `reasoning:<ordinal>` 键逐 part 合并，保留更长的实时流文本或进行中的 tool metadata，同时不回退已完成状态 [E: packages/client/src/solid/data.ts:253]。
+- **乐观发送与串行链**：`outbox` 跟踪等待 durable echo 的乐观 inbox ID；`sessionOutbox` / `creating` 保证对新建会话发出的 `prompt()` 等待创建请求完成；`sending` 按会话串行化 `prompt`、`compact` 与带 `sequence` 标记的请求 [E: packages/client/src/solid/data.ts:592]。
+- **媒体引用与按需裁剪**：TUI `DataProvider` 仅给 transcript store 传入 `withMediaRefs(client.api)` 使媒体以 `media:<hash>` 存储，而插件与直调仍保留内联字节 [E: packages/tui/src/context/data.tsx:18]。当 `useTranscriptMedia()` 关闭时，`omitToolFileData` 把工具结果中的 `data:` URI 截空为 `data:<mime>;base64,` 以避免 V8 sliced string 锁住整张截图；重新开启时触发 `data.session.message.restoreFiles()` 回填 [E: packages/client/src/solid/data.ts:204] [E: packages/tui/src/context/data.tsx:26]。
 
 ## 设计动机与权衡
 
-`specs/tui-package.md` 要求 SDK state/event synchronization 和 route/prompt/session views 迁入 `packages/tui`，并把 SDK 设为 domain boundary。[E: specs/tui-package.md:352] [E: specs/tui-package.md:353] [E: specs/tui-package.md:348] 当前实现把 HTTP/SSE/event-source transport 抽象进 `SDKProvider`，把 V1 和 V2 read models 都留在 TUI-local Solid stores；这符合“local-only UI state stays in TUI package”的迁移原则。[I] [E: packages/tui/src/context/sdk.tsx:11] [E: packages/tui/src/context/sync.tsx:60] [E: packages/tui/src/context/data.tsx:58] [E: specs/tui-package.md:363]
+- **无全局后台轮询**：断连重连后 `createData` 只失效缓存，由当前活跃 UI 所有者（如会话路由、侧边栏）按需重新 `sync()`，避免大量历史标签页在重连瞬间掀起请求风暴 [E: packages/client/src/solid/data.ts:414]。
+- **150ms 突发防抖**：目录/模型/技能等 `catalogEvents`（`provider.updated`、`model.updated`、`agent.updated`、`command.updated`、`skill.updated`）频繁连续到达时，通过 `settle()` 合并为单次刷新 [E: packages/client/src/solid/data.ts:164] [E: packages/client/src/solid/data.ts:449]。
+- **断开的历史页保护**：`anchored` 集合区分“由分页读取或创建确立起点”的会话与“仅靠零散事件拼装”的会话；只有前者在刷新最新页时保留更早的历史页，并使用 `[20, 40, 140]` 递增窗口桥接缺口 [E: packages/client/src/solid/data.ts:96] [E: packages/client/src/solid/data.ts:498]。
 
 ## Gotcha
 
-- `SyncProvider` 与 `DataProvider` 不是互斥两代内核；当前 root 同时挂载二者，Session route 主要读 `SyncProvider`，autocomplete/V2 surfaces 可读 `DataProvider`。[E: packages/tui/src/app.tsx:307] [E: packages/tui/src/app.tsx:308] [E: packages/tui/src/routes/session/index.tsx:188] [E: packages/tui/src/component/prompt/autocomplete.tsx:90]
-- `SDKProvider` 的 retry loop 自己做 exponential backoff，上限 30000ms；`sdk.global.event` 传 `sseMaxRetryAttempts: 0` 表示 provider-level retry 关闭，由 TUI loop 接管。[E: packages/tui/src/context/sdk.tsx:52] [E: packages/tui/src/context/sdk.tsx:93] [E: packages/tui/src/context/sdk.tsx:113]
+- `omitFileData()` 刻意用 `` `data:${item.mime};base64,` `` 重新拼接空字符串而不是 `.slice()`，因为 V8 sliced string 会让原大 base64 字符串继续驻留堆内存 [E: packages/client/src/solid/data.ts:204]。
+- `global` MCP elicitation 表单暂未绑定真实会话 ID，`FormWithLocation` 必须额外附带 `event.location` 并在取消/提交时附带 `x-opencode-directory` 请求头 [E: packages/client/src/solid/data.ts:103] [E: packages/client/src/solid/data.ts:314]。
+- `session.title.generate()` 在调用 `session.update({ sessionID, title: "" })` 后主动 `invalidate` 并 `sync`，以防 HTTP 响应先于重命名事件到达导致 shimmer 状态提前闪烁 [E: packages/tui/src/context/data.tsx:52]。
 
 ## Sources
 
-- `packages/tui/src/context/sdk.tsx`
-- `packages/tui/src/context/event.ts`
-- `packages/tui/src/context/sync.tsx`
+- `packages/client/src/solid/index.ts`
+- `packages/client/src/solid/connection.ts`
+- `packages/client/src/solid/data.ts`
+- `packages/client/src/solid/retention.ts`
+- `packages/client/src/solid/usage.ts`
+- `packages/client/src/solid/pty.ts`
+- `packages/tui/src/context/client.tsx`
 - `packages/tui/src/context/data.tsx`
-- `packages/tui/src/app.tsx`
-- `packages/tui/src/routes/session/index.tsx`
-- `packages/tui/src/component/prompt/autocomplete.tsx`
-- `specs/tui-package.md`
+- `packages/tui/src/context/location.tsx`
 
 ## 相关
 
-- `tui.architecture`：root provider stack 和 SDK boundary。
-- `sdk.overview`：generated SDK/client 的更大上下文。
+- [tui.architecture](./architecture.md)
+- [tui.session-screen](./session-screen.md)
+- [spine.v2-event-sourcing](../../spine/v2-event-sourcing.md)
+- [server-api.overview](../../surface/server-api/overview.md)
+- [sdk.overview](../../surface/sdk/overview.md)
+- [ref.events](../../reference/events.md)
+- [tui.cli-rs](./cli-rs.md)

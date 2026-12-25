@@ -10,7 +10,7 @@ import { execSync } from "node:child_process"
 
 const WIKI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const NODE_DIRS = ["spine", "surface", "subsystems", "reference"]
-const SYNC_KEYS = ["source", "related", "status", "evidence", "updated", "symbols"]
+const SYNC_KEYS = ["title", "kind", "tier", "v", "path", "source", "related", "status", "evidence", "updated", "symbols"]
 const NODE_KEY_ORDER = ["id", "title", "kind", "tier", "v", "path", "source", "symbols", "related", "evidence", "status", "updated"]
 
 function stripQuotes(s) { return s.replace(/^["']/, "").replace(/["']$/, "") }
@@ -65,8 +65,13 @@ function emit(idx) {
 
 const idx = JSON.parse(fs.readFileSync(path.join(WIKI, "index.json"), "utf8"))
 const byId = new Map(idx.nodes.map((n) => [n.id, n]))
-let updated = 0, added = 0
+const seenIdsOnDisk = new Set()
+let updated = 0, added = 0, topChanged = false
 const issues = []
+
+let sha = ""
+try { sha = execSync(`git -C "${path.resolve(WIKI, "../../../opencode")}" rev-parse --short=10 HEAD`, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() } catch {}
+if (sha && idx.updated !== sha) { idx.updated = sha; topChanged = true }
 
 for (const dir of NODE_DIRS) {
   for (const file of walk(path.join(WIKI, dir))) {
@@ -74,10 +79,12 @@ for (const dir of NODE_DIRS) {
     const fm = parseFrontmatter(fs.readFileSync(file, "utf8"))
     if (!fm || !fm.id) { issues.push(`无 frontmatter/id: ${rel}`); continue }
     if (fm.path && fm.path !== rel) issues.push(`frontmatter path "${fm.path}" ≠ 实际 ${rel}`)
+    seenIdsOnDisk.add(fm.id)
     const existing = byId.get(fm.id)
     if (existing) {
       let changed = false
-      for (const k of SYNC_KEYS) if (fm[k] !== undefined && !eq(existing[k], fm[k])) { existing[k] = fm[k]; changed = true }
+      if (existing.path !== rel) { existing.path = rel; changed = true }
+      for (const k of SYNC_KEYS) if (k !== "path" && fm[k] !== undefined && !eq(existing[k], fm[k])) { existing[k] = fm[k]; changed = true }
       if (changed) updated++
     } else {
       const n = { id: fm.id, title: fm.title || fm.id, kind: fm.kind, tier: fm.tier, v: fm.v, path: rel,
@@ -93,8 +100,6 @@ const stagingDir = path.join(WIKI, "_staging")
 const stage = fs.existsSync(stagingDir) ? fs.readdirSync(stagingDir).filter((f) => /^uncertainty-.*\.md$/.test(f)).sort() : []
 let uncertaintyWritten = false
 if (stage.length) {
-  let sha = ""
-  try { sha = execSync(`git -C "${path.resolve(WIKI, "../../../opencode")}" rev-parse --short=10 HEAD`, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() } catch {}
   const fmLines = [
     "---", "id: ref.uncertainty", "title: 不确定项日志([U] 汇总)", "kind: reference", "tier: T3", "v: na",
     "source: []", "symbols: []", "related: []", "evidence: unknown", "status: verified",
@@ -104,10 +109,15 @@ if (stage.length) {
   for (const f of stage) out += `## ${f.replace(/^uncertainty-/, "").replace(/\.md$/, "")}\n\n${fs.readFileSync(path.join(stagingDir, f), "utf8").trim()}\n\n`
   const dest = path.join(WIKI, "reference", "uncertainty.md")
   if (!fs.existsSync(dest) || fs.readFileSync(dest, "utf8") !== out) { fs.writeFileSync(dest, out); uncertaintyWritten = true }
+  seenIdsOnDisk.add("ref.uncertainty")
 }
 
-if (updated || added) fs.writeFileSync(path.join(WIKI, "index.json"), emit(idx))
+const beforeLen = idx.nodes.length
+idx.nodes = idx.nodes.filter((n) => seenIdsOnDisk.has(n.id))
+const removed = beforeLen - idx.nodes.length
+
+if (updated || added || removed || topChanged) fs.writeFileSync(path.join(WIKI, "index.json"), emit(idx))
 
 for (const i of issues) console.log(`⚠ ${i}`)
-console.log(`reconcile: ${updated} 节点更新, ${added} 新节点登记${uncertaintyWritten ? ", uncertainty.md 已重建" : ""}${stage.length ? ` (合并 ${stage.length} 个 _staging 文件)` : ""}`)
+console.log(`reconcile: ${updated} 节点更新, ${added} 新节点登记, ${removed} 节点移除${topChanged ? `, 顶层 updated→${sha}` : ""}${uncertaintyWritten ? ", uncertainty.md 已重建" : ""}${stage.length ? ` (合并 ${stage.length} 个 _staging 文件)` : ""}`)
 console.log(`index.json 现有 ${idx.nodes.length} 节点 · ${idx.nodes.filter((n) => n.status === "verified").length} verified / ${idx.nodes.filter((n) => n.status === "planned").length} planned`)

@@ -1,132 +1,166 @@
 ---
 id: ref.tool-interface
-title: Tool Interface Reference
+title: 工具接口参考（Tool.Info / ToolEditor / Schema 编解码）
 kind: reference
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/opencode/src/tool/tool.ts
-  - packages/opencode/src/tool/truncate.ts
-  - packages/core/src/tool/tool.ts
-  - packages/core/src/tool/registry.ts
-  - packages/core/src/tool/AGENTS.md
-  - specs/v2/tools.md
-status: verified
-updated: 7945de2089
-evidence: explicit
+  - packages/schema/src/tool.ts
+  - packages/plugin/src/effect/tool.ts
+  - packages/plugin/src/promise/tool.ts
+  - packages/core/src/tool.ts
+  - packages/core/src/tool/runtime.ts
+  - packages/codemode/src/codemode/tool.ts
+  - packages/ai/src/schema/errors.ts
 symbols:
+  - Tool.Info
   - Tool.Context
-  - Tool.Def
-  - Tool.ExecuteResult
-  - Tool.Definition
-  - Tool.make
-  - Tool.withPermission
+  - Tool.Calls
+  - Tool.Options
+  - Tool.Result
+  - Tool.Content
+  - Tool.TextContent
+  - Tool.FileContent
+  - Tool.Freeform
+  - Tool.Namespace
+  - Tool.Error
+  - Tool.RegistrationError
+  - Tool.idempotent
+  - Tool.durable
+  - Tool.isIdempotent
+  - Tool.durablePhases
+  - Tool.CallID
+  - Tool.Editor
+  - ToolEditor
+  - ToolContext
+  - ToolHooks
+  - ToolFailures
+  - ToolDomain
+  - ToolFailure
+  - CodeMode.Tool.make
 related:
-  - subsys.tools.v1
   - subsys.tools.v2
+  - subsys.tools.codemode
+  - subsys.tools.input-repair-policy
+  - ref.tool-wire-protocol
+  - ref.tool-catalog
+  - plugin-api.v2-hooks
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-# Tool Interface Reference
+> 本页汇总 OpenCode 2.x 的工具定义契约：Core 与插件作者通过 `@opencode/schema/tool` 的 `Tool.Info` 与 `@opencode/plugin` 的 `ToolEditor.add(...)` 注册工具（注意：`b1bb6ba41f` 的 `@opencode/schema/tool` 和 `@opencode/plugin` **不存在** `Tool.make`；`Tool.make` 仅存在于 `@opencode/codemode` 的 `packages/codemode/src/codemode/tool.ts`）。
 
-本节点对照 SST opencode 两代本地工具接口。V1 是 `packages/opencode/src/tool/tool.ts` 的 `Def/Context/ExecuteResult`，服务于当前活跑的 Vercel AI SDK session loop；V2 是 `packages/core/src/tool/tool.ts` 的 `Definition/Tool.make/Context`，服务于 Effect-native durable runner 和 tool settlement。V1 与 V2 的字段名、权限位置、输出截断边界都不同，迁移时不能按同名概念直接套用。
+## 能回答的问题
 
-## V1
+- Core、`@opencode/plugin/effect`、`@opencode/plugin/promise` 与 `@opencode/codemode` 四处的工具构造/注册接口分别是什么？
+- `Tool.Context`、`Tool.Info`、`Tool.Options`、`Tool.Result` 与 `Tool.Freeform` 有哪些完整字段？
+- `Tool.Error` 与 `ToolFailure` 的关系是什么？`Tool.idempotent` 与 `Tool.durable` 如何工作？
+- Effect Schema、Standard Schema V1（含 Standard JSON Schema V1）、Zod v4 与原始 JSON Schema 在输入/输出校验与 JSON Schema 转换时各有何行为？
 
-V1 工具定义是一个带公开字段的对象：`id`、静态 `description`、Effect `parameters` schema、可选 `jsonSchema`、`execute`、可选 `formatValidationError` 全部在 `Def` 类型上暴露。[E: packages/opencode/src/tool/tool.ts:55] [E: packages/opencode/src/tool/tool.ts:59] [E: packages/opencode/src/tool/tool.ts:64]
+## 1. 构造与注册 API 辨析
 
-### V1 字段总表
+| 包 / 路径 | API | 说明 |
+|---|---|---|
+| `@opencode/schema/tool`（`packages/schema/src/tool.ts`） | 普通 `Tool.Info` 对象 + `Tool.idempotent` / `Tool.durable` | **无 `Tool.make`**；定义 Core 与插件共享的工具结构 [E: packages/schema/src/tool.ts:147-161] [E: packages/schema/src/tool.ts:201-229] |
+| `@opencode/plugin/effect/tool`（`packages/plugin/src/effect/tool.ts`） | `ToolEditor.add(tool: Tool.Info<...>)` | `execute` 返回 `Effect.Effect<Result<Output>, Tool.Error>`；`execute.before` 允许失败为 `Tool.Error`，`execute.after` 失败类型为 `never` [E: packages/plugin/src/effect/tool.ts:8-68] |
+| `@opencode/plugin/promise/tool`（`packages/plugin/src/promise/tool.ts`） | `ToolEditor.add(tool: Info<...>)` | `execute` 返回 `Promise<Tool.Result<...>>`；`ToolContext` 将 `progress` 改为 `Promise<void>` 并把 `cancel` 换为惰性 `signal: AbortSignal`（读取或展开即启用协同停止）[E: packages/plugin/src/promise/tool.ts:11-31] |
+| `@opencode/codemode`（`packages/codemode/src/codemode/tool.ts`） | `Tool.make(options)` | 仅用于向独立 `CodeMode` 沙箱注册工具，产出带 `_tag: "CodeModeTool"` 的对象 [E: packages/codemode/src/codemode/tool.ts:183-191] |
+| `@opencode/ai/effect`（`packages/ai/src/tool.ts`） | `tool(config)` | 仅用于 LLM SDK 协议层工具定义与 `ai.loop` 调度，见 [工具线协议参考](./tool-wire-protocol.md) [E: packages/ai/src/tool.ts:221-224] |
 
-| 实体 | 字段 | 类型/形状 | 语义 |
-| --- | --- | --- | --- |
-| `DynamicDescription` | function | `(agent: Agent.Info) => Effect.Effect<string>` | 文件里保留的遗留动态描述类型；当前 `Def.description` 字段本身是 `string`。[E: packages/opencode/src/tool/tool.ts:16] [E: packages/opencode/src/tool/tool.ts:60] |
-| `Context` | `sessionID` | `SessionID` | 当前 V1 session ID，由 runner 注入给 tool executor。[E: packages/opencode/src/tool/tool.ts:36] [E: packages/opencode/src/tool/tool.ts:37] |
-| `Context` | `messageID` | `MessageID` | 发起 tool call 的 message ID；注意文件名 `message-v2.ts` 是 V1 与 AI SDK 消息转换层，不等于 V2 core。[E: packages/opencode/src/tool/tool.ts:38] |
-| `Context` | `agent` | `string` | 当前 agent 名称或 ID，供权限与描述逻辑使用。[E: packages/opencode/src/tool/tool.ts:39] |
-| `Context` | `abort` | `AbortSignal` | V1 工具用 AbortSignal 接收取消，而 V2 工具依赖 Effect interruption。[E: packages/opencode/src/tool/tool.ts:40] |
-| `Context` | `callID?` | `string` | 可选 tool call ID，V1 不把它放进强制字段。[E: packages/opencode/src/tool/tool.ts:41] |
-| `Context` | `extra?` | `Record<string, unknown>` | V1 工具可通过 `extra` 携带 runner 专用能力；`task` 工具用它取 `promptOps`。[E: packages/opencode/src/tool/tool.ts:42] [E: packages/opencode/src/tool/task.ts:197] |
-| `Context` | `messages` | `SessionV1.WithParts[]` | 当前消息视图直接传给工具，V2 context 不携带消息数组。[E: packages/opencode/src/tool/tool.ts:43] |
-| `Context` | `metadata` | `(input: { title?: string; metadata?: M }) => Effect.Effect<void>` | 工具执行中可上报中间 title/metadata；返回 Effect，不是同步 void callback。[E: packages/opencode/src/tool/tool.ts:44] |
-| `Context` | `ask` | permission ask callback | V1 叶子工具直接调用 `ask` 发起权限请求。[E: packages/opencode/src/tool/tool.ts:45] |
-| `ExecuteResult` | `title` | `string` | 面向 transcript/UI 的短标题。[E: packages/opencode/src/tool/tool.ts:48] [E: packages/opencode/src/tool/tool.ts:49] |
-| `ExecuteResult` | `metadata` | `Record<string, any>` | 工具结构化元数据；V1 截断层会向 metadata 追加 `truncated` 与 `outputPath`。[E: packages/opencode/src/tool/tool.ts:50] [E: packages/opencode/src/tool/tool.ts:139] |
-| `ExecuteResult` | `output` | `string` | V1 tool 的模型可见主体输出是字符串。[E: packages/opencode/src/tool/tool.ts:51] |
-| `ExecuteResult` | `attachments?` | `Omit<SessionV1.FilePart, "id" \| "sessionID" \| "messageID">[]` | V1 tool 可返回文件 attachments，但不携带 session/message identity 字段。[E: packages/opencode/src/tool/tool.ts:52] |
-| `Def` | `parameters` | `Schema.Schema<Parameters>` | Effect schema 是校验和 JSON schema 转换的源 schema。[E: packages/opencode/src/tool/tool.ts:61] |
-| `Def` | `jsonSchema?` | `JSONSchema7` | 工具可以提供覆盖 schema；registry 在 plugin tool 或特殊转换后使用它。[E: packages/opencode/src/tool/tool.ts:62] [E: packages/opencode/src/tool/registry.ts:320] |
-| `Def` | `execute` | `(parameters, ctx) => Effect<ExecuteResult>` | V1 executor 返回 `ExecuteResult`，不是 V2 的 typed domain output。[E: packages/opencode/src/tool/tool.ts:63] |
+## 2. 核心类型字段表（`@opencode/schema/tool`）
 
-### V1 执行包装控制流
+### `Tool.Info`
 
-1. `Tool.define` 在 service 构造时捕获 `Truncate.Service` 与 `Agent.Service`，然后返回 `Info { id, init }`。[E: packages/opencode/src/tool/tool.ts:151] [E: packages/opencode/src/tool/tool.ts:163] [E: packages/opencode/src/tool/tool.ts:164]
-2. `Tool.wrap` 初始化 tool info 后，用 `Schema.decodeUnknownEffect` 编译参数 decoder。[E: packages/opencode/src/tool/tool.ts:107] [E: packages/opencode/src/tool/tool.ts:111]
-3. wrapper 在真正执行前 decode 原始参数；decode 失败会变成 `InvalidArgumentsError`，并可由 `formatValidationError` 改写错误消息。[E: packages/opencode/src/tool/tool.ts:121] [E: packages/opencode/src/tool/tool.ts:126]
-4. 原始 `execute` 返回后，如果 `result.metadata.truncated` 已经存在，V1 wrapper 原样返回，表示 leaf tool 自己已经处理 truncation metadata。[E: packages/opencode/src/tool/tool.ts:130] [E: packages/opencode/src/tool/tool.ts:131]
-5. 否则 wrapper 调用 `Truncate.Interface.output` 对 `output` 做通用截断，并把 `truncated/outputPath` 写回 metadata。[E: packages/opencode/src/tool/tool.ts:135] [E: packages/opencode/src/tool/tool.ts:139] [E: packages/opencode/src/tool/truncate.ts:39]
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 | 工具本地名；`normalizedName` 把非 `[a-zA-Z0-9_-]` 替换为 `_` [E: packages/schema/src/tool.ts:153] [E: packages/core/src/tool/runtime.ts:407] |
+| `input` | `ValueSchema<any>` | 是 | `Schema.Codec<A, any> \| StandardSchemaV1<any, A> \| JsonSchema.JsonSchema`；JS 插件留空时 `commit` 兜底为 `{}` [E: packages/schema/src/tool.ts:97] [E: packages/core/src/tool.ts:909] |
+| `freeform` | `Freeform` | 否 | 单个必填字符串参数的原始文本线编码：`{ type: "text" \| "regex" \| "lark", field?, pattern?, grammar? }` [E: packages/schema/src/tool.ts:20-24] |
+| `description` | `string` | 是 | 模型可见描述 [E: packages/schema/src/tool.ts:156] |
+| `execute` | `Execute \| Idempotent \| Durable` | 是 | `(input, context) => Effect.Effect<Result, Tool.Error>` 或经 `Tool.idempotent` / `Tool.durable` 包装 [E: packages/schema/src/tool.ts:158] [E: packages/schema/src/tool.ts:164-196] |
+| `output` | `Output` | 否 | Code Mode 接收的结构化机器输出 schema；省略时返回结果不可含 `output` 键 [E: packages/schema/src/tool.ts:159] [E: packages/core/src/tool/runtime.ts:67-80] |
+| `options` | `Options<CMInput, CMOutput>` | 否 | 命名空间、权限动作与 Code Mode 配置 [E: packages/schema/src/tool.ts:160] |
 
-### V1 设计含义
+### `Tool.Options`
 
-V1 的权限、消息访问和输出截断都靠 `Context` 或 wrapper glue 拼装：工具 leaf 拿到 `ask(...)` 自行发权限请求，输出以 string 为中心，wrapper 再统一调用 `truncate.output` 追加截断 metadata。[E: packages/opencode/src/tool/tool.ts:45] [E: packages/opencode/src/tool/tool.ts:135] 这使 V1 tool registry 能兼容 plugin tool、Zod 参数、legacy JSON schema 和内置工具，但每个 leaf 可以形成局部约定。[E: packages/opencode/src/tool/registry.ts:130] [E: packages/opencode/src/tool/registry.ts:133] [E: packages/opencode/src/tool/registry.ts:388]
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `namespace` | `string` | `undefined` | 点分命名空间（如 `opencode.session`）；直调名压平为 `<ns>_<name>`，Code Mode 路径为 `tools.<ns>.<name>` [E: packages/schema/src/tool.ts:78] [E: packages/core/src/tool/runtime.ts:409-412] |
+| `permission` | `string` | 有效工具名 | 仅用于 `Tool.snapshot` 整工具目录过滤（如 `edit`/`write`/`patch` 共享 `"edit"`）[E: packages/schema/src/tool.ts:79] [E: packages/core/src/tool.ts:635] |
+| `codemode` | `boolean \| { pinned?, description?, input?, output?, idempotent? }` | `true`（未设或非 `false`） | `false` 保持直调；对象形式可单独覆盖 Code Mode 下的描述/schema、置顶展示或声明幂等（不可与 `Tool.durable` 同用）[E: packages/schema/src/tool.ts:80-92] [E: packages/core/src/tool.ts:970-984] |
+| `pinned` | `boolean`（`@deprecated`） | `false` | 已弃用，请改用 `codemode.pinned` [E: packages/schema/src/tool.ts:94] |
 
-## V2
+### `Tool.Context` 与 `Tool.Calls`
 
-V2 工具定义是 opaque `Definition<Input, Output>`；构造入口是 `Tool.make({ description, input, output, structured?, toStructuredOutput?, execute, toModelOutput? })`，而 codecs、executor 和模型定义派生都藏在 module-private `WeakMap` runtime 里。[E: packages/core/src/tool/tool.ts:20] [E: packages/core/src/tool/tool.ts:40] [E: packages/core/src/tool/tool.ts:69]
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `sessionID` | `Session.ID` | 发起调用的会话 ID [E: packages/schema/src/tool.ts:40] |
+| `agent` | `Agent.ID` | 发起调用的 Agent ID [E: packages/schema/src/tool.ts:41] |
+| `messageID` | `SessionMessage.ID` | 承载该调用的 assistant 消息 ID [E: packages/schema/src/tool.ts:42] |
+| `id` | `Tool.CallID` | 品牌化字符串 `Schema.brand("Tool.CallID")` [E: packages/schema/src/tool.ts:31] [E: packages/schema/src/tool.ts:43] |
+| `progress` | `(update: Metadata) => Effect.Effect<void>` | 上报运行中 Compact JSON 进度更新 [E: packages/schema/src/tool.ts:44] |
+| `cancel` | `Effect.Effect<void>`（可选） | 用户要求停止时完成；监听它的工具可协同收尾，否则直接被 interrupt [E: packages/schema/src/tool.ts:49] |
+| `codemode` | `boolean`（可选） | 在 Code Mode（`execute`）内部调用时为 `true` [E: packages/schema/src/tool.ts:51] |
+| `automation` | `{ readonly id: Automation.ID }`（可选） | 由自动化脚本发起时提供，要求工具在本次调用内结束 [E: packages/schema/src/tool.ts:56] |
+| `tool` | `Tool.Calls`（`{ call: (name, input) => Effect.Effect<Result, Tool.Error> }`） | 在同一请求可达工具集合内发起嵌套调用，权限弹窗挂到父调用上 [E: packages/schema/src/tool.ts:58-66] |
 
-### V2 字段总表
+### `Tool.Result`、`Tool.Content` 与错误类型
 
-| 实体 | 字段 | 类型/形状 | 语义 |
-| --- | --- | --- | --- |
-| `Context` | `sessionID` | `Session.ID` | durable session identity，runner 传入，registry 不推断。[E: packages/core/src/tool/tool.ts:9] [E: specs/v2/tools.md:48] |
-| `Context` | `agent` | `Agent.ID` | provider turn 的有效 agent；权限 leaf 用它构造 policy 输入。[E: packages/core/src/tool/tool.ts:10] |
-| `Context` | `assistantMessageID` | `Session.MessageID` | 包含 tool call 的 assistant message durable ID。[E: packages/core/src/tool/tool.ts:12] [E: specs/v2/tools.md:43] |
-| `Context` | `toolCallID` | `string` | 当前 tool call ID；core Context 字段是 string，不是 branded `ToolCall.ID`。[E: packages/core/src/tool/tool.ts:13] |
-| `Config` | `description` | `string` | 静态模型说明；V2 当前 constructor 不接受 V1 式 dynamic description。[E: packages/core/src/tool/tool.ts:45] |
-| `Config` | `input` | `Schema.Codec` | decode provider input 的 codec；invalid input 不调用 executor。[E: packages/core/src/tool/tool.ts:46] [E: specs/v2/tools.md:147] |
-| `Config` | `output` | `Schema.Codec` | encode executor 返回值的 codec；invalid output 不产生 success settlement。[E: packages/core/src/tool/tool.ts:47] [E: packages/core/src/tool/tool.ts:97] |
-| `Config` | `structured?` / `toStructuredOutput?` | optional structured codec/projection | 可把 encoded domain output 投影成 provider-facing structured output；未提供时 structured 与 encoded output 相同。[E: packages/core/src/tool/tool.ts:48] [E: packages/core/src/tool/tool.ts:99] |
-| `Config` | `execute` | `(decodedInput, Context) => Effect<Output, ToolFailure>` | leaf executor 只负责 domain output 和 expected model-visible failure。[E: packages/core/src/tool/tool.ts:53] [E: packages/core/src/tool/tool.ts:56] |
-| `Config` | `toModelOutput?` | pure projection callback | 把 encoded output 投影为 text/file content；缺省时 string output 才自动转 text content。[E: packages/core/src/tool/tool.ts:57] [E: packages/core/src/tool/tool.ts:125] |
-| `Runtime` | `permission?` | `string` | 内部 visibility filtering hint；不是 public `Tool.make` 字段。[E: packages/core/src/tool/tool.ts:64] [E: packages/core/src/tool/AGENTS.md:45] |
-| `Runtime` | `definition` | `(name) => ToolDefinition` | 根据 registration name 派生 provider-facing definition。[E: packages/core/src/tool/tool.ts:65] |
-| `Runtime` | `settle` | `(call, context) => Effect<ToolOutput, ToolFailure>` | registry 调用的统一 settlement 边界。[E: packages/core/src/tool/tool.ts:66] |
-| `Content` | union | text/file | V2 projection content 支持 text 与 file 两类本地内容。[E: packages/core/src/tool/tool.ts:36] [E: packages/core/src/tool/tool.ts:38] |
+| 类型 / 函数 | 定义 | 说明 |
+|---|---|---|
+| `Tool.TextContent` | `{ type: "text", text: string }` | 文本内容块 [E: packages/schema/src/tool.ts:122-125] |
+| `Tool.FileContent` | `{ type: "file", uri: string, mime: string, name?: string }` | 文件/媒体内容块 [E: packages/schema/src/tool.ts:128-133] |
+| `Tool.Content` | `TextContent \| FileContent` | 带 `type` 标签联合 [E: packages/schema/src/tool.ts:136-138] |
+| `Tool.Result` | `{ output?, content?: string \| Content[], metadata?: Metadata }` | 缺省 `content` 时用 `stringify(output)` 生成单条文本块 [E: packages/schema/src/tool.ts:141-144] [E: packages/core/src/tool/runtime.ts:392-395] |
+| `Tool.Error` | `Schema.TaggedError("Tool.Error", { message, error?, metadata? })` | 预期模型可见失败；Core 规范错误类型 [E: packages/schema/src/tool.ts:116-119] |
+| `ToolFailure` | `export class ToolFailure extends Tool.Error {}` | `@opencode/ai` 导出的别名子类，与 `Tool.Error` 同 tag `"Tool.Error"` [E: packages/ai/src/schema/errors.ts:411] |
+| `Tool.RegistrationError` | `Schema.TaggedError("Tool.RegistrationError", { name, message })` | 注册期名称/命名空间/schema 非法错误 [E: packages/schema/src/tool.ts:34-36] |
+| `Tool.idempotent(fn)` | 附加 `Symbol.for("@opencode/Tool/idempotent")` | 标记可在 Code Mode suspend 时中断并在 resume 时同 key 重跑；与 `durable` 互斥 [E: packages/schema/src/tool.ts:169] [E: packages/schema/src/tool.ts:201-204] |
+| `Tool.durable({ start, wait, cancel })` | 附加 `Symbol.for("@opencode/Tool/durable")` | 直调在 `uninterruptibleMask` 内顺序跑 `start` → `wait`（失败/中断则 `cancel`）；Code Mode 下跨 suspend 持久化 `Data` [E: packages/schema/src/tool.ts:170] [E: packages/schema/src/tool.ts:212-229] |
 
-### V2 执行包装控制流
+## 3. `ToolEditor`（Core / Effect 插件 / Promise 插件）
 
-1. `Tool.make` 冻结 opaque value，并把 runtime 放入 `WeakMap`，所以外部不能读取 codecs 或 executor。[E: packages/core/src/tool/tool.ts:76] [E: packages/core/src/tool/tool.ts:78]
-2. `runtime.definition(name)` 把 registration name、description、input JSON schema、structured/output JSON schema 生成 `ToolDefinition` 并缓存。[E: packages/core/src/tool/tool.ts:79] [E: packages/core/src/tool/tool.ts:86]
-3. `settle` 使用 `Schema.decodeUnknownEffect` 解码 provider input；失败映射为 `ToolFailure("Invalid tool input: ...")`。[E: packages/core/src/tool/tool.ts:92] [E: packages/core/src/tool/tool.ts:93]
-4. executor 返回的 domain output 立即用 output codec encode；encode 失败映射为 `ToolFailure("Tool returned an invalid value for its output schema: ...")`。[E: packages/core/src/tool/tool.ts:95] [E: packages/core/src/tool/tool.ts:97] [E: packages/core/src/tool/tool.ts:107]
-5. 如果配置了 `toModelOutput`，V2 用 projection 的 content；否则只有 encoded string 自动投影成 text content，structured output 由 structured codec/projection 单独产生。[E: packages/core/src/tool/tool.ts:113] [E: packages/core/src/tool/tool.ts:116] [E: packages/core/src/tool/tool.ts:125]
-6. `ToolRegistry.settle` 再做 effective registration lookup、stale check、generic output bounding，并把 `outputPaths` 交给 runner 持久化。[E: packages/core/src/tool/registry.ts:50] [E: packages/core/src/tool/registry.ts:75] [E: packages/core/src/tool/registry.ts:79]
+`ToolEditor` 在 Core（`packages/core/src/tool.ts`）、Effect 插件（`packages/plugin/src/effect/tool.ts`）与 Promise 插件（`packages/plugin/src/promise/tool.ts`）提供完全一致的 6 个同步编辑方法 [E: packages/core/src/tool.ts:71-84] [E: packages/plugin/src/effect/tool.ts:8-22] [E: packages/plugin/src/promise/tool.ts:34-48]：
 
-### V2 设计含义
+- `list()`: 返回当前重放态的 `readonly (Info & { readonly id: string })[]`。
+- `get(id)`: 按有效名查找。
+- `namespace({ name, description })`: 注册命名空间描述（段匹配 `/^[A-Za-z0-9_-]+$/`）。
+- `add(tool)`: 以 `effectiveName(tool)` 添加或覆盖工具。
+- `update(id, fn)`: 原地克隆 `options` 并执行变更；忽略不存在的 `id`，且锁定 `name`、`id` 与 `options.namespace`。
+- `remove(id)`: 删除有效名对应的工具及其预编译 `ToolDefinition`。
 
-V2 设计要求一个 opaque tool type、一个 executor、codec boundary、scoped registration 和 stale rejection；spec 明确说 `Tool.Definition` 的 schemas/executor 不是 public fields，registry 私下派生模型 definition 与解释 invocations。[E: specs/v2/tools.md:31] V2 leaf 不接收 `ask` helper；trusted built-ins 捕获 `PermissionV2.Service`，自己按 canonical invocation context 构造 permission source。[E: packages/core/src/tool/AGENTS.md:18] [E: packages/core/src/tool/AGENTS.md:28] Registry 不拥有 execution authorization，它只用 internal permission action 做 whole-tool definition filtering。[E: packages/core/src/tool/AGENTS.md:45]
+`ToolHooks` 暴露 `execute.before`（可改写 `event.tool` 与 `event.input`）和 `execute.after`（`status: "completed"` 可改写 `event.result`，`status: "error"` 可改写 `event.error`）[E: packages/plugin/src/effect/tool.ts:26-52]。`ToolDomain` 额外提供 `transform`、`reload()`、`list()` 与 `hook` [E: packages/plugin/src/effect/tool.ts:64-68]。
 
-## V1 / V2 迁移对照
+## 4. Schema 编解码矩阵（`packages/core/src/tool/runtime.ts`）
 
-| 维度 | V1 `packages/opencode/src/tool/tool.ts` | V2 `packages/core/src/tool/tool.ts` |
-| --- | --- | --- |
-| 公开定义 | `Def` 公开 `id/description/parameters/jsonSchema/execute`。[E: packages/opencode/src/tool/tool.ts:55] | `Definition` opaque，runtime 藏在 WeakMap。[E: packages/core/src/tool/tool.ts:20] [E: packages/core/src/tool/tool.ts:69] |
-| 命名 | `Def.id` 是 tool 自身字段。[E: packages/opencode/src/tool/tool.ts:59] | registration record key 是 effective model-facing name；tool value 本身没有 intrinsic name。[E: specs/v2/tools.md:56] [E: specs/v2/tools.md:67] |
-| 输入 schema | Effect schema plus optional JSON schema override。[E: packages/opencode/src/tool/tool.ts:61] [E: packages/opencode/src/tool/tool.ts:62] | input codec 是 constructor 字段，JSON schema 从 codec 私下派生。[E: packages/core/src/tool/tool.ts:46] [E: packages/core/src/tool/tool.ts:158] |
-| 输出 | `ExecuteResult.output` 是 string，attachments 可选。[E: packages/opencode/src/tool/tool.ts:51] [E: packages/opencode/src/tool/tool.ts:52] | executor 返回 typed output；model-facing structured/content 由 settlement 投影。[E: packages/core/src/tool/tool.ts:95] [E: packages/core/src/tool/tool.ts:113] |
-| 权限 | leaf 经 `ctx.ask(...)` 请求 V1 permission。[E: packages/opencode/src/tool/tool.ts:45] | leaf 捕获 `PermissionV2.Service`，registry 不注入 permission helper。[E: specs/v2/tools.md:131] |
-| 截断 | `Tool.wrap` 调用 `truncate.output`，把 `truncated/outputPath` 写进 metadata。[E: packages/opencode/src/tool/tool.ts:135] [E: packages/opencode/src/tool/tool.ts:139] [E: packages/opencode/src/tool/truncate.ts:39] | Registry settlement 是唯一 generic model-output bounding 边界，domain output 不携带 retention bookkeeping。[E: packages/core/src/tool/AGENTS.md:51] [E: specs/v2/tools.md:155] |
-| 取消 | `Context.abort` 是 AbortSignal。[E: packages/opencode/src/tool/tool.ts:40] | spec 要求 Effect interruption 是取消机制。[E: specs/v2/tools.md:52] |
-| stale call | V1 Def 没有 advertised registration identity 检查字段。[I] | materialization captures effective registration identity；stale call rejects before handler invocation。[E: specs/v2/tools.md:151] |
+| Schema 种类 | 识别条件 | 输入校验（`decode`） | 输出校验（`settle`） | 转 JSON Schema |
+|---|---|---|---|---|
+| **Effect Schema** | `Schema.isSchema(s)` | `Schema.decodeUnknownEffect(s)(v, { errors: "all" })` [E: packages/core/src/tool/runtime.ts:164-175] | `Schema.encodeEffect(s)(v)` [E: packages/core/src/tool/runtime.ts:208-213] | `Schema.toJsonSchemaDocument({ onExcessProperty: "error" })` + 空 struct 修正 + 剔除 `MIN/MAX_SAFE_INTEGER` + `flattenAllOf` + 无环 `$defs` 内联 [E: packages/core/src/tool/runtime.ts:274-389] |
+| **Standard Schema V1** | `"~standard" in s` | 调用 `s["~standard"].validate(v)`（支持同步或 Promise）[E: packages/core/src/tool/runtime.ts:240-250] | 同 `validateStandard`，校验失败抛 `Tool.Error` [E: packages/core/src/tool/runtime.ts:216-223] | 优先 `s["~standard"].jsonSchema[io]({ target: "draft-2020-12" })`；若为 Zod v4 `$ZodType` 则回退 `toJSONSchema(s, { target: "draft-2020-12", io })`；否则抛错 [E: packages/core/src/tool/runtime.ts:288-292] |
+| **Raw JSON Schema** | 其余对象（如 MCP 工具） | 用 `WeakMap` 缓存的 Draft-07 / Draft 2020-12 → `SchemaRepresentation.fromJsonSchemaDocument` 编解码；解析失败时直通 `{ value }` [E: packages/core/src/tool/runtime.ts:16-21] [E: packages/core/src/tool/runtime.ts:200-205] [E: packages/core/src/tool/runtime.ts:164-177] | 仅以 `Schema.Json` 校验可 JSON 化 [E: packages/core/src/tool/runtime.ts:226-228] | 原样透传（空输入返回 `{}`）[E: packages/core/src/tool/runtime.ts:266-270] |
+
+- **Code Mode 报错增强**：`codemode === true` 时，`formatCodeModeIssues` 会异步加载 `@opencode/codemode` 的 `jsonSchemaToTypeScript`，把预期 TypeScript 签名连同最多前 5 条校验问题返回给脚本 [E: packages/core/src/tool/runtime.ts:148-160] [E: packages/core/src/tool/runtime.ts:181-196]。
+- **Schema 缓存**：`inputJsonSchemas` 与 `outputJsonSchemas` 均为 `WeakMap<object, JsonSchema>`，每个 schema 对象生命周期内仅转换一次 [E: packages/core/src/tool/runtime.ts:255-263]。
+- **声明输出一致性**：工具若未声明 `output` 却返回了含 `output` 键的对象，`settle` 会直接 `Effect.die`；若声明了 `output` 却缺少 `output` 键，则失败为 `Tool.Error` [E: packages/core/src/tool/runtime.ts:67-80]。
 
 ## Sources
 
-- packages/opencode/src/tool/tool.ts
-- packages/opencode/src/tool/truncate.ts
-- packages/core/src/tool/tool.ts
-- packages/core/src/tool/registry.ts
-- packages/core/src/tool/AGENTS.md
-- specs/v2/tools.md
+- `packages/schema/src/tool.ts`
+- `packages/plugin/src/effect/tool.ts`
+- `packages/plugin/src/promise/tool.ts`
+- `packages/core/src/tool.ts`
+- `packages/core/src/tool/runtime.ts`
+- `packages/codemode/src/codemode/tool.ts`
+- `packages/ai/src/tool.ts`
+- `packages/ai/src/schema/errors.ts`
 
-## Related
+## 相关
 
-- subsys.tools.v1
-- subsys.tools.v2
+- [Tool 注册与执行子系统（V2）](../subsystems/tools/v2.md)
+- [Code Mode 子系统](../subsystems/tools/codemode.md)
+- [工具输入修复与模型策略](../subsystems/tools/input-repair-policy.md)
+- [工具线协议参考](./tool-wire-protocol.md)
+- [内置工具目录](./tool-catalog.md)
+- [Plugin Hooks（V2）](../surface/plugin-api/v2-hooks.md)

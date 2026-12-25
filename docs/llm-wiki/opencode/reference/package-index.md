@@ -1,100 +1,142 @@
 ---
 id: ref.package-index
-title: Package Index
-kind: reference
+title: Monorepo Package Index
+kind: catalog
 tier: T3
-v: shared
+v: na
 source:
   - package.json
-  - packages/
+  - packages/ai-rs/Cargo.toml
+  - packages/cli-rs/Cargo.toml
+  - packages/cli-rs/crates/cli/Cargo.toml
+  - packages/desktop/Cargo.toml
+  - packages/process-daemon/Cargo.toml
+  - sdks/vscode/package.json
 symbols:
-  - workspaces.packages
+  - opencode-ai
+  - opencode-cli
+  - opencode-desktop
+  - opencode-pty
 related:
+  - infra.build-monorepo
   - spine.overview
-  - subsys.tools.codemode
+  - clients.desktop
+  - tui.cli-rs
+  - model-layer.ai-rs
+  - peripheral.process-daemon
+  - peripheral.data-platform
+  - peripheral.service-site
+  - peripheral.services-dist-legacy
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> opencode monorepo 是 Bun workspace；当前 HEAD 的 workspace globs 展开为 36 个 package，而不是固定 27 个 package。
+> 根 `package.json`（版本 `2.6.7`）通过 4 条 workspace glob（`packages/*`、`packages/plugins/*`、`services/*`、`packages/data/*`）展开共 **36** 个 Bun workspace package；另有 **4** 个 Rust Cargo 根（其中 `packages/cli-rs` 同时身处 Bun workspace 与 Cargo workspace）、**2** 个非 workspace 辅助目录（`packages/identity`、`packages/effect-drizzle-sqlite`）以及 `sdks/vscode` 独立扩展包。
 
 ## 能回答的问题
 
-- monorepo 中每个 package 大致负责什么？
-- 哪些 package 属于 V1 当前活跑路径，哪些属于 V2 新内核，哪些是 UI/console/stats/supporting package？
-- 为什么 `packages/cli` 和 `packages/opencode` 可以同时存在？
+- `opencode/` 根 `package.json` 的 36 个 Bun workspace package 各自的名称、版本、可见性与定位是什么？
+- 哪些目录是 Rust Cargo workspace 或独立 crate，各自包含多少成员？
+- 为什么 `packages/cli-rs` 同时出现在 Bun workspace 与 Cargo 列表中？
+- `packages/identity`、`packages/effect-drizzle-sqlite` 与 `sdks/vscode` 属于什么性质？
 
-## V1
+## Bun Workspace Packages（共 36 个）
 
-V1 当前活跑 CLI/package 是 `packages/opencode`，它的 package 名是 `opencode`，bin 也叫 `opencode` [E: packages/opencode/package.json:4] [E: packages/opencode/package.json:19]。这个 package 仍依赖 Vercel AI SDK family、`@opencode-ai/llm`、`@opencode-ai/server`、`@opencode-ai/tui`、OpenTUI、yargs 等依赖 [E: packages/opencode/package.json:54]，因此它是当前主 CLI、server glue、AI SDK runtime 和迁移 seam 的集中包 [I]。`@ai-sdk/gateway` 仍为 `3.0.191`，`@ai-sdk/provider` 仍为 `3.0.16`；`@ai-sdk/togetherai` 为 `2.0.68`，`gitlab-ai-provider` 为 `6.18.0`。`packages/core` 同步 pin 同一组：`@ai-sdk/gateway` `3.0.191`、`@ai-sdk/provider` `3.0.16`、`@ai-sdk/provider-utils` `4.0.51`、`@ai-sdk/togetherai` `2.0.68`、`gitlab-ai-provider` `6.18.0`。这是 dependency pin，不是新 provider family 或新 tool。[E: packages/opencode/package.json:65] [E: packages/opencode/package.json:73] [E: packages/opencode/package.json:74] [E: packages/opencode/package.json:123] [E: packages/core/package.json:71] [E: packages/core/package.json:79] [E: packages/core/package.json:80] [E: packages/core/package.json:81] [E: packages/core/package.json:111]
+`workspaces.packages` 定义于根 `package.json` [E: package.json:36]；工具链版本：`bun@1.4.4` [E: package.json:8]、`effect` `4.1.0` [E: package.json:78]、`typescript` `npm:@typescript/typescript6@6.0.2` [E: package.json:89]、`@typescript/native` `npm:typescript@7.1.0-beta` [E: package.json:90]。
 
-## V2
+### `packages/*`（24 个）
 
-V2 新内核 package 是 `packages/core`，package 名为 `@opencode-ai/core`，bin 也可导出 `opencode` [E: packages/core/package.json:4] [E: packages/core/package.json:16]。`packages/core` 依赖 `@opencode-ai/llm`、Effect platform、SQLite/Drizzle、provider SDKs 和 filesystem/runtime utilities [E: packages/core/package.json:63]，对应 `@opencode/v2` 的 durable session、事件溯源、location-scoped runner 和 embedded public API 主线 [I]。V2 `SessionV2` / `SessionRunner` 仍不是默认用户执行路径 [I]。
+| # | 路径 | 包名 | 版本 | 可见性 | 定位说明 |
+|---|---|---|---|---|---|
+| 1 | `packages/ai` | `@opencode/ai` | `2.6.7` | public | 多模态统一 LLM/媒体协议层 |
+| 2 | `packages/cli` | `@opencode/cli` | `2.6.7` | public | 基于 `effect/cli` 的主 CLI 入口与打包产物 |
+| 3 | `packages/cli-rs` | `@opencode/cli-rs` | — | private | Rust CLI/TUI workspace 的 Bun 脚本与 parity 宿主（同时为 Cargo 根） |
+| 4 | `packages/client` | `@opencode/client` | `2.6.7` | public | 生成的 HTTP/SSE 客户端（Effect 与 Promise 形态） |
+| 5 | `packages/codemode` | `@opencode/codemode` | `2.6.7` | public | Effect-native 受限代码执行与 OpenAPI 工具运行时 |
+| 6 | `packages/core` | `@opencode/core` | `2.6.7` | public | 唯一活跑的 OpenCode 2.x 服务端核心运行时 |
+| 7 | `packages/http-recorder` | `@opencode/http-recorder` | `2.6.7` | public | 确定性 cassette HTTP/WebSocket 录制与回放器 |
+| 8 | `packages/httpapi-codegen` | `@opencode/httpapi-codegen` | `2.6.7` | private | 从 Effect HttpApi 生成客户端与类型的代码生成器 |
+| 9 | `packages/latex` | `@opencode/latex` | `2.6.7` | private | 块级与行内 LaTeX 数学公式渲染及内置 TUI 插件 |
+| 10 | `packages/locale` | `@opencode/locale` | `2.6.7` | private | 国际化文案包 |
+| 11 | `packages/merman` | `@opencode/merman` | `2.6.7` | private | Mermaid 流程图渲染引擎及内置 TUI 插件 |
+| 12 | `packages/nav-menus` | `@opencode/nav-menus` | `2.6.7` | private | 导航菜单共享包 |
+| 13 | `packages/plugin` | `@opencode/plugin` | `2.6.7` | public | 服务端与 TUI 插件 SDK 契约（含 `@opencode/plugin/tui`） |
+| 14 | `packages/plugin-browser` | `@opencode/plugin-browser` | `2.6.7` | public | 桌面端浏览器工具插件 |
+| 15 | `packages/protocol` | `@opencode/protocol` | `2.6.7` | public | Effect `HttpApi` 路由组与 SSE `OpenCodeEvent` 协议定义 |
+| 16 | `packages/schema` | `@opencode/schema` | `2.6.7` | public | 跨包共享领域模型与事件 Schema（含少量 `v1/` 兼容类型） |
+| 17 | `packages/script` | `@opencode/script` | — | public | 仓库构建与发布辅助脚本包 |
+| 18 | `packages/sdk` | `@opencode/sdk` | `2.6.7` | public | 对外 SDK 封装 |
+| 19 | `packages/server` | `@opencode/server` | `2.6.7` | public | HTTP/SSE 服务器与 `EventFeed` 宿主 |
+| 20 | `packages/simulation` | `@opencode/simulation` | `2.6.7` | public | 会话/运行时仿真测试包 |
+| 21 | `packages/theme` | `@opencode/theme` | `2.6.7` | public | V2 主题 Schema、解析器与 V1 迁移器 |
+| 22 | `packages/tui` | `@opencode/tui` | `2.6.7` | private | OpenTUI/Solid 交互式终端界面与 `mini` 界面 |
+| 23 | `packages/ui` | `@opencode/ui` | `2.6.7` | public | Web UI 共享组件库 |
+| 24 | `packages/util` | `@opencode/util` | `2.6.7` | public | 跨包 Effect/FS/Process/NPM 通用工具 |
 
-`packages/cli` 是独立的新 CLI host，bin 名是 `lildax`，依赖 `@opencode-ai/core`、`@opencode-ai/server`、`@opencode-ai/tui` 和 `@opencode-ai/sdk` [E: packages/cli/package.json:3] [E: packages/cli/package.json:8] [E: packages/cli/package.json:18]。这说明 `packages/cli` 不是 `packages/opencode/src/cli` 的同名替换文件夹，而是和旧 yargs CLI 并存的新 host [I]。
+### `packages/plugins/*`（4 个官方插件包）
 
-## Workspace 入口
+| # | 路径 | 包名 | 版本 | 可见性 | 定位说明 |
+|---|---|---|---|---|---|
+| 25 | `packages/plugins/cloudflare-artifacts` | `@opencode/plugin-cloudflare-artifacts` | `2.6.7` | public | 发布 Artifact 至 Cloudflare Workers（D1/KV/R2/Cron Triggers） |
+| 26 | `packages/plugins/figma` | `@opencode/plugin-figma` | `2.6.7` | public | Figma MCP 集成与官方 Figma skills |
+| 27 | `packages/plugins/s3-artifacts` | `@opencode/plugin-s3-artifacts` | `2.6.7` | public | 发布 Artifact 至 S3 兼容对象存储 |
+| 28 | `packages/plugins/vercel-artifacts` | `@opencode/plugin-vercel-artifacts` | `2.6.7` | public | 发布 Artifact 至 Vercel |
 
-根 package 名为 `opencode`，描述为 “AI-powered development tool”，并使用 `bun@1.3.14` 作为 package manager [E: package.json:3] [E: package.json:7]。`packages/opencode`、`packages/core`、`packages/cli` 的发布 `version` 都是 `1.18.33` [E: packages/opencode/package.json:3] [E: packages/core/package.json:3] [E: packages/cli/package.json:4]。根 scripts 明确禁止从 root 跑测试：`test` 脚本输出 “do not run tests from root” 并 exit 1 [E: package.json:23]。workspace globs 是 `packages/*`、`packages/console/*`、`packages/stats/*`、`packages/sdk/js`、`packages/slack`；`packages/slack` 同时被 `packages/*` 命中，展开时只计一次，合计仍是 36 个带 `package.json` 的 workspace package（`packages/containers`、`packages/docs`、`packages/identity` 没有 package manifest，不进 workspace）[E: package.json:25] [E: package.json:27] [E: package.json:28] [E: package.json:29] [E: package.json:30] [E: package.json:31]。
+### `services/*`（5 个部署服务）
 
-## Packages
+| # | 路径 | 包名 | 版本 | 可见性 | 定位说明 |
+|---|---|---|---|---|---|
+| 29 | `services/data` | `@opencode/data` | — | private | 数据平台部署服务 |
+| 30 | `services/files` | `@opencode/files` | — | private | 静态文件/资产服务 |
+| 31 | `services/legacy` | `@opencode/legacy` | — | private | 遗留兼容路由/服务 |
+| 32 | `services/site` | `@opencode/site` | — | private | 官网与文档站服务 |
+| 33 | `services/update` | `@opencode/update` | `2.6.7` | private | 自动更新元数据服务 |
 
-| Package path | Package name | V1/V2 role | 一句话职责 |
-| --- | --- | --- | --- |
-| `packages/app` | `@opencode-ai/app` [E: packages/app/package.json:2] | shared UI | Solid web app package，导出 app entry、desktop menu、updater、WSL types、Vite config 和 CSS [E: packages/app/package.json:6]。 |
-| `packages/cli` | `@opencode-ai/cli` [E: packages/cli/package.json:3] | V2 host | 新 CLI host，提供 `lildax` bin，并依赖 core/server/tui/sdk 组合运行 [E: packages/cli/package.json:7] [E: packages/cli/package.json:18]。 |
-| `packages/client` | `@opencode-ai/client` [E: packages/client/package.json:3] | shared client | Effect/HTTP client package，导出 typed client 与 `./effect` entry，runtime 依赖 `@opencode-ai/schema` 与 `@opencode-ai/protocol`，`effect` 是 optional peer [E: packages/client/package.json:7] [E: packages/client/package.json:8] [E: packages/client/package.json:18] [E: packages/client/package.json:19] [E: packages/client/package.json:22]。 |
-| `packages/codemode` | `@opencode-ai/codemode` [E: packages/codemode/package.json:3] | V1 experimental tool support | Effect-native confined code execution over schema-described tools；导出 `CodeMode`、`Tool`、`OpenAPI`，当前由 V1 `execute` adapter 使用。[E: packages/codemode/package.json:5][E: packages/codemode/src/index.ts:1][E: packages/codemode/src/index.ts:3][E: packages/opencode/src/tool/code-mode.ts:4] |
-| `packages/console/app` | `@opencode-ai/console-app` [E: packages/console/app/package.json:2] | shared console | Console web app，依赖 console core/resource/mail、OpenAuth、Stripe、Solid Start 和 Cloudflare/Vite stack [E: packages/console/app/package.json:13]。 |
-| `packages/console/core` | `@opencode-ai/console-core` [E: packages/console/core/package.json:3] | shared console | Console backend/domain core，提供 DB、limits、model promotion 等 scripts，并导出 `src` modules [E: packages/console/core/package.json:25] [E: packages/console/core/package.json:21]。 |
-| `packages/console/function` | `@opencode-ai/console-function` [E: packages/console/function/package.json:2] | shared console | Cloud/function package，依赖 AI SDK providers、console core/resource 和 OpenAuth [E: packages/console/function/package.json:20]。 |
-| `packages/console/mail` | `@opencode-ai/console-mail` [E: packages/console/mail/package.json:2] | shared console | Email template package，导出 `emails/templates/*` 并依赖 JSX email/React/Solid [E: packages/console/mail/package.json:12] [E: packages/console/mail/package.json:4]。 |
-| `packages/console/resource` | `@opencode-ai/console-resource` [E: packages/console/resource/package.json:3] | shared console | Console resource abstraction，exports 根据 production/import 条件选择 Cloudflare 或 Node resource entry [E: packages/console/resource/package.json:8]。 |
-| `packages/console/support` | `@opencode-ai/console-support` [E: packages/console/support/package.json:2] | shared console | Console support app，依赖 console-core、Solid Start、Nitro 和 Cloudflare Vite plugin [E: packages/console/support/package.json:10]。 |
-| `packages/core` | `@opencode-ai/core` [E: packages/core/package.json:4] | V2 core | Effect-native V2 core package，导出 effect/session/system-context modules 并提供 `opencode` bin [E: packages/core/package.json:18] [E: packages/core/package.json:16]。 |
-| `packages/desktop` | `@opencode-ai/desktop` [E: packages/desktop/package.json:2] | shared desktop | Electron desktop shell，main entry 为 `./out/main/index.js`；`@opencode-ai/app` 与 Electron builder 在 devDependencies [E: packages/desktop/package.json:25] [E: packages/desktop/package.json:39] [E: packages/desktop/package.json:52]。 |
-| `packages/effect-drizzle-sqlite` | `@opencode-ai/effect-drizzle-sqlite` [E: packages/effect-drizzle-sqlite/package.json:4] | V2 support | Effect/Drizzle SQLite adapter，导出 effect-sqlite、migrator 和 sqlite-core/effect APIs [E: packages/effect-drizzle-sqlite/package.json:12]。 |
-| `packages/effect-sqlite-node` | `@opencode-ai/effect-sqlite-node` [E: packages/effect-sqlite-node/package.json:4] | V2 support | Node SQLite Effect adapter，导出 `src/index.ts` 给 core 使用 [E: packages/effect-sqlite-node/package.json:11]。 |
-| `packages/enterprise` | `@opencode-ai/enterprise` [E: packages/enterprise/package.json:2] | shared enterprise | Enterprise web/backend package，依赖 core、ui、Solid Start、Hono、AWS signing 和 Nitro [E: packages/enterprise/package.json:15]。 |
-| `packages/function` | `@opencode-ai/function` [E: packages/function/package.json:2] | shared cloud | Cloud function helper package，依赖 Octokit、Hono 和 Jose [E: packages/function/package.json:18] [E: packages/function/package.json:20] [E: packages/function/package.json:21]。 |
-| `packages/http-recorder` | `@opencode-ai/http-recorder` [E: packages/http-recorder/package.json:4] | shared test infra | Effect HTTP client record/replay package，description 明确用于 deterministic cassettes [E: packages/http-recorder/package.json:5]。 |
-| `packages/httpapi-codegen` | `@opencode-ai/httpapi-codegen` [E: packages/httpapi-codegen/package.json:3] | shared tooling | HTTP API codegen package，导出 code generation entry，runtime 依赖 `effect` 与 Prettier [E: packages/httpapi-codegen/package.json:6] [E: packages/httpapi-codegen/package.json:14] [E: packages/httpapi-codegen/package.json:15]。 |
-| `packages/llm` | `@opencode-ai/llm` [E: packages/llm/package.json:4] | shared LLM engine | Native provider/protocol engine，导出 provider、providers、protocols 和 route modules [E: packages/llm/package.json:13]。 |
-| `packages/opencode` | `opencode` [E: packages/opencode/package.json:4] | V1 active | 当前活跑 opencode package，导出 `src/*.ts`，bin 为 `opencode`，同时依赖 AI SDK providers、native `@opencode-ai/llm` seam 和 TUI/server/sdk [E: packages/opencode/package.json:21] [E: packages/opencode/package.json:54]。 |
-| `packages/plugin` | `@opencode-ai/plugin` [E: packages/plugin/package.json:3] | shared plugin API | Plugin API package，导出 root、tool 和 TUI types/APIs [E: packages/plugin/package.json:11]。 |
-| `packages/protocol` | `@opencode-ai/protocol` [E: packages/protocol/package.json:3] | shared protocol | Protocol package，导出 `src/*.ts`，runtime 只依赖 `@opencode-ai/schema` 与 `effect` [E: packages/protocol/package.json:7] [E: packages/protocol/package.json:14] [E: packages/protocol/package.json:15]。 |
-| `packages/schema` | `@opencode-ai/schema` [E: packages/schema/package.json:3] | shared schema | Shared schema package，导出 schema entry，runtime 只依赖 `effect` [E: packages/schema/package.json:7] [E: packages/schema/package.json:15]。 |
-| `packages/script` | `@opencode-ai/script` [E: packages/script/package.json:3] | shared tooling | Shared script helper package，导出 `src/index.ts` 并依赖 semver [E: packages/script/package.json:12] [E: packages/script/package.json:5]。 |
-| `packages/sdk-next` | `@opencode-ai/sdk-next` [E: packages/sdk-next/package.json:3] | shared SDK | Next-generation SDK package，导出 typed client/server surfaces，依赖 `@opencode-ai/client`、`@opencode-ai/core`、`@opencode-ai/server` 和 `effect` [E: packages/sdk-next/package.json:7] [E: packages/sdk-next/package.json:15] [E: packages/sdk-next/package.json:16] [E: packages/sdk-next/package.json:17] [E: packages/sdk-next/package.json:18]。 |
-| `packages/sdk/js` | `@opencode-ai/sdk` [E: packages/sdk/js/package.json:3] | shared SDK | JS SDK package，导出 v1/v2 client/server/generated client surfaces [E: packages/sdk/js/package.json:12]。 |
-| `packages/server` | `@opencode-ai/server` [E: packages/server/package.json:3] | V2 server | Server package，依赖 core、Effect 和 Drizzle，并导出 `src/*.ts` [E: packages/server/package.json:14] [E: packages/server/package.json:17] [E: packages/server/package.json:18] [E: packages/server/package.json:8]。 |
-| `packages/session-ui` | `@opencode-ai/session-ui` [E: packages/session-ui/package.json:2] | shared UI | Session UI package，导出 v2/session UI components and state surfaces，依赖 `@opencode-ai/core`、`@opencode-ai/sdk`、`@opencode-ai/ui` [E: packages/session-ui/package.json:7] [E: packages/session-ui/package.json:42] [E: packages/session-ui/package.json:43] [E: packages/session-ui/package.json:44]。 |
-| `packages/slack` | `@opencode-ai/slack` [E: packages/slack/package.json:2] | shared integration | Slack integration package，依赖 SDK 和 `@slack/bolt` [E: packages/slack/package.json:10]。 |
-| `packages/stats/app` | `@opencode-ai/stats-app` [E: packages/stats/app/package.json:3] | shared stats | Stats web app，依赖 stats-core、ui、Solid Start、`d3-scale` 和 SST；无 `d3-geo` / topojson 世界地图依赖 [E: packages/stats/app/package.json:22] [E: packages/stats/app/package.json:27]。 |
-| `packages/stats/core` | `@opencode-ai/stats-core` [E: packages/stats/core/package.json:3] | shared stats | Stats domain/database package，导出 athena/config/database/domain/runtime/stat-sync APIs [E: packages/stats/core/package.json:8]。 |
-| `packages/stats/server` | `@opencode-ai/stats-server` [E: packages/stats/server/package.json:3] | shared stats | Stats server package，main/export 为 `src/server.ts`，依赖 Firehose、Effect platform 和 stats-core [E: packages/stats/server/package.json:8] [E: packages/stats/server/package.json:16]。 |
-| `packages/storybook` | `@opencode-ai/storybook` [E: packages/storybook/package.json:3] | shared UI docs | Storybook package for UI components, with `storybook` and `build` scripts [E: packages/storybook/package.json:6]。 |
-| `packages/tui` | `@opencode-ai/tui` [E: packages/tui/package.json:3] | shared TUI host | Canonical OpenTUI/Solid terminal UI package，导出 config、runtime、keymap、prompt、plugin、ui 和 utility surfaces [E: packages/tui/package.json:12]。 |
-| `packages/ui` | `@opencode-ai/ui` [E: packages/ui/package.json:2] | shared UI | Shared Solid UI component/theme package，导出 components、hooks、context、styles、theme、icons、fonts/audio 和 v2 components [E: packages/ui/package.json:35]。 |
-| `packages/web` | `@opencode-ai/web` [E: packages/web/package.json:2] | shared docs/web | Astro web/docs package，依赖 Starlight、Solid integration、Shiki/Marked 和 package `opencode` for docs/runtime links [E: packages/web/package.json:14] [E: packages/web/package.json:38]。 |
+### `packages/data/*`（3 个数据平台子包）
 
-## TUI 迁移动机
+| # | 路径 | 包名 | 版本 | 可见性 | 定位说明 |
+|---|---|---|---|---|---|
+| 34 | `packages/data/app` | `@opencode/data-app` | `2.6.7` | private | 数据平台前端应用 |
+| 35 | `packages/data/core` | `@opencode/data-core` | `2.6.7` | private | 数据平台核心逻辑 |
+| 36 | `packages/data/server` | `@opencode/data-server` | `2.6.7` | private | 数据平台服务端 |
 
-`specs/tui-package.md` 的目标是把 canonical TUI 从旧 `packages/opencode/src/cli/cmd/tui` 移到 `packages/tui`，同时让 legacy CLI 和 new CLI 继续使用同一套 implementation [E: specs/tui-package.md:5] [E: specs/tui-package.md:7] [E: specs/tui-package.md:12]。同一 spec 规定目标 dependency graph 是 `packages/opencode -> @opencode-ai/tui` 和 `packages/cli -> @opencode-ai/tui`，而 `@opencode-ai/tui` 再通过 SDK 边界访问 OpenCode domain [E: specs/tui-package.md:18] [E: specs/tui-package.md:20] [E: specs/tui-package.md:29]。
+## Rust Cargo 根（4 个）
+
+| 路径 | 类型 / 版本 | 成员统计 | 关键说明 |
+|---|---|---|---|
+| `packages/ai-rs` | Cargo workspace（`0.1.1`，edition `2024`） | **3** crates：`opencode-ai`、`opencode-ai-bench`、`opencode-ai-replay`（排除 `fuzz`） | 与 `@opencode/ai` 共享 cassette 校验行为一致 [E: packages/ai-rs/Cargo.toml:2] |
+| `packages/cli-rs` | Cargo workspace（`0.1.0`，edition `2024`）+ Bun workspace 包 | **17** crates：`acp`、`api`、`api-types`、`cli`、`drive`、`latex`、`local`、`mermaid`、`mini`、`parity`、`plugin`、`plugin-abi`、`service`、`store`、`tui`、`ui`、`util` | Rust 版 CLI/TUI（crate `opencode-cli`，主 bin `opencode-native`，另有未发布的 `opencode-prompt-demo`）[E: packages/cli-rs/Cargo.toml:2] [E: packages/cli-rs/crates/cli/Cargo.toml:9] |
+| `packages/desktop` | 独立 Cargo workspace（edition `2024`） | **76** members：`apps/` 5、`features/` 39、`crates/` 32（另排除 `apps/browser-engine`、`apps/office-engine`、`crates/office-preview`、`tools/terminal-wasm` 共 4 项） | OpenCode (Rune) 原生桌面与 wasm32/WebGPU 应用 [E: packages/desktop/Cargo.toml:3] [E: packages/desktop/Cargo.toml:81] |
+| `packages/process-daemon` | 单 crate（`opencode-pty` `0.6.1`，edition `2024`） | 1 crate（链接 `ghostty-vt`） | 跨平台持久化 PTY 守护进程 [E: packages/process-daemon/Cargo.toml:2] |
+
+## 其他非 Workspace 根与资源目录
+
+| 路径 | 形态 | 说明 |
+|---|---|---|
+| `sdks/vscode` | 独立 npm 包（`opencode` `2.6.7`） | VS Code 扩展，提供 `opencode.openTerminal`、`opencode.openNewTerminal`、`opencode.addFilepathToTerminal` [E: sdks/vscode/package.json:2] |
+| `packages/identity` | 纯静态资产目录（无 `package.json`） | 品牌徽标 PNG/SVG（`mark-96x96.png`、`mark-192x192.png`、`mark-512x512.png`、`mark-512x512-light.png`、`mark.svg`、`mark-light.svg`） |
+| `packages/effect-drizzle-sqlite` | 非 workspace 遗留示例目录（无 `package.json`） | 当前仅含 `examples/migrations/20240101000000_create_users/migration.sql` |
 
 ## Sources
 
 - `package.json`
-- `packages/*/package.json`
-- `packages/console/*/package.json`
-- `packages/stats/*/package.json`
-- `packages/sdk/js/package.json`
-- `packages/slack/package.json`
-- `specs/tui-package.md`
+- `packages/ai-rs/Cargo.toml`
+- `packages/cli-rs/Cargo.toml`
+- `packages/cli-rs/crates/cli/Cargo.toml`
+- `packages/cli-rs/package.json`
+- `packages/desktop/Cargo.toml`
+- `packages/process-daemon/Cargo.toml`
+- `sdks/vscode/package.json`
 
 ## 相关
 
-- `spine.overview`
-- `subsys.tools.codemode`
+- [infra.build-monorepo](../subsystems/infra/build-monorepo.md) — Monorepo 构建脚本与工具链
+- [spine.overview](../spine/overview.md) — 系统全局拓扑
+- [clients.desktop](../subsystems/clients/desktop.md) — OpenCode (Rune) 桌面端
+- [tui.cli-rs](../subsystems/tui/cli-rs.md) — Rust CLI/TUI 实现
+- [model-layer.ai-rs](../subsystems/model-layer/ai-rs.md) — Rust LLM 层
+- [peripheral.process-daemon](../subsystems/peripheral/process-daemon.md) — 持久化 PTY 守护进程
+- [peripheral.data-platform](../subsystems/peripheral/data-platform.md) — `packages/data/*` 与 `services/data`
+- [peripheral.service-site](../subsystems/peripheral/service-site.md) — `services/site`
+- [peripheral.services-dist-legacy](../subsystems/peripheral/services-dist-legacy.md) — `services/{files,legacy,update}`

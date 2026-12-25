@@ -1,95 +1,138 @@
 ---
 id: persistence.project-directories
-title: Project Directories 与 Copies
+title: 项目目录与 Worktree 表映射（替代已退役 ProjectDirectory）
 kind: subsystem
 tier: T2
 v: v2
 source:
   - packages/core/src/project.ts
-  - packages/core/src/project/directories.ts
-  - packages/core/src/project/copy.ts
-  - packages/core/src/project/copy-strategies.ts
   - packages/core/src/project/sql.ts
-  - packages/core/src/location-services.ts
-  - packages/protocol/src/groups/project-copy.ts
-  - packages/server/src/handlers/project-copy.ts
+  - packages/core/src/worktree.ts
+  - packages/core/src/worktree/sql.ts
+  - packages/core/src/worktree/directory.ts
+  - packages/core/src/worktree/git.ts
+  - packages/core/src/worktree/strategies.ts
+  - packages/core/src/database/migration/20260602182828_add_project_directories.ts
+  - packages/core/src/database/migration/20260612174303_project_dir_strategy.ts
+  - packages/core/src/database/migration/20260812213948_worktree.ts
+  - packages/schema/src/worktree.ts
+  - packages/protocol/src/groups/worktree.ts
+  - packages/server/src/handlers/worktree.ts
 symbols:
-  - ProjectDirectories.Service
-  - ProjectCopy.Service
-  - ProjectCopy.Strategy
   - ProjectDirectoryTable
-  - ProjectCopyGroup
-  - ProjectCopyHandler
+  - WorktreeTable
+  - Worktree.Service
+  - WorktreeStrategies.Service
+  - WorktreeGit.make
+  - WorktreeDirectory.canonical
+  - WorktreeGroup
+  - WorktreeHandler
+  - Worktree.adopt
 related:
   - persistence.project-instance-location
+  - execution.worktree
+  - execution.git
   - session-v2.location-wiring
+  - persistence.database
+  - persistence.eventing
   - server-api.v2-routes
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V2 project directories 子系统把 project identity resolution 与 project copy/worktree 目录列表拆开：`Project` 负责 resolve/commit project id，`ProjectDirectories` 负责持久化目录记录，`ProjectCopy` 负责创建、删除、刷新 copy/worktree 目录。
+> 在 OpenCode 2.6.7 中，旧的 `project_directory`（`ProjectDirectoryTable`）已标记 `@deprecated` 且不再由运行时代码读写；项目的多目录、主克隆与链接工作树追踪已统一收敛到 `WorktreeTable`（表 `worktree`）、`Worktree.Service` 与可插拔的 `WorktreeStrategies.Service`。
 
 ## 能回答的问题
 
-- `Project.resolve()` 如何选择 remote hash、cached id、root id?
-- `project_directory` 表里 `strategy` 字段代表什么?
-- `ProjectDirectories.create()` 的 ignore/replace conflict behavior 有什么区别?
-- `ProjectCopy` 如何创建 git worktree copy 并登记目录?
-- `/experimental/project/:projectID/copy` routes 如何调用 core service?
+- `project_directory` 表在当前代码中处于什么状态，数据是如何迁移到 `worktree` 表的？
+- 一个项目的多个目录（主克隆 `canonical`、额外根 checkout 与受管 linked worktree）在 `worktree` 表里如何区分所有权？
+- `Project.resolve`、`Worktree.create`、`Worktree.remove`、`Worktree.refresh` 各自如何维护 `worktree` 表并发布事件？
+- `worktree.resolved` 耐久事件与 `Worktree.adopt` 如何接管历史目录级或全局级会话？
+- Worktree 管理的 HTTP API 路由和错误处理映射在哪？
 
-## Project Resolution
+## 职责边界
 
-`Project.Service` 的 interface 包含 `directories(input)`、`resolve(input)` 和 `commit({ store, id })`；`directories` 直接委托 `ProjectDirectories.Service.list(input.projectID)`。[E: packages/core/src/project.ts:37][E: packages/core/src/project.ts:38][E: packages/core/src/project.ts:39][E: packages/core/src/project.ts:49][E: packages/core/src/project.ts:61][E: packages/core/src/project.ts:62]
+- 本节点聚焦**项目与多目录/工作树之间的持久化映射**、从 `project_directory` 到 `worktree` 的演进，以及目录发现/接管/清扫约束；Git worktree 命令细节与可插拔策略协议详述见 [execution.worktree](../execution/worktree.md) 与 [execution.git](../execution/git.md)，项目 ID 推导与 Location 缓存见 [persistence.project-instance-location](./project-instance-location.md)。
+- `ProjectDirectoryTable` 仍保留在 `packages/core/src/project/sql.ts` 与 `schema.gen.ts` 中用于历史迁移和测试，但标注了 `@deprecated Use WorktreeTable from worktree/sql instead` [E: packages/core/src/project/sql.ts:35]。
 
-`resolve(input)` 先通过 Git service 查找 repo；非 git path 返回 global project id 和 filesystem root directory；git repo 优先用 normalized remote hash，其次 repo-local cached id，最后 git root-derived id。[E: packages/core/src/project.ts:110][E: packages/core/src/project.ts:111][E: packages/core/src/project.ts:112][E: packages/core/src/project.ts:114][E: packages/core/src/project.ts:115][E: packages/core/src/project.ts:118][E: packages/core/src/project.ts:119][E: packages/core/src/project.ts:120] `commit({ store, id })` 把 resolved project id 写到 repo store 下的 `opencode` 文件。[E: packages/core/src/project.ts:49][E: packages/core/src/project.ts:124][E: packages/core/src/project.ts:125]
+## 数据模型与迁移演进
 
-## Directory Records
+### `project_directory` → `worktree` 三次迁移
 
-`ProjectDirectoryTable` 主键是 `(project_id, directory)`，字段包含 `directory`、legacy-ish `type`、new `strategy` 和 `time_created`。[E: packages/core/src/project/sql.ts:20][E: packages/core/src/project/sql.ts:23][E: packages/core/src/project/sql.ts:27][E: packages/core/src/project/sql.ts:28][E: packages/core/src/project/sql.ts:29][E: packages/core/src/project/sql.ts:30][E: packages/core/src/project/sql.ts:34]
+1. `20260602182828_add_project_directories.ts` 创建 `project_directory(project_id, directory, type, time_created)`，主键为 `(project_id, directory)` 并外键级联引用 `project(id)` [E: packages/core/src/database/migration/20260602182828_add_project_directories.ts:4]。
+2. `20260612174303_project_dir_strategy.ts`（`foreignKeys: false`）重建该表，新增可空 `strategy` 列并将 `type` 改为可空 [E: packages/core/src/database/migration/20260612174303_project_dir_strategy.ts:4]。
+3. `20260812213948_worktree.ts` 创建新表 `worktree(project_id, directory, strategy, time_created)` 并搬迁全部行：把旧 `strategy = 'git_worktree'` 或 `type = 'git_worktree'` 规范化为 `'git'`，保留其它自定义 `strategy`，主目录/普通根的 `strategy` 置为 `NULL` [E: packages/core/src/database/migration/20260812213948_worktree.ts:4]。
 
-`ProjectDirectories.Directory` 是 `{ directory, strategy? }`；list output 返回同样 shape，并用 optional omit-undefined schema 表示 optional strategy。[E: packages/core/src/project/directories.ts:12][E: packages/core/src/project/directories.ts:13][E: packages/core/src/project/directories.ts:14][E: packages/core/src/project/directories.ts:39][E: packages/core/src/project/directories.ts:41][E: packages/core/src/project/directories.ts:42]
+### 当前 `WorktreeTable`
 
-`ProjectDirectories.create(input, tx?)` 插入 `(project_id, directory, strategy)`；`behavior: "ignore"` 使用 `onConflictDoNothing`，`behavior: "replace"` 使用 `onConflictDoUpdate`，并且只有 strategy 从 null/不同值变更时才更新。[E: packages/core/src/project/directories.ts:65][E: packages/core/src/project/directories.ts:67][E: packages/core/src/project/directories.ts:68][E: packages/core/src/project/directories.ts:70][E: packages/core/src/project/directories.ts:71][E: packages/core/src/project/directories.ts:72][E: packages/core/src/project/directories.ts:73][E: packages/core/src/project/directories.ts:74][E: packages/core/src/project/directories.ts:75][E: packages/core/src/project/directories.ts:76][E: packages/core/src/project/directories.ts:78]
+`WorktreeTable`（表 `worktree`）仅含 4 列：`project_id`（外键 `ON DELETE CASCADE` 至 `project.id`）、`directory`（`absoluteColumn`）、`strategy`（可空 `Worktree.StrategyID`）与 `time_created`，联合主键 `(project_id, directory)` [E: packages/core/src/worktree/sql.ts:7]。
 
-`list(projectID)` 按 `time_created desc, directory asc` 排序；`contains/get/remove` 都按 `(project_id, directory)` 查询或删除。[E: packages/core/src/project/directories.ts:100][E: packages/core/src/project/directories.ts:102][E: packages/core/src/project/directories.ts:104][E: packages/core/src/project/directories.ts:105][E: packages/core/src/project/directories.ts:84][E: packages/core/src/project/directories.ts:90][E: packages/core/src/project/directories.ts:121][E: packages/core/src/project/directories.ts:130][E: packages/core/src/project/directories.ts:139][E: packages/core/src/project/directories.ts:145]
+- `strategy === NULL` 表示**未托管的 checkout/发现根**（主克隆或额外独立克隆）。`Project.sweep` 仅允许把 `canonical` 切换到另一个无 `strategy` 的存活行，绝不把 linked worktree 晋升为 `canonical` [E: packages/core/src/project.ts:866]。
+- `strategy !== NULL`（如 `'git'`）表示由对应策略托管的 **linked worktree**；只有这种行可以被 `Worktree.remove` 删除 [E: packages/core/src/worktree.ts:273]。
 
-## ProjectCopy Service
+## 写入、发现与接管控制流
 
-`ProjectCopy.Service` 支持 strategy registry、create、remove、refresh；它发布的 event type 是 `project.directories.updated`，payload 是 project id。[E: packages/core/src/project/copy.ts:101][E: packages/core/src/project/copy.ts:102][E: packages/core/src/project/copy.ts:103][E: packages/core/src/project/copy.ts:104][E: packages/core/src/project/copy.ts:105][E: packages/core/src/project/copy.ts:108][E: packages/core/src/project/copy.ts:137][E: packages/core/src/project/copy.ts:138]
+### 1. `Project.resolve` 自动登记与 `worktree.resolved`
 
-默认 strategy 是 `git_worktree`：create 调 `git.worktree.create` 并 canonicalize destination；remove 调 `git.worktree.remove`；list 调 `git.worktree.list` 并标记 root/copy。[E: packages/core/src/project/copy.ts:155][E: packages/core/src/project/copy-strategies.ts:11][E: packages/core/src/project/copy-strategies.ts:12][E: packages/core/src/project/copy-strategies.ts:15][E: packages/core/src/project/copy-strategies.ts:16][E: packages/core/src/project/copy-strategies.ts:18][E: packages/core/src/project/copy-strategies.ts:21][E: packages/core/src/project/copy-strategies.ts:23][E: packages/core/src/project/copy-strategies.ts:26][E: packages/core/src/project/copy-strategies.ts:29]
+1. 本地 VCS 项目持久化时，至少登记 `canonical`（`strategy: undefined`）；若当前 `project.directory !== project.canonical`，额外登记当前目录（Git 项目标 `strategy: "git"`） [E: packages/core/src/project.ts:367]。
+2. 若 `WorktreeTable` 尚无 `(projectID, directory)` 行，则扫描同目录前缀下已无 VCS 标记的历史目录项目（`adopted`），连同 `previous` 通过 `bus.publish(Worktree.Event.Resolved, ..., { commit })` 原子插入 `WorktreeTable` 行（`onConflictDoNothing`） [E: packages/core/src/project.ts:382]。
+3. `Worktree.Event.Resolved` 是按 `projectID` 聚合的耐久事件；`Worktree.adopt(session, event)` 根据路径规范化与前缀匹配（Windows 下忽略盘符路径大小写）判断历史会话是否应归入新的 `projectID` 并计算相对 `subpath` [E: packages/schema/src/worktree.ts:57]。
 
-`ProjectCopy.create` 要求 source directory 已在 `ProjectDirectories` 中登记，创建 destination parent directory，按 name/suffix 找一个最多重试 10 次的 destination，strategy create 成功后用 `ProjectDirectories.create(..., behavior: "replace")` 登记 copy directory 与 strategy id。[E: packages/core/src/project/copy.ts:159][E: packages/core/src/project/copy.ts:161][E: packages/core/src/project/copy.ts:172][E: packages/core/src/project/copy.ts:174][E: packages/core/src/project/copy.ts:175][E: packages/core/src/project/copy.ts:176][E: packages/core/src/project/copy.ts:179][E: packages/core/src/project/copy.ts:181][E: packages/core/src/project/copy.ts:185][E: packages/core/src/project/copy.ts:191][E: packages/core/src/project/copy.ts:194][E: packages/core/src/project/copy.ts:195]
+### 2. `Worktree.Service` 目录库存操作
 
-`ProjectCopy.remove` 只允许删除有 strategy 的 stored copy directory；删除 strategy copy 后，从 `ProjectDirectories` 移除记录并按变更情况发布 event。[E: packages/core/src/project/copy.ts:201][E: packages/core/src/project/copy.ts:202][E: packages/core/src/project/copy.ts:203][E: packages/core/src/project/copy.ts:204][E: packages/core/src/project/copy.ts:205][E: packages/core/src/project/copy.ts:211] `ProjectCopy.refresh` 读取 stored directories，找出还存在的 source/root directories，逐 strategy 扫描 discovered copies，然后在 transaction 中 upsert discovered rows、remove missing rows，并返回 changed updated/removed lists。[E: packages/core/src/project/copy.ts:215][E: packages/core/src/project/copy.ts:216][E: packages/core/src/project/copy.ts:222][E: packages/core/src/project/copy.ts:223][E: packages/core/src/project/copy.ts:225][E: packages/core/src/project/copy.ts:228][E: packages/core/src/project/copy.ts:233][E: packages/core/src/project/copy.ts:244][E: packages/core/src/project/copy.ts:247][E: packages/core/src/project/copy.ts:258][E: packages/core/src/project/copy.ts:264][E: packages/core/src/project/copy.ts:265][E: packages/core/src/project/copy.ts:266]
+- `list({ projectID })`：校验项目存在后直接读取 `WorktreeTable`（按 `time_created DESC, directory ASC`），**不加载**项目配置也不运行策略发现 [E: packages/core/src/worktree.ts:139] [E: packages/core/src/worktree.ts:364] [E: packages/protocol/src/groups/worktree.ts:23]。
+- `create(input, current?)`：加载 canonical 项目配置与 `WorktreeStrategies`（默认目录为 `<global.data>/worktree/<projectID前6位>` [E: packages/core/src/worktree/strategies.ts:52]），校验源目录 `input.from ?? row.worktree` 已在 `WorktreeTable` 中登记；冲突时最多追加 `-2`..`-10` 后缀，调用策略创建后以 `replace: true` 写入 `WorktreeTable` 并发布 `worktree.updated` [E: packages/core/src/worktree.ts:209]。若项目配置了 `commands.start`，则在新建目录内注入 `OPENCODE_WORKTREE_BASE`/`OPENCODE_WORKTREE_PATH` 执行脚本，失败则回滚删除刚创建的目录和数据库行 [E: packages/core/src/worktree.ts:238]。
+- `remove(input, current?)`：要求 `stored.strategy` 存在；若主仓库目录已消失或策略报 `DirectoryUnavailableError`，非 `force` 返回 `OperationError({ forceRequired: true })`，`force: true` 时直接递归删除目录并移除数据库行 [E: packages/core/src/worktree.ts:270]。
+- `refresh({ projectID }, current?)`：检查所有已存行是否存在；以 `row.worktree` 与所有存活的无 `strategy` 行作为发现根，逆序调用各策略 `list(root)` 并把结果归一到 `canonical(fs, entry.directory)`；在单事务内 upsert 新发现行（发现只允许认领 `strategy IS NULL` 的行，绝不覆盖别的策略所有权）并删除磁盘上已不存在的行 [E: packages/core/src/worktree.ts:165] [E: packages/core/src/worktree.ts:306]。
 
-## Location Services 与 API
+### 3. 默认 Git 策略（`WorktreeGit.make`）
 
-旧 `packages/core/src/location-layer.ts` 已被新结构替代；`locationServices` 这个 `LayerNode.group` 现在直接纳入 `ProjectCopy.node`、`ProjectCopy.refreshNode`、`FileSystemSearch.node` 和 `FileSystem.node`。[E: packages/core/src/location-services.ts:42][E: packages/core/src/location-services.ts:54][E: packages/core/src/location-services.ts:55][E: packages/core/src/location-services.ts:56][E: packages/core/src/location-services.ts:57] `buildLocationServiceMap()` 用 `Location.boundNode(ref)` 作为 replacement，compile location graph 后包一层 `Layer.fresh`，LayerMap idle TTL 是 60 minutes。[E: packages/core/src/location-services.ts:84][E: packages/core/src/location-services.ts:90][E: packages/core/src/location-services.ts:91][E: packages/core/src/location-services.ts:98][E: packages/core/src/location-services.ts:99][E: packages/core/src/location-services.ts:109]
+- `WorktreeStrategies.Service` 默认预装 `git` 策略（`WorktreeGit.make`），其 `create`/`remove`/`list` 全部委托 `Git.Service` 的 `worktree` API 并通过 `WorktreeDirectory.canonical` 校验目录真实存在且为目录 [E: packages/core/src/worktree/git.ts:10] [E: packages/core/src/worktree/directory.ts:13]。
+- `ConfigObservers.worktree` 监听 `worktree.directory` 配置键，支持 `~/` 展开或相对 `location.project.canonical` 解析 [E: packages/core/src/config/plugin/observers.ts:144]。
 
-`ProjectCopyGroup` 现在在 protocol package 中声明，root 是 `/experimental/project/:projectID/copy`；routes 是 `POST root` 创建 copy、`DELETE root` 删除 copy、`POST root/refresh` 刷新目录记录。[E: packages/protocol/src/groups/project-copy.ts:7][E: packages/protocol/src/groups/project-copy.ts:23][E: packages/protocol/src/groups/project-copy.ts:25][E: packages/protocol/src/groups/project-copy.ts:36][E: packages/protocol/src/groups/project-copy.ts:47] handler create 使用 current `Location.Service.project.directory` 作为 sourceDirectory；remove/refresh 直接调用 `ProjectCopy.Service`，并把 domain errors 映射成 400 `ProjectCopyError`。[E: packages/server/src/handlers/project-copy.ts:14][E: packages/server/src/handlers/project-copy.ts:15][E: packages/server/src/handlers/project-copy.ts:17][E: packages/server/src/handlers/project-copy.ts:20][E: packages/server/src/handlers/project-copy.ts:26][E: packages/server/src/handlers/project-copy.ts:27][E: packages/server/src/handlers/project-copy.ts:32][E: packages/server/src/handlers/project-copy.ts:34][E: packages/server/src/handlers/project-copy.ts:42][E: packages/server/src/handlers/project-copy.ts:46]
+## HTTP API 入口
 
-## Gotcha
+`WorktreeGroup` 与 `WorktreeHandler` 在 `/api/worktree` 暴露 4 条路由 [E: packages/protocol/src/groups/worktree.ts:7] [E: packages/server/src/handlers/worktree.ts:10]：
 
-- `project_directory.type` still exists, but HEAD directory service writes `strategy`, not `type`.[E: packages/core/src/project/sql.ts:28][E: packages/core/src/project/sql.ts:29][E: packages/core/src/project/directories.ts:68]
-- Source/root directories are stored with no strategy; copies store a strategy such as `git_worktree`.[E: packages/core/src/project/copy.ts:222][E: packages/core/src/project/copy.ts:233][E: packages/core/src/project/copy.ts:234]
-- `ProjectCopy.refreshAfterBoot` now runs through `ProjectCopy.refreshNode` in `locationServices`, not through the deleted `location-layer.ts` file。[E: packages/core/src/project/copy.ts:110][E: packages/core/src/project/copy.ts:288][E: packages/core/src/project/copy.ts:290][E: packages/core/src/location-services.ts:55]
+| 方法与路径 | Endpoint ID | 说明 |
+| --- | --- | --- |
+| `GET /api/worktree?projectID=...` | `worktree.list` | 返回已存目录库存 |
+| `POST /api/worktree` | `worktree.create` | 加载 canonical 配置、创建 worktree 并运行 `commands.start` |
+| `DELETE /api/worktree` | `worktree.remove` | 按记录的 `strategy` 删除受管 worktree |
+| `POST /api/worktree/refresh` | `worktree.refresh` | 跨存活根 checkout 发现并同步数据库行 |
+
+所有非 `Project.NotFoundError` 的错误在 `WorktreeHandler` 中统一映射为 HTTP 400 `WorktreeError`，并在合适时透传 `forceRequired` [E: packages/server/src/handlers/worktree.ts:27]。
+
+## Gotchas
+
+- `Worktree.Service` 要求 `EnvironmentHost.available` 为真（本地执行环境）；远程/无宿主环境调用 `create`/`remove`/`refresh` 均返回 `"Worktrees require a local environment"` [E: packages/core/src/worktree.ts:119] [E: packages/core/src/worktree.ts:127] [E: packages/core/src/worktree.ts:272] [E: packages/core/src/worktree.ts:311]。
+- `Worktree.load` 在未传入当前 `WorktreeStrategies.Interface` 时，会通过 `locations.contextEffect` 启动 canonical 目录的 Location 并等待 `Plugin.Service.awaitActivation` 完成，确保插件注册的自定义策略已生效 [E: packages/core/src/worktree.ts:126]。
+- `project.sandboxes` 列仍保留在 `ProjectTable` 中，但 `upsertProject` 插入新项目时固定写入空数组 `[]` [E: packages/core/src/project/sql.ts:57]。
 
 ## Sources
 
 - `packages/core/src/project.ts`
-- `packages/core/src/project/directories.ts`
-- `packages/core/src/project/copy.ts`
-- `packages/core/src/project/copy-strategies.ts`
 - `packages/core/src/project/sql.ts`
-- `packages/core/src/location-services.ts`
-- `packages/protocol/src/groups/project-copy.ts`
-- `packages/server/src/handlers/project-copy.ts`
+- `packages/core/src/worktree.ts`
+- `packages/core/src/worktree/sql.ts`
+- `packages/core/src/worktree/directory.ts`
+- `packages/core/src/worktree/git.ts`
+- `packages/core/src/worktree/strategies.ts`
+- `packages/core/src/config/plugin/observers.ts`
+- `packages/core/src/database/migration/20260602182828_add_project_directories.ts`
+- `packages/core/src/database/migration/20260612174303_project_dir_strategy.ts`
+- `packages/core/src/database/migration/20260812213948_worktree.ts`
+- `packages/schema/src/worktree.ts`
+- `packages/protocol/src/groups/worktree.ts`
+- `packages/server/src/handlers/worktree.ts`
 
 ## 相关
 
-- [Project/Instance/Location/Worktree 模型](project-instance-location.md)
-- [Location-scoped runner 装配](../session-v2/location-wiring.md)
-- [V2 route catalog](../../surface/server-api/v2-routes.md)
+- [persistence.project-instance-location](./project-instance-location.md)
+- [execution.worktree](../execution/worktree.md)
+- [execution.git](../execution/git.md)
+- [session-v2.location-wiring](../session-v2/location-wiring.md)
+- [persistence.database](./database.md)
+- [persistence.eventing](./eventing.md)
+- [server-api.v2-routes](../../surface/server-api/v2-routes.md)

@@ -3,125 +3,102 @@ id: tool.question
 title: Question 工具
 kind: tool
 tier: T1
-v: shared
-source: [packages/opencode/src/tool/question.ts, packages/opencode/src/tool/question.txt, packages/opencode/src/question/index.ts, packages/schema/src/v1/question.ts, packages/opencode/src/tool/registry.ts, packages/opencode/src/effect/runtime-flags.ts, packages/opencode/src/tool/tool.ts, packages/core/src/tool/question.ts, packages/core/src/question.ts, packages/schema/src/question.ts, packages/core/src/tool/builtins.ts, packages/core/src/tool/registry.ts]
-symbols: [QuestionTool, Question, QuestionV2]
-related: [integrations.question, ref.tool-catalog]
+v: v2
+source:
+  - packages/core/src/tool/plugin/question.ts
+  - packages/core/src/form.ts
+  - packages/schema/src/question.ts
+  - packages/schema/src/form.ts
+symbols: [QuestionTool, Form]
+related: [subsys.tools.v2, integrations.question, execution.permissions-v2, persistence.eventing, agent.builtins, ref.tool-catalog, ref.permission-actions, ref.events]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Question 工具允许模型在执行中暂停并向用户提问；V1 通过 `Question.Service.ask()` 挂起 pending Deferred，V2 在调用 `QuestionV2.ask()` 前先执行 `permission.assert({ action: "question" })`。
+> `question` 是 OpenCode 2.x 的人机交互提问工具，底层基于 Location 级 `Form.Service` 创建带 `custom: true` 的表单并挂起等待回复，且通过 defect 通道区分“用户主动取消”与“非交互客户端带消息拒绝”。
 
 ## 能回答的问题
 
-- `question` 工具在 V1 什么时候会被 registry 暴露？
-- `Question.Prompt` 包含哪些字段，`custom` 是否可由 tool input 设置？
-- V1 与 V2 的 question pending/reply/reject 事件名是什么？
-- V2 question permission action/resources 是什么？
-- 模型最终看到的 answers 文本如何格式化？
+- `question` 如何把 `Question.Prompt[]` 映射到 `Form.Field[]` 并挂起等待客户端回答？
+- 哪些内置 agent 默认允许或禁止调用 `question`？
+- 用户直接关闭问题弹窗（无 `message`）与非交互客户端拒绝（带 `message`）的返回路径有何不同？
+- `Form.Service` 如何管理待办表单的生命周期、校验规则（`when` / `options`）和会话删除清理？
 
-## V1
+## 1. Identity
 
-### 1 Identity
+| 属性 | 值 |
+|---|---|
+| Wire name | `question`（无 `namespace`） `[E: packages/core/src/tool/plugin/question.ts:11]` |
+| Plugin ID | `opencode.tool.question`（导出 `QuestionTool.Plugin`，在 `packages/core/src/plugin/internal.ts:253` 装配） `[E: packages/core/src/tool/plugin/question.ts:50]` |
+| `codemode` 选项 | `{ codemode: false }` `[E: packages/core/src/tool/plugin/question.ts:59]` |
+| `options.permission` | 未显式设置，默认复用有效工具名 `question` |
+| Agent 默认策略 | `build` 与 `plan` 显式放行 `question: "*"` `[E: packages/core/src/plugin/agent.ts:67]`、`[E: packages/core/src/plugin/plan.ts:33]`；`general` 显式 `deny` `[E: packages/core/src/plugin/agent.ts:75]`；`explore` 继承 `*` `deny` |
 
-V1 `QuestionTool` 通过 `Tool.define("question", ...)` 注册，registry 总是初始化 `question`，但只有 `flags.client` 是 `app`、`cli`、`desktop` 或 `OPENCODE_ENABLE_QUESTION_TOOL` 开启时才放入 builtin 列表。[E: packages/opencode/src/tool/question.ts:14][E: packages/opencode/src/tool/question.ts:15][E: packages/opencode/src/tool/registry.ts:223][E: packages/opencode/src/tool/registry.ts:207][E: packages/opencode/src/effect/runtime-flags.ts:41][E: packages/opencode/src/tool/registry.ts:233]
+## 2. 用途定位
 
-### 2 用途定位
+`QuestionTool` 用于在执行过程中向用户收集偏好、澄清歧义或确认实现方案。它不自建状态存储，而是复用通用的 Location 级 `Form.Service`（该服务同时也承载 MCP elicitation 等表单交互）`[E: packages/core/src/form.ts:98]`。
 
-V1 prompt 说明 Question 用来收集用户偏好/需求、澄清模糊指令、获取实现决策或给用户选择方向。[E: packages/opencode/src/tool/question.txt:1][E: packages/opencode/src/tool/question.txt:2][E: packages/opencode/src/tool/question.txt:3][E: packages/opencode/src/tool/question.txt:4][E: packages/opencode/src/tool/question.txt:5]
+## 3. 输入 Schema 表
 
-### 3 输入 schema 表
-
-| 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
-|---|---|---:|---|---|---|
-| `questions` | mutable array of `Question.Prompt` | 是 | 无 | 每项必须含 question/header/options，可选 multiple | 要问用户的问题列表。[E: packages/opencode/src/tool/question.ts:6][E: packages/opencode/src/tool/question.ts:7][E: packages/opencode/src/question/index.ts:13][E: packages/schema/src/v1/question.ts:31] |
-| `questions[].question` | `string` | 是 | 无 | 完整问题文本 | 用户看到的问题。[E: packages/schema/src/v1/question.ts:21] |
-| `questions[].header` | `string` | 是 | 无 | description 写 max 30 chars | 短标题。[E: packages/schema/src/v1/question.ts:22] |
-| `questions[].options` | array of option | 是 | 无 | option 有 label/description | 选择项。[E: packages/schema/src/v1/question.ts:15][E: packages/schema/src/v1/question.ts:16][E: packages/schema/src/v1/question.ts:17][E: packages/schema/src/v1/question.ts:23] |
-| `questions[].multiple` | optional `boolean` | 否 | 无 | schema optional | 是否允许多选。[E: packages/schema/src/v1/question.ts:24] |
-| `questions[].custom` | 不在 tool input schema 中 | 否 | UI/service convention | `Question.Info` 有 custom，但 `Question.Prompt` 没有 custom | tool prompt 讲 custom，但模型不能通过 `QuestionTool.Parameters` 传该字段。[E: packages/opencode/src/tool/question.ts:7][E: packages/schema/src/v1/question.ts:27][E: packages/schema/src/v1/question.ts:29][E: packages/schema/src/v1/question.ts:31][E: packages/opencode/src/tool/question.txt:8] |
-
-### 4 输出 & 大小/截断限制
-
-V1 execute 把 answers 格式化为 `"question"="answer1, answer2"`，没有 answer 时写 `Unanswered`；output 是 `User has answered your questions: ...`，metadata 保存 `answers`。[E: packages/opencode/src/tool/question.ts:30][E: packages/opencode/src/tool/question.ts:31][E: packages/opencode/src/tool/question.ts:36][E: packages/opencode/src/tool/question.ts:38] 通用 output bounding 仍由 V1 `Tool.define` wrapper 处理。[E: packages/opencode/src/tool/tool.ts:130][E: packages/opencode/src/tool/tool.ts:135]
-
-### 5 权限
-
-V1 QuestionTool 本身不调用 `ctx.ask` permission；它直接调用 `Question.Service.ask()`。V1 访问控制主要体现在 registry 是否暴露 `question` 工具，以及 session/agent 是否能看到该 tool。[E: packages/opencode/src/tool/question.ts:24][E: packages/opencode/src/tool/registry.ts:207][E: packages/opencode/src/tool/registry.ts:233][I]
-
-### 6 execute() 走读
-
-1. V1 execute 调 `question.ask({ sessionID, questions, tool })`，如果当前 tool context 有 callID，就把 `{ messageID, callID }` 写进 question request。[E: packages/opencode/src/tool/question.ts:24][E: packages/opencode/src/tool/question.ts:25][E: packages/opencode/src/tool/question.ts:26][E: packages/opencode/src/tool/question.ts:27]
-2. `Question.ask()` 生成 `QuestionID.ascending()`，创建 Deferred，放入 pending map，发布 `question.asked` event，然后等待 Deferred。[E: packages/opencode/src/question/index.ts:93][E: packages/opencode/src/question/index.ts:96][E: packages/opencode/src/question/index.ts:103][E: packages/opencode/src/question/index.ts:104][E: packages/opencode/src/question/index.ts:107]
-3. reply 会发布 `question.replied` 并 succeed Deferred；reject 会发布 `question.rejected` 并 fail `RejectedError`。[E: packages/schema/src/v1/question.ts:58][E: packages/schema/src/v1/question.ts:59][E: packages/schema/src/v1/question.ts:60][E: packages/opencode/src/question/index.ts:126][E: packages/opencode/src/question/index.ts:131][E: packages/opencode/src/question/index.ts:143][E: packages/opencode/src/question/index.ts:147]
-
-## V2
-
-### 1 Identity
-
-V2 `QuestionTool` name 是 `"question"`，在 V2 builtins 中注册；源码没有 V1 的 client gate。[E: packages/core/src/tool/question.ts:12][E: packages/core/src/tool/question.ts:55][E: packages/core/src/tool/builtins.ts:40][I]
-
-### 2 用途定位
-
-V2 description 直接写在源码字符串里，包括 ask-user 场景、custom usage notes、answers array 和 recommended option 约定。[E: packages/core/src/tool/question.ts:14][E: packages/core/src/tool/question.ts:20][E: packages/core/src/tool/question.ts:21][E: packages/core/src/tool/question.ts:22][E: packages/core/src/tool/question.ts:23]
-
-### 3 输入 schema 表
+`QuestionTool.Input` `[E: packages/core/src/tool/plugin/question.ts:24]` 与 `Question.Prompt` `[E: packages/schema/src/question.ts:18]`：
 
 | 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
-|---|---|---:|---|---|---|
-| `questions` | array of `QuestionV2.Prompt` | 是 | 无 | 每项含 question/header/options，可选 multiple | 要问用户的问题列表。[E: packages/core/src/tool/question.ts:25][E: packages/core/src/tool/question.ts:26][E: packages/core/src/question.ts:18][E: packages/schema/src/question.ts:43] |
-| `questions[].question` | `string` | 是 | 无 | 完整问题文本 | 用户看到的问题。[E: packages/schema/src/question.ts:29] |
-| `questions[].header` | `string` | 是 | 无 | description 写 max 30 chars | 短标题。[E: packages/schema/src/question.ts:30] |
-| `questions[].options` | array of option | 是 | 无 | option 有 label/description | 选择项。[E: packages/schema/src/question.ts:22][E: packages/schema/src/question.ts:23][E: packages/schema/src/question.ts:24][E: packages/schema/src/question.ts:31] |
-| `questions[].multiple` | optional `boolean` | 否 | 无 | schema optional | 是否允许多选。[E: packages/schema/src/question.ts:32] |
-| `questions[].custom` | 不在 tool input schema 中 | 否 | UI/service convention | `QuestionV2.Info` 有 custom，但 `QuestionV2.Prompt` 没有 custom | V2 tool input 也不能设置 custom。[E: packages/core/src/tool/question.ts:26][E: packages/schema/src/question.ts:35][E: packages/schema/src/question.ts:37][E: packages/schema/src/question.ts:43] |
+|---|---|---|---|---|---|
+| `questions` | `Array<Question.Prompt>` | 是 | — | `Schema.isNonEmpty()`（至少 1 题） | 待询问的问题列表 |
+| `questions[].question` | `string` | 是 | — | — | 完整问题文本 |
+| `questions[].header` | `string` | 是 | — | 描述建议 ≤ 30 字符（非硬校验） | 简短标签（映射为 `field.title`） |
+| `questions[].options` | `Array<{ label: string, description: string }>` | 是 | — | 客户端会自动附带自由输入选项 | 可选项列表 |
+| `questions[].multiple` | `boolean`（可选） | 否 | `false` | — | `true` 时允许选择多项（映射为 `"multiselect"`） |
 
-### 4 输出 & 大小/截断限制
+## 4. 输出 Schema 与元数据
 
-V2 output schema 是 `{ answers: QuestionV2.Answer[] }`；`toModelOutput()` 生成与 V1 同形的 `User has answered your questions: ...` 文本。[E: packages/core/src/tool/question.ts:29][E: packages/core/src/tool/question.ts:30][E: packages/core/src/tool/question.ts:34][E: packages/core/src/tool/question.ts:41][E: packages/core/src/tool/question.ts:44][E: packages/core/src/tool/question.ts:59][E: packages/core/src/tool/question.ts:60] V2 generic bounding 由 registry settle 阶段处理。[E: packages/core/src/tool/registry.ts:75][E: packages/core/src/tool/registry.ts:76]
+- `Output`: `{ answers: Array<Question.Answer> }`，其中 `Question.Answer = string[]` `[E: packages/core/src/tool/plugin/question.ts:28]`；未作答的题映射为空数组 `[]`。
+- 模型可见 `content`（`toModelContent`）：``User has answered your questions: "<q>"="<a1, a2 | Unanswered>", ... You can now continue with the user's answers in mind.`` `[E: packages/core/src/tool/plugin/question.ts:39]`。
+- `metadata`: `{ answers }`。
 
-### 5 权限
+## 5. 权限
 
-V2 QuestionTool 在 ask 前执行 `permission.assert({ action: "question", resources: ["*"] })`；permission failure 被映射为 `ToolFailure({ message: "Permission denied: question" })`。[E: packages/core/src/tool/question.ts:63][E: packages/core/src/tool/question.ts:65][E: packages/core/src/tool/question.ts:66][E: packages/core/src/tool/question.ts:72]
+执行时调用 `permission.assert({ action: "question", resources: ["*"], ...Permission.invocation(context) })`（未传 `save`），失败映射为 `ToolFailure("Permission denied: question")` `[E: packages/core/src/tool/plugin/question.ts:66]`。
 
-### 6 execute() 走读
+## 6. `execute()` 走读
 
-1. V2 先 assert question permission。[E: packages/core/src/tool/question.ts:63][E: packages/core/src/tool/question.ts:65]
-2. permission 通过后调用 `question.ask({ sessionID, questions, tool })`，tool 总是带 assistant message id 和 tool call id。[E: packages/core/src/tool/question.ts:74][E: packages/core/src/tool/question.ts:76][E: packages/core/src/tool/question.ts:77][E: packages/core/src/tool/question.ts:78]
-3. `QuestionV2.ask()` 创建 `ID.ascending()`、Deferred 和 pending entry，发布 `question.v2.asked`，等待 reply/reject。[E: packages/core/src/question.ts:96][E: packages/core/src/question.ts:97][E: packages/core/src/question.ts:99][E: packages/core/src/question.ts:100][E: packages/core/src/question.ts:101]
-4. V2 reply/reject 事件名分别是 `question.v2.replied` 与 `question.v2.rejected`，service reply/reject 分别发布这两个 event。[E: packages/schema/src/question.ts:70][E: packages/schema/src/question.ts:72][E: packages/schema/src/question.ts:80][E: packages/core/src/question.ts:117][E: packages/core/src/question.ts:133]
+1. 执行 `question` 权限断言。
+2. 读取 `CodeModeTool.Parent`（若有），以 `id: parent ?? context.id` 写入 `metadata.tool`，便于 UI 把表单挂载到外层工具调用卡片下。
+3. 通过 `toField(question, index)` 把每个问题转换为 `Form.Field`：`key: "q${index}"`、`title: header`、`description: question`、`type: multiple ? "multiselect" : "string"`、`options: label/value/description`、`custom: true`（允许自由输入）`[E: packages/core/src/tool/plugin/question.ts:125]`。
+4. 调用 `forms.ask({ sessionID, title: "Questions", metadata: { kind: "question", tool }, fields })` 并 `Effect.orDie`：
+   - `Form.create` 校验字段非空、键无重复、`when` 条件仅引用前序字段，存入 `Cache`（pending 永不过期，终态保留 `RETENTION = 10 minutes`）`[E: packages/core/src/form.ts:10]` 并发布 `form.created` 事件。
+   - `Form.ask` 在 `Deferred.await(entry.deferred)` 上挂起，若 Fiber 被中断则自动触发 `cancel(form.id)`。
+   - 客户端回复（`Form.reply`）通过 `validateAnswer` 校验类型、必填、`when` 激活态、格式与范围后发布 `form.replied` 并唤醒挂起协程 `[E: packages/core/src/form.ts:244]`。
+5. **终态分流**：
+   - `state.status === "cancelled" && state.message !== undefined`：视为普通模型可见反馈（如非交互客户端拒绝），返回 `ToolFailure({ message: state.message })` 让当前步骤继续。
+   - `state.status === "cancelled"`（无 `message`）：调用 `Effect.die(new CancelledError())` 走 defect 通道绕过外层 `mapError` 包装，在 `SessionModelRequest.executeTool` 处恢复为终止性用户取消错误 `[E: packages/core/src/tool/plugin/question.ts:97]`。
+   - `state.status === "answered"`：把 `state.answer["q${index}"]` 归一为 `string[]` 返回。
 
-## V1 vs V2 差异
+## 7. 设计动机、边界与细节
 
-| 维度 | V1 | V2 |
-|---|---|---|
-| 暴露门控 | client 是 app/cli/desktop 或 `OPENCODE_ENABLE_QUESTION_TOOL` 才放入 builtin。[E: packages/opencode/src/effect/runtime-flags.ts:41][E: packages/opencode/src/tool/registry.ts:207][E: packages/opencode/src/tool/registry.ts:233] | V2 builtins 直接注册 question，没有 V1 的 client gate。[E: packages/core/src/tool/builtins.ts:40][I] |
-| 权限 | Tool execute 不调用 permission ask。[E: packages/opencode/src/tool/question.ts:24][I] | Tool execute 调 `permission.assert({ action: "question" })`。[E: packages/core/src/tool/question.ts:63][E: packages/core/src/tool/question.ts:65] |
-| Event 名 | `question.asked/replied/rejected`。[E: packages/schema/src/v1/question.ts:58][E: packages/schema/src/v1/question.ts:59][E: packages/schema/src/v1/question.ts:60] | `question.v2.asked/replied/rejected`。[E: packages/schema/src/question.ts:70][E: packages/schema/src/question.ts:72][E: packages/schema/src/question.ts:80] |
-| `custom` 字段 | `Question.Info` 有 optional custom，但 tool input 是 `Question.Prompt`，不含 custom。[E: packages/opencode/src/tool/question.ts:7][E: packages/schema/src/v1/question.ts:29][E: packages/schema/src/v1/question.ts:31] | V2 同样用 `QuestionV2.Prompt`，不含 custom。[E: packages/core/src/tool/question.ts:26][E: packages/schema/src/question.ts:37][E: packages/schema/src/question.ts:43] |
-
-## 设计动机·edge·历史
-
-Question 的 prompt 说 custom 默认启用，但工具 schema 选的是 `Prompt` 而不是 `Info`，所以 `custom` 是 UI/request model 的可选字段，不是 LLM tool input 字段。[E: packages/opencode/src/tool/question.txt:8][E: packages/opencode/src/tool/question.ts:7][E: packages/schema/src/v1/question.ts:27][E: packages/schema/src/v1/question.ts:31][E: packages/core/src/tool/question.ts:26][E: packages/schema/src/question.ts:35][E: packages/schema/src/question.ts:43][I]
+- **Defect 隧道保护取消语义**：与 `Permission.assert` 的用户拒绝一致，`CancelledError` 必须通过 `Effect.die` 穿出叶节点，避免插件或 runner 的 `mapError` 把它转成“工具失败文本”让模型误以为需要重试。
+- **会话删除自动结算**：`Form.layer` 订阅 `SessionEvent.Deleted` 并调用 `InteractionSettlement.settle` 取消该会话所有 pending 表单；Location 关闭时 `close()` 同样会批量取消未决表单 `[E: packages/core/src/form.ts:201]`。
+- **`Form.Info.sessionID` 类型妥协**：Schema 注释说明 `sessionID` 暂时是 `string` 而非品牌 `SessionID`，因为 MCP elicitation 临时使用 `"global"` 哨兵值 `[E: packages/schema/src/form.ts:131]`。
+- **条件表单校验**：`validateFields` 在创建时强制 `when` 只能引用更早定义的字段且值类型匹配；未作答的被引用字段会使 `eq` 和 `neq` 都为假，形成级联隐藏 `[E: packages/core/src/form.ts:285]`。
 
 ## Sources
 
-- packages/opencode/src/tool/question.ts
-- packages/opencode/src/tool/question.txt
-- packages/opencode/src/question/index.ts
-- packages/schema/src/v1/question.ts
-- packages/opencode/src/tool/registry.ts
-- packages/opencode/src/effect/runtime-flags.ts
-- packages/opencode/src/tool/tool.ts
-- packages/core/src/tool/question.ts
-- packages/core/src/question.ts
-- packages/schema/src/question.ts
-- packages/core/src/tool/builtins.ts
-- packages/core/src/tool/registry.ts
+- `packages/core/src/tool/plugin/question.ts`
+- `packages/core/src/form.ts`
+- `packages/schema/src/question.ts`
+- `packages/schema/src/form.ts`
+- `packages/core/src/plugin/agent.ts`
+- `packages/core/src/plugin/plan.ts`
+- `packages/core/src/plugin/internal.ts`
 
 ## 相关
 
-- [Ask-user / Question](../../subsystems/integrations/question.md)
-- [全工具字段 catalog](../../reference/tool-catalog.md)
+- [工具子系统 V2](../../subsystems/tools/v2.md)
+- [Question 交互子系统](../../subsystems/integrations/question.md)
+- [权限系统 V2](../../subsystems/execution/permissions-v2.md)
+- [事件系统](../../subsystems/persistence/eventing.md)
+- [内置 Agent](../agents/builtins.md)
+- [工具清单](../../reference/tool-catalog.md)
+- [权限动作参考](../../reference/permission-actions.md)
+- [事件目录](../../reference/events.md)

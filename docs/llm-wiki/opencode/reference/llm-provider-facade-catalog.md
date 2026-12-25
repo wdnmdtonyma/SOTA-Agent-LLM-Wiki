@@ -1,64 +1,167 @@
 ---
 id: ref.llm-provider-facade-catalog
-title: LLM Provider Facade Catalog
-kind: reference
+title: "@opencode/ai Provider Facade 与生成包目录"
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/llm/src/providers/
-status: verified
-updated: 7945de2089
-evidence: explicit
+  - packages/ai/src/providers
+  - packages/ai/src/providers/catalog
+  - packages/core/src/provider-packages.generated.ts
 symbols:
-  - Provider.configure
-  - AnthropicProvider.configure
-  - OpenAIProvider.configure
-  - AzureProvider.configure
-  - OpenAICompatibleProvider.configure
+  - GENERATED_PROVIDER_PACKAGES
+  - GeneratedProviderPackage
+  - AuthKind
+  - PackageKind
 related:
   - provider.catalog
+  - provider.resolution
+  - model-layer.llm-protocols
+  - model-layer.ai-multimodal
+  - ref.llm-protocol-catalog
+  - ref.reasoning-variant-tables
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-# LLM Provider Facade Catalog
+> `packages/ai/src/providers/` 组织 OpenCode 2.x 的全部 Provider Facade（**42** 个顶层 `.ts` 文件与 **29** 个子目录，其中 **28** 个为 provider 子路径目录、`catalog/` 含 3 个内置 JSON 目录），并在 `packages/core/src/provider-packages.generated.ts` 自动生成 **133** 条 `@opencode/ai/providers/*` 动态加载注册项，覆盖 **35** 个 provider 与 **37** 种 `api` 名称。
 
-本节点描述 `packages/llm/src/providers` 的 provider facade。Facade 的职责是给 route 绑定 auth、endpoint、默认 protocol route 和 model helper；它不实现 stream parser，stream parser 属于 protocol。
+## 能回答的问题
 
-## V1
+- `packages/ai/src/providers/` 下有哪些顶层 `.ts` 文件与子目录（包括共享 helper 与 `catalog/*.json`）？
+- `GENERATED_PROVIDER_PACKAGES` 一共登记了多少个动态入口，按 `kind` 和 `auth` 类型如何分布？
+- 哪些 provider 在子目录下提供多协议或多模态入口（如 `google-vertex/` 12 个、`google/` 8 个、`openai/` 7 个、`azure/` 6 个）？
+- `packages/ai/src/providers/google-vertex-messages.ts` 等兼容别名入口指向哪里？
 
-V1 当前主线使用 `packages/opencode/src/provider/provider.ts` 的 AI SDK loader map；`packages/llm/src/providers` 属 native provider seam，只有启用 native LLM path 时才成为 V1 的候选执行引擎。[I]
+## 1. `GENERATED_PROVIDER_PACKAGES` 统计
 
-## V2
+定义位于 `packages/core/src/provider-packages.generated.ts` [E: packages/core/src/provider-packages.generated.ts:4] [E: packages/core/src/provider-packages.generated.ts:15]。
 
-V2 新内核把 `packages/llm` 当 provider engine，provider facade 是从 catalog/provider config 到 routed model 的配置层。[I] `packages/llm/src/providers/index.ts` 导出 Amazon Bedrock、Anthropic、Azure、Cloudflare、GitHub Copilot、Google、OpenAI、OpenAI Compatible、OpenRouter 和 xAI provider facades。[E: packages/llm/src/providers/index.ts:1] [E: packages/llm/src/providers/index.ts:11]
+- **总注册项**: **133**（全部为 `@opencode/ai/providers/<name>` 或子路径入口）
+- **去重 `provider` 数**: **35**
+- **去重 `api` 数**: **37**
 
-## Provider Facade Table
+| 按 `PackageKind` 分布 | 数量 | 按 `AuthKind` 分布 | 数量 |
+|---|---:|---|---:|
+| `language` | 72 | `api-key` | 112 |
+| `image` | 17 | `access-token` | 14 |
+| `decision` | 13 | `sigv4` | 5 |
+| `embedding` | 12 | `auth-token` | 2 |
+| `video` | 7 | | |
+| `speech` | 6 | | |
+| `transcription` | 6 | | |
+| **合计** | **133** | **合计** | **133** |
 
-| Facade | `id` / routes | configure options | env/auth | default route/baseURL behavior |
-| --- | --- | --- | --- | --- |
-| `AnthropicProvider` | `id = "anthropic"`；routes 是 `AnthropicMessages.route`。[E: packages/llm/src/providers/anthropic.ts:7] [E: packages/llm/src/providers/anthropic.ts:9] | `Config` 只有 optional `apiKey` 与 `baseURL`。[E: packages/llm/src/providers/anthropic.ts:11] | `Auth.optional(input.apiKey).orElse(Auth.config("ANTHROPIC_API_KEY")).header("x-api-key")`。[E: packages/llm/src/providers/anthropic.ts:13] [E: packages/llm/src/providers/anthropic.ts:16] | `configuredRoute` 给 route endpoint 绑定 baseURL，并用 `model(...)` 暴露单 route model。[E: packages/llm/src/providers/anthropic.ts:20] [E: packages/llm/src/providers/anthropic.ts:29] |
-| `OpenAIProvider` | `id = "openai"`；routes 是 Responses、Responses WebSocket、Chat。[E: packages/llm/src/providers/openai.ts:10] [E: packages/llm/src/providers/openai.ts:12] | `baseURL/queryParams/apiKey/providerOptions`。[E: packages/llm/src/providers/openai.ts:17] [E: packages/llm/src/providers/openai.ts:21] | optional apiKey fallback `OPENAI_API_KEY`，bearer auth。[E: packages/llm/src/providers/openai.ts:24] | `model` 默认用 `OpenAIResponses.route.id`；也暴露 `responses/responsesWebSocket/chat` helpers。[E: packages/llm/src/providers/openai.ts:50] [E: packages/llm/src/providers/openai.ts:53] |
-| `GoogleProvider` | `id = "google"`；routes 是 `Gemini.route`。[E: packages/llm/src/providers/google.ts:7] [E: packages/llm/src/providers/google.ts:9] | optional `apiKey/baseURL`。[E: packages/llm/src/providers/google.ts:11] | optional apiKey fallback `GOOGLE_GENERATIVE_AI_API_KEY`，header `x-goog-api-key`。[E: packages/llm/src/providers/google.ts:13] [E: packages/llm/src/providers/google.ts:17] | `configuredRoute` 绑定 baseURL/auth，`model(...)` 用 Gemini route。[E: packages/llm/src/providers/google.ts:20] [E: packages/llm/src/providers/google.ts:29] |
-| `AmazonBedrockProvider` | `id = "amazon-bedrock"`；routes 是 `BedrockConverse.route`。[E: packages/llm/src/providers/amazon-bedrock.ts:7] [E: packages/llm/src/providers/amazon-bedrock.ts:18] | `apiKey/headers/credentials/region/baseURL`，region 默认注释为 `us-east-1`。[E: packages/llm/src/providers/amazon-bedrock.ts:9] [E: packages/llm/src/providers/amazon-bedrock.ts:16] | 有 `apiKey` 时 bearer，否则 SigV4 auth；region 解析为 `region ?? credentials?.region ?? "us-east-1"`。[E: packages/llm/src/providers/amazon-bedrock.ts:24] [E: packages/llm/src/providers/amazon-bedrock.ts:29] | baseURL 默认 `https://bedrock-runtime.${region}.amazonaws.com`。[E: packages/llm/src/providers/amazon-bedrock.ts:20] |
-| `AzureProvider` | `id = "azure"`；routes 是 Azure-specific OpenAI Responses/Chat configured routes。[E: packages/llm/src/providers/azure.ts:9] [E: packages/llm/src/providers/azure.ts:46] | `resourceName/baseURL` 至少一个、`apiVersion/queryParams/useCompletionUrls/providerOptions`。[E: packages/llm/src/providers/azure.ts:16] [E: packages/llm/src/providers/azure.ts:22] | optional apiKey fallback `AZURE_OPENAI_API_KEY`，header `api-key`。[E: packages/llm/src/providers/azure.ts:65] [E: packages/llm/src/providers/azure.ts:70] | `resourceBaseURL` 用 `https://${resourceName}.openai.azure.com/openai/v1`；`useCompletionUrls` true 时默认 chat，否则 responses。[E: packages/llm/src/providers/azure.ts:26] [E: packages/llm/src/providers/azure.ts:100] |
-| `OpenAICompatibleProvider` | `id = "openai-compatible"`；routes 是 `OpenAICompatibleChat.route`。[E: packages/llm/src/providers/openai-compatible.ts:7] [E: packages/llm/src/providers/openai-compatible.ts:20] | generic configure 必须给 `baseURL`，可给 `provider/apiKey/headers/queryParams/providerOptions`。[E: packages/llm/src/providers/openai-compatible.ts:9] [E: packages/llm/src/providers/openai-compatible.ts:12] | bearer AuthOptions 使用 `apiKey`，没有默认 env。[E: packages/llm/src/providers/openai-compatible.ts:29] | dynamic provider ID 默认为 input.provider 或 `openai-compatible`；profile providers 预置 baseURL。[E: packages/llm/src/providers/openai-compatible.ts:28] [E: packages/llm/src/providers/openai-compatible.ts:31] [E: packages/llm/src/providers/openai-compatible-profile.ts:6] |
-| `OpenRouterProvider` | `id = "openrouter"`；profile baseURL 来自 `OpenAICompatibleProfiles.openrouter`。[E: packages/llm/src/providers/openrouter.ts:12] [E: packages/llm/src/providers/openrouter.ts:13] | `OpenRouterOptions` 支持 `usage/reasoning/promptCacheKey`，model options 可含这些字段。[E: packages/llm/src/providers/openrouter.ts:16] [E: packages/llm/src/providers/openrouter.ts:30] | auth fallback `OPENROUTER_API_KEY`。[E: packages/llm/src/providers/openrouter.ts:84] | 自定义 protocol wraps OpenAI Chat body，把 usage/reasoning/prompt_cache_key 映射进 body。[E: packages/llm/src/providers/openrouter.ts:38] [E: packages/llm/src/providers/openrouter.ts:56] |
-| `XAIProvider` | `id = "xai"`；routes 是 Responses 与 compatible chat。[E: packages/llm/src/providers/xai.ts:8] [E: packages/llm/src/providers/xai.ts:15] | `apiKey/baseURL/providerOptions`。[E: packages/llm/src/providers/xai.ts:10] | auth fallback `XAI_API_KEY`。[E: packages/llm/src/providers/xai.ts:17] | baseURL 默认 profile `xai`，`model` 默认 Responses，同时暴露 `responses/chat`。[E: packages/llm/src/providers/xai.ts:19] [E: packages/llm/src/providers/xai.ts:46] |
-| `GitHubCopilotProvider` | `id = "github-copilot"`；routes 是 Responses 与 Chat。[E: packages/llm/src/providers/github-copilot.ts:8] [E: packages/llm/src/providers/github-copilot.ts:27] | baseURL required；可用 `endpoint?: "chat" | "responses"` 强制路由，provider 无 canonical public URL。[E: packages/llm/src/providers/github-copilot.ts:12] [E: packages/llm/src/providers/github-copilot.ts:14] [E: packages/llm/src/providers/github-copilot.ts:15] | bearer auth 用 explicit `apiKey`。[E: packages/llm/src/providers/github-copilot.ts:40] | 给了 `endpoint` 时以它为准；未给时 GPT major >= 5 且非 `gpt-5-mini` 用 Responses，否则 Chat。[E: packages/llm/src/providers/github-copilot.ts:19] [E: packages/llm/src/providers/github-copilot.ts:20] [E: packages/llm/src/providers/github-copilot.ts:24] [E: packages/llm/src/providers/github-copilot.ts:58] [E: packages/llm/src/providers/github-copilot.ts:59] |
-| `CloudflareAIGatewayProvider` | `id = "cloudflare-ai-gateway"`。[E: packages/llm/src/providers/cloudflare.ts:8] | `accountId/baseURL/gatewayId/gatewayApiKey`。[E: packages/llm/src/providers/cloudflare.ts:22] [E: packages/llm/src/providers/cloudflare.ts:26] | Gateway auth header `cf-aig-authorization` from gatewayApiKey or envs `CLOUDFLARE_API_TOKEN/CF_AIG_TOKEN`。[E: packages/llm/src/providers/cloudflare.ts:42] [E: packages/llm/src/providers/cloudflare.ts:47] | baseURL is `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/compat` unless overridden。[E: packages/llm/src/providers/cloudflare.ts:36] [E: packages/llm/src/providers/cloudflare.ts:39] |
-| `CloudflareWorkersAIProvider` | `id = "cloudflare-workers-ai"`。[E: packages/llm/src/providers/cloudflare.ts:9] | `accountId/baseURL/apiKey`。[E: packages/llm/src/providers/cloudflare.ts:34] | bearer auth uses apiKey through `workersAIAuth`。[E: packages/llm/src/providers/cloudflare.ts:59] | baseURL is `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`。[E: packages/llm/src/providers/cloudflare.ts:53] |
+37 种 `api` 名称全集：
+`alibaba-images`、`baseten-system-one`、`chat-completions`、`cloudflare-run-decisions`、`cloudflare-workers-ai-images`、`cohere-chat`、`converse`、`deepgram-transcription`、`generate-content`、`google-decisions`、`google-embed-content`、`google-images`、`google-interactions-video`、`google-speech`、`google-transcription`、`google-vertex-predict-embeddings`、`interactions`、`interactions-images`、`messages`、`meta-images`、`meta-video`、`minimax-images`、`minimax-video`、`mistral-chat`、`openai-decisions`、`openai-embeddings`、`openai-images`、`openai-speech`、`openai-transcription`、`openrouter-video`、`responses`、`seedance-video`、`system-one`、`xai-images`、`xai-speech`、`xai-video`、`zai-images`。
 
-## OpenAI-Compatible Profiles
+## 2. 顶层 `packages/ai/src/providers/*.ts`（42 个）
 
-`openai-compatible-profile.ts` 预置 baseten、cerebras、deepinfra、deepseek、fireworks、groq、openrouter、togetherai、xai 的 baseURL。[E: packages/llm/src/providers/openai-compatible-profile.ts:6] [E: packages/llm/src/providers/openai-compatible-profile.ts:16] `openai-compatible.ts` 导出 profile facades：baseten/cerebras/deepinfra/deepseek/fireworks/groq/togetherai。[E: packages/llm/src/providers/openai-compatible.ts:59] [E: packages/llm/src/providers/openai-compatible.ts:65]
+其中 3 个为共享 options/helper（`cloudflare-shared.ts`、`open-responses-options.ts`、`openai-options.ts`），1 个为单行重导出别名（`google-vertex-messages.ts`）[E: packages/ai/src/providers/google-vertex-messages.ts:1]，其余 38 个为 provider 主入口。
 
-## Default OpenAI Options
+| 文件 | 行数 | 主要导出（含行号） | 同名子目录入口 |
+|---|---:|---|---|
+| `alibaba.ts` | 98 | `alibaba` [E: packages/ai/src/providers/alibaba.ts:37], `model`, `webSearch`, `webExtractor`, `codeInterpreter` | `alibaba/` (5): `chat`, `embeddings`, `images`, `messages`, `responses` |
+| `amazon-bedrock.ts` | 147 | `amazonBedrock` [E: packages/ai/src/providers/amazon-bedrock.ts:41], `model` | `amazon-bedrock/` (2): `mantle.ts`, `mantle/` |
+| `anthropic-compatible.ts` | 30 | `anthropicCompatible` [E: packages/ai/src/providers/anthropic-compatible.ts:9], `model` | — |
+| `anthropic.ts` | 26 | `anthropic` [E: packages/ai/src/providers/anthropic.ts:10], `model` | — |
+| `assemblyai.ts` | 17 | `assemblyai` [E: packages/ai/src/providers/assemblyai.ts:7] | — |
+| `azure.ts` | 133 | `azure` [E: packages/ai/src/providers/azure.ts:56], `model` | `azure/` (6): `chat`, `decisions`, `embeddings`, `images`, `messages`, `responses` |
+| `baseten.ts` | 46 | `baseten` [E: packages/ai/src/providers/baseten.ts:27], `model` | `baseten/` (1): `decisions` |
+| `byteplus.ts` | 15 | `byteplus` [E: packages/ai/src/providers/byteplus.ts:6] | `byteplus/` (1): `videos` |
+| `cartesia.ts` | 15 | `cartesia` [E: packages/ai/src/providers/cartesia.ts:6] | — |
+| `cerebras.ts` | 21 | `cerebras` [E: packages/ai/src/providers/cerebras.ts:5], `model` | — |
+| `cloudflare-ai-gateway.ts` | 127 | `cloudflareAIGateway` [E: packages/ai/src/providers/cloudflare-ai-gateway.ts:23], `model` | `cloudflare-ai-gateway/` (1): `decisions` |
+| `cloudflare-shared.ts` | 54 | `gatewayAuthEnvVars` [E: packages/ai/src/providers/cloudflare-shared.ts:9], `workersAIAuthEnvVars`, `accountId`, `baseURL`, `runBaseURL` | 共享 helper |
+| `cloudflare-workers-ai.ts` | 47 | `cloudflareWorkersAI` [E: packages/ai/src/providers/cloudflare-workers-ai.ts:20], `model` | `cloudflare-workers-ai/` (2): `decisions`, `images` |
+| `cohere.ts` | 34 | `cohere` [E: packages/ai/src/providers/cohere.ts:12], `model` | `cohere/` (2): `chat`, `embeddings` |
+| `deepgram.ts` | 17 | `deepgram` [E: packages/ai/src/providers/deepgram.ts:8] | `deepgram/` (1): `transcriptions` |
+| `deepinfra.ts` | 32 | `deepinfra` [E: packages/ai/src/providers/deepinfra.ts:9], `model` | `deepinfra/` (2): `embeddings`, `images` |
+| `deepseek.ts` | 18 | `deepseek` [E: packages/ai/src/providers/deepseek.ts:5], `model` | — |
+| `digitalocean.ts` | 32 | `digitalocean` [E: packages/ai/src/providers/digitalocean.ts:10], `model` | `digitalocean/` (4): `decisions`, `embeddings`, `images`, `responses` |
+| `elevenlabs.ts` | 17 | `elevenlabs` [E: packages/ai/src/providers/elevenlabs.ts:8] | — |
+| `fireworks.ts` | 20 | `fireworks` [E: packages/ai/src/providers/fireworks.ts:6], `model` | `fireworks/` (1): `embeddings` |
+| `google-vertex-messages.ts` | 1 | 重导出 `./google-vertex/messages.js` 的 `model`, `Settings` | 兼容别名 |
+| `google-vertex.ts` | 349 | `googleVertex` [E: packages/ai/src/providers/google-vertex.ts:187], `model` | `google-vertex/` (12): `chat`, `decisions`, `embeddings`, `gemini`, `images`, `interactions-images`, `interactions`, `messages`, `mistral`, `responses`, `speech`, `transcriptions` |
+| `google.ts` | 54 | `google` [E: packages/ai/src/providers/google.ts:30], `model` | `google/` (8): `decisions`, `embeddings`, `images`, `interactions-images`, `interactions`, `speech`, `transcriptions`, `videos` |
+| `groq.ts` | 52 | `groq` [E: packages/ai/src/providers/groq.ts:41], `model` | — |
+| `meta.ts` | 96 | `webSearch` [E: packages/ai/src/providers/meta.ts:30], `imageGeneration`, `meta`, `model` | `meta/` (5): `chat`, `images`, `messages`, `responses`, `videos` |
+| `minimax.ts` | 76 | `minimax` [E: packages/ai/src/providers/minimax.ts:51], `model` | `minimax/` (5): `chat`, `images`, `messages`, `responses`, `videos` |
+| `mistral.ts` | 17 | `mistral` [E: packages/ai/src/providers/mistral.ts:6], `model` | — |
+| `moonshot.ts` | 69 | `moonshot` [E: packages/ai/src/providers/moonshot.ts:45], `model` | `moonshot/` (3): `chat`, `messages`, `responses` |
+| `open-responses-options.ts` | 10 | `statelessResponses` [E: packages/ai/src/providers/open-responses-options.ts:8] | 共享 options |
+| `openai-compatible.ts` | 46 | `openaiCompatible` [E: packages/ai/src/providers/openai-compatible.ts:15], `model` | `openai-compatible/` (6): `decisions`, `embeddings`, `images`, `responses`, `speech`, `transcriptions` |
+| `openai-options.ts` | 56 | `gpt5DefaultOptions` [E: packages/ai/src/providers/openai-options.ts:45], `openAIDefaultOptions` [E: packages/ai/src/providers/openai-options.ts:55] | 共享 options |
+| `openai.ts` | 127 | `imageGeneration` [E: packages/ai/src/providers/openai.ts:34], `videoRead`, `openai`, `model` | `openai/` (7): `chat`, `decisions`, `embeddings`, `images`, `responses`, `speech`, `transcriptions` |
+| `opencode.ts` | 103 | `opencode` [E: packages/ai/src/providers/opencode.ts:43], `model` | `opencode/` (3): `decisions`, `speech`, `transcriptions` |
+| `openrouter.ts` | 221 | `openrouter` [E: packages/ai/src/providers/openrouter.ts:193], `model` | `openrouter/` (5): `decisions`, `embeddings`, `images`, `responses`, `videos` |
+| `togetherai.ts` | 21 | `togetherai` [E: packages/ai/src/providers/togetherai.ts:5], `model` | — |
+| `typesafe-ai.ts` | 15 | `typesafeAI` [E: packages/ai/src/providers/typesafe-ai.ts:4] | `typesafe-ai/` (1): `decisions` |
+| `venice.ts` | 28 | `venice` [E: packages/ai/src/providers/venice.ts:8], `model` | `venice/` (1): `responses` |
+| `vercel-ai-gateway.ts` | 236 | `vercelAIGateway` [E: packages/ai/src/providers/vercel-ai-gateway.ts:182], `model` | `vercel-ai-gateway/` (6): `chat`, `decisions`, `embeddings`, `images`, `messages`, `responses` |
+| `volcengine.ts` | 15 | `volcengine` [E: packages/ai/src/providers/volcengine.ts:6] | `volcengine/` (1): `videos` |
+| `xai.ts` | 41 | `xai` [E: packages/ai/src/providers/xai.ts:18], `model` | `xai/` (3): `images`, `speech`, `videos` |
+| `zai-coding-plan.ts` | 33 | `zaiCodingPlan` [E: packages/ai/src/providers/zai-coding-plan.ts:10], `model` | `zai-coding-plan/` (3): `chat`, `messages`, `responses` |
+| `zai.ts` | 23 | `zai` [E: packages/ai/src/providers/zai.ts:9], `model` | `zai/` (2): `chat`, `images` |
 
-`openai-options.ts` 把 provider semantic options 映射成 OpenAI providerOptions：`store/promptCacheKey/reasoningEffort/reasoningSummary/include/textVerbosity/serviceTier`。[E: packages/llm/src/providers/openai-options.ts:28] [E: packages/llm/src/providers/openai-options.ts:37] GPT-5 default options 会设置 reasoning effort medium、reasoning summary auto、include encrypted reasoning，并在部分 gpt-5.x 非 chat/pro/codex 模型上设置 low text verbosity。[E: packages/llm/src/providers/openai-options.ts:44] [E: packages/llm/src/providers/openai-options.ts:50]
+`packages/ai/src/providers/catalog/` 内含 3 个静态 JSON 目录：`anthropic.json`（键 `messages`）、`openai.json`（键 `responses`、`chat-completions`）、`opencode.json`（含 `chat-completions`、`messages` 等）。
+
+## 3. 133 条生成包完整清单（`@opencode/ai/providers/<spec>`）
+
+| 序号 / Specifier 后缀 | `kind` | 源码行 |
+|---|---|---:|
+| `alibaba` / `alibaba/chat` / `alibaba/messages` / `alibaba/responses` | `language` | [E: packages/core/src/provider-packages.generated.ts:16] · 23 · 44 · 51 |
+| `alibaba/embeddings` · `alibaba/images` | `embedding` · `image` | [E: packages/core/src/provider-packages.generated.ts:30] · 37 |
+| `amazon-bedrock` / `amazon-bedrock/mantle` / `mantle/chat` / `mantle/messages` / `mantle/responses` | `language` | [E: packages/core/src/provider-packages.generated.ts:58] · 65 · 72 · 79 · 86 |
+| `anthropic` · `anthropic-compatible` | `language` | [E: packages/core/src/provider-packages.generated.ts:93] · 100 |
+| `azure` / `azure/chat` / `azure/messages` / `azure/responses` | `language` | [E: packages/core/src/provider-packages.generated.ts:107] · 114 · 142 · 149 |
+| `azure/decisions` · `azure/embeddings` · `azure/images` | `decision` · `embedding` · `image` | [E: packages/core/src/provider-packages.generated.ts:121] · 128 · 135 |
+| `baseten` · `baseten/decisions` | `language` · `decision` | [E: packages/core/src/provider-packages.generated.ts:156] · 163 |
+| `byteplus/videos` | `video` | [E: packages/core/src/provider-packages.generated.ts:170] |
+| `cerebras` | `language` | [E: packages/core/src/provider-packages.generated.ts:177] |
+| `cloudflare-ai-gateway` · `cloudflare-ai-gateway/decisions` | `language` · `decision` | [E: packages/core/src/provider-packages.generated.ts:184] · 191 |
+| `cloudflare-workers-ai` · `cloudflare-workers-ai/decisions` · `cloudflare-workers-ai/images` | `language` · `decision` · `image` | [E: packages/core/src/provider-packages.generated.ts:198] · 205 · 212 |
+| `cohere` · `cohere/chat` · `cohere/embeddings` | `language` · `language` · `embedding` | [E: packages/core/src/provider-packages.generated.ts:219] · 226 · 233 |
+| `deepgram/transcriptions` | `transcription` | [E: packages/core/src/provider-packages.generated.ts:240] |
+| `deepinfra` · `deepinfra/embeddings` · `deepinfra/images` | `language` · `embedding` · `image` | [E: packages/core/src/provider-packages.generated.ts:247] · 254 · 261 |
+| `deepseek` | `language` | [E: packages/core/src/provider-packages.generated.ts:268] |
+| `digitalocean` · `digitalocean/responses` · `digitalocean/decisions` · `digitalocean/embeddings` · `digitalocean/images` | `language`×2 · `decision` · `embedding` · `image` | [E: packages/core/src/provider-packages.generated.ts:275] · 303 · 282 · 289 · 296 |
+| `fireworks` · `fireworks/embeddings` | `language` · `embedding` | [E: packages/core/src/provider-packages.generated.ts:310] · 317 |
+| `google` · `google/interactions` · `google/decisions` · `google/embeddings` · `google/images` · `google/interactions-images` · `google/speech` · `google/transcriptions` · `google/videos` | `language`×2 · `decision` · `embedding` · `image`×2 · `speech` · `transcription` · `video` | [E: packages/core/src/provider-packages.generated.ts:324] · 450 · 429 · 436 · 443 · 457 · 464 · 471 · 478 |
+| `google-vertex` · `google-vertex-messages` · `chat` · `gemini` · `interactions` · `messages` · `mistral` · `responses` | `language`×8 | [E: packages/core/src/provider-packages.generated.ts:331] · 338 · 345 · 366 · 380 · 394 · 401 · 408 |
+| `google-vertex/decisions` · `embeddings` · `images` · `interactions-images` · `speech` · `transcriptions` | `decision` · `embedding` · `image`×2 · `speech` · `transcription` | [E: packages/core/src/provider-packages.generated.ts:352] · 359 · 373 · 387 · 415 · 422 |
+| `groq` | `language` | [E: packages/core/src/provider-packages.generated.ts:485] |
+| `meta` · `meta/chat` · `meta/messages` · `meta/responses` · `meta/images` · `meta/videos` | `language`×4 · `image` · `video` | [E: packages/core/src/provider-packages.generated.ts:492] · 499 · 513 · 520 · 506 · 527 |
+| `minimax` · `minimax/chat` · `minimax/messages` · `minimax/responses` · `minimax/images` · `minimax/videos` | `language`×4 · `image` · `video` | [E: packages/core/src/provider-packages.generated.ts:534] · 541 · 555 · 562 · 548 · 569 |
+| `mistral` | `language` | [E: packages/core/src/provider-packages.generated.ts:576] |
+| `moonshot` · `moonshot/chat` · `moonshot/messages` · `moonshot/responses` | `language`×4 | [E: packages/core/src/provider-packages.generated.ts:583] · 590 · 597 · 604 |
+| `openai` · `openai/chat` · `openai/responses` · `openai/decisions` · `openai/embeddings` · `openai/images` · `openai/speech` · `openai/transcriptions` | `language`×3 · `decision` · `embedding` · `image` · `speech` · `transcription` | [E: packages/core/src/provider-packages.generated.ts:611] · 667 · 695 · 674 · 681 · 688 · 702 · 709 |
+| `openai-compatible` · `responses` · `decisions` · `embeddings` · `images` · `speech` · `transcriptions` | `language`×2 · `decision` · `embedding` · `image` · `speech` · `transcription` | [E: packages/core/src/provider-packages.generated.ts:618] · 646 · 625 · 632 · 639 · 653 · 660 |
+| `opencode` · `opencode/decisions` · `opencode/speech` · `opencode/transcriptions` | `language` · `decision` · `speech` · `transcription` | [E: packages/core/src/provider-packages.generated.ts:716] · 723 · 730 · 737 |
+| `openrouter` · `openrouter/responses` · `openrouter/decisions` · `openrouter/embeddings` · `openrouter/images` · `openrouter/videos` | `language`×2 · `decision` · `embedding` · `image` · `video` | [E: packages/core/src/provider-packages.generated.ts:744] · 772 · 751 · 758 · 765 · 779 |
+| `togetherai` | `language` | [E: packages/core/src/provider-packages.generated.ts:786] |
+| `typesafe-ai/decisions` | `decision` | [E: packages/core/src/provider-packages.generated.ts:793] |
+| `venice` · `venice/responses` | `language`×2 | [E: packages/core/src/provider-packages.generated.ts:800] · 807 |
+| `vercel-ai-gateway` · `chat` · `messages` · `responses` · `decisions` · `embeddings` · `images` | `language`×4 · `decision` · `embedding` · `image` | [E: packages/core/src/provider-packages.generated.ts:814] · 821 · 849 · 856 · 828 · 835 · 842 |
+| `volcengine/videos` | `video` | [E: packages/core/src/provider-packages.generated.ts:863] |
+| `xai` · `xai/images` · `xai/speech` · `xai/videos` | `language` · `image` · `speech` · `video` | [E: packages/core/src/provider-packages.generated.ts:870] · 877 · 884 · 891 |
+| `zai` · `zai/chat` · `zai/images` | `language`×2 · `image` | [E: packages/core/src/provider-packages.generated.ts:898] · 933 · 940 |
+| `zai-coding-plan` · `chat` · `messages` · `responses` | `language`×4 | [E: packages/core/src/provider-packages.generated.ts:905] · 912 · 919 · 926 |
+
+> 注意：`GENERATED_PROVIDER_PACKAGES` 中 133 条明细按字母序分布在 16–940 行（每项 7 行），`assemblyai`、`cartesia`、`elevenlabs` 有顶层 facade 但未出现在 `GENERATED_PROVIDER_PACKAGES` 中，因为其音频入口由插件直接引用或按需配置。
 
 ## Sources
 
-- packages/llm/src/providers/
+- `packages/ai/src/providers/`（42 个顶层 `.ts`、29 个子目录）
+- `packages/ai/src/providers/catalog/`（`anthropic.json`、`openai.json`、`opencode.json`）
+- `packages/core/src/provider-packages.generated.ts`
 
-## Related
+## 相关
 
-- provider.catalog
+- [Provider 目录](../surface/providers/catalog.md)
+- [Provider 解析](../surface/providers/resolution.md)
+- [LLM 协议适配层](../subsystems/model-layer/llm-protocols.md)
+- [`@opencode/ai` 多模态接口](../subsystems/model-layer/ai-multimodal.md)
+- [`@opencode/ai` 协议模块目录](./llm-protocol-catalog.md)
+- [推理变体表与 Effort 更新机制](./reasoning-variant-tables.md)

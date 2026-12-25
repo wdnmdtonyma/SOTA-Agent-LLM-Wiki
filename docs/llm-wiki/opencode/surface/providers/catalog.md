@@ -1,88 +1,159 @@
 ---
 id: provider.catalog
-title: Provider catalog 与原生 provider facade
+title: Provider 内置目录（@opencode/ai 与 Core 插件）
 kind: catalog
 tier: T1
-v: shared
-source: [packages/llm/src/providers/, packages/opencode/src/provider/provider.ts, packages/core/src/models-dev.ts, packages/core/src/plugin/provider/cloudflare-ai-gateway.ts, packages/opencode/src/provider/transform.ts]
-symbols: [LLMProvider, OpenAI, Anthropic, OpenAICompatible, AmazonBedrock, Google, GitHubCopilot, Azure, Cloudflare, OpenRouter, XAI, cloudflareGatewayNpm, googleVertexEndpoint]
-related: [model-layer.llm-protocols, ref.llm-provider-facade-catalog]
+v: v2
+source:
+  - packages/core/src/provider-packages.generated.ts
+  - packages/core/src/plugin/provider.ts
+  - packages/core/src/plugin/provider/attribution.ts
+  - packages/core/src/plugin/provider/local.ts
+  - packages/ai/src/providers/assemblyai.ts
+  - packages/ai/src/providers/cartesia.ts
+  - packages/ai/src/providers/elevenlabs.ts
+symbols:
+  - GENERATED_PROVIDER_PACKAGES
+  - ProviderPlugins
+  - createLocalProviderPlugin
+related:
+  - provider.resolution
+  - provider.snowflake-cortex
+  - provider.claude-agent
+  - ref.llm-provider-facade-catalog
+  - model-layer.ai-multimodal
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Provider catalog 有两层：V1 当前活跑用 models.dev + Vercel AI SDK package loader；`packages/llm` 是原生 provider protocol/facade 引擎，在 V1 里是可选 seam，在 V2 里是设计方向。
+# Provider 内置目录（@opencode/ai 与 Core 插件）
+
+> OpenCode 2.x 的内置 Provider 目录由两层构成：`packages/ai/src/providers/` 提供原生多模态协议门面（**42** 个顶层 `.ts` 模块、**104** 个子路径文件，其中 **35** 个 Provider 的 **133** 个入口被生成进 `packages/core/src/provider-packages.generated.ts`），而 `packages/core/src/plugin/provider.ts` 在 Core 运行时挂载 **37** 个内置 Provider 插件（含归属请求头、本地服务发现、网关发现、OAuth 订阅、Console 与 Claude Agent 桥接）。
 
 ## 能回答的问题
 
-- V1 provider catalog 的 provider/model 字段来自 models.dev 的哪些 schema？
-- `packages/llm/src/providers` 当前导出了哪些原生 provider facade？
-- V1 bundled AI SDK provider 列表与 `packages/llm` provider facade 有什么差异？
-- Cloudflare AI Gateway 在 V1 三分路由、`cloudflareGatewayNpm()` 与 V2 Core plugin 之间如何分责？
-- V1 与 V2 迁移中 provider catalog 的边界在哪里？
+- `packages/core/src/provider-packages.generated.ts` 究竟收录了多少个原生 Provider 与懒加载入口？各按 `kind` 与 `auth` 如何分布？
+- 哪些 `packages/ai/src/providers/*.ts` 文件未进入 `GENERATED_PROVIDER_PACKAGES`？原因是什么？
+- `packages/core/src/plugin/provider.ts` 的 `ProviderPlugins` 按什么顺序注册了哪些插件？
+- 哪些 Provider 共享 `attribution.ts` 或 `local.ts` 工厂实现？
 
-## V1
+## 1. `@opencode/ai` 原生 Provider 包统计（`GENERATED_PROVIDER_PACKAGES`）
 
-V1 catalog 的 canonical input 是 `ModelsDev.Provider` 和 `ModelsDev.Model` schema。Provider schema 的 `api`/`npm` 可选，`name`/`env`/`id`/`models` 必填；Model schema 还支持 optional `reasoning_options`，其元素可以是 effort values、toggle 或带 min/max 的 token budget。[E: packages/core/src/models-dev.ts:52][E: packages/core/src/models-dev.ts:53][E: packages/core/src/models-dev.ts:57][E: packages/core/src/models-dev.ts:60][E: packages/core/src/models-dev.ts:76][E: packages/core/src/models-dev.ts:123][E: packages/core/src/models-dev.ts:124][E: packages/core/src/models-dev.ts:125][E: packages/core/src/models-dev.ts:126][E: packages/core/src/models-dev.ts:127][E: packages/core/src/models-dev.ts:128][E: packages/core/src/models-dev.ts:129] `interleaved` 可写 boolean、field string 或 `{ field }`；已知 literals 之外也接受任意 field string。[E: packages/core/src/models-dev.ts:18][E: packages/core/src/models-dev.ts:19][E: packages/core/src/models-dev.ts:20][E: packages/core/src/models-dev.ts:77][E: packages/core/src/models-dev.ts:78][E: packages/core/src/models-dev.ts:80] V1 `fromModelsDevModel()` 将 models.dev model 转成 V1 model 并把 string shorthand 规范成 `{ field }`，再优先从 `reasoning_options` 生成 variants。[E: packages/opencode/src/provider/provider.ts:1316][E: packages/opencode/src/provider/provider.ts:1359][E: packages/opencode/src/provider/provider.ts:1365]
+`packages/core/src/provider-packages.generated.ts` 共生成 **133** 个懒加载入口，覆盖 **35** 个唯一 `provider` ID；外加 `packages/core/src/provider-packages.ts` 中的 1 条历史别名 `@opencode/ai/providers/openai-compatible-responses` → `@opencode/ai/providers/openai-compatible/responses`，使 `ProviderPackages.all` 集合共 **134** 项 [E: packages/core/src/provider-packages.ts:18]。
 
-`fromModelsDevModel()` 的 npm 不是单纯 catalog 字段：`cloudflareGatewayNpm()` 在 `cloudflare-ai-gateway` 上把 `openai/*` 改写成 `@ai-sdk/openai`、`anthropic/*` 改写成 `@ai-sdk/anthropic`，驱动后续 reasoning variants 走 native SDK。[E: packages/opencode/src/provider/provider.ts:1309][E: packages/opencode/src/provider/provider.ts:1310][E: packages/opencode/src/provider/provider.ts:1311][E: packages/opencode/src/provider/provider.ts:1326]
+- **按模型能力 `kind` 分布（合计 133）**：`language` 72 · `image` 17 · `decision` 13 · `embedding` 12 · `video` 7 · `transcription` 6 · `speech` 6。
+- **按认证模式 `auth` 分布（合计 133）**：`api-key` 112 · `access-token` 14 · `sigv4` 5 · `auth-token` 2。
 
-ModelsDev service 的默认 catalog host 已是 `https://models.opencode.ai`，fetch path 仍为 `/api.json`；`OPENCODE_MODELS_URL` 可覆盖它。[E: packages/core/src/models-dev.ts:160][E: packages/core/src/models-dev.ts:176] 本节点不枚举 live zen/go model ID。具体模型集合来自该远程/可缓存 JSON，会随 `${source}/api.json` 变化；`BUNDLED_PROVIDERS` 与 `packages/llm` facade 都不是 live 模型名单。[I]
+| Provider | 入口数 | 入口路径（`kind` / `auth`） |
+|---|---:|---|
+| `alibaba` | 6 | `alibaba` (`language`/`api-key`), `alibaba/chat` (`language`/`api-key`), `alibaba/embeddings` (`embedding`/`api-key`), `alibaba/images` (`image`/`api-key`), `alibaba/messages` (`language`/`api-key`), `alibaba/responses` (`language`/`api-key`) |
+| `amazon-bedrock` | 5 | `amazon-bedrock` (`language`/`sigv4`), `amazon-bedrock/mantle` (`language`/`sigv4`), `amazon-bedrock/mantle/chat` (`language`/`sigv4`), `amazon-bedrock/mantle/messages` (`language`/`sigv4`), `amazon-bedrock/mantle/responses` (`language`/`sigv4`) |
+| `anthropic` | 1 | `anthropic` (`language`/`auth-token`) |
+| `anthropic-compatible` | 1 | `anthropic-compatible` (`language`/`auth-token`) |
+| `azure` | 7 | `azure` (`language`/`api-key`), `azure/chat` (`language`/`api-key`), `azure/decisions` (`decision`/`api-key`), `azure/embeddings` (`embedding`/`api-key`), `azure/images` (`image`/`api-key`), `azure/messages` (`language`/`api-key`), `azure/responses` (`language`/`api-key`) |
+| `baseten` | 2 | `baseten` (`language`/`api-key`), `baseten/decisions` (`decision`/`api-key`) |
+| `byteplus` | 1 | `byteplus/videos` (`video`/`api-key`) |
+| `cerebras` | 1 | `cerebras` (`language`/`api-key`) |
+| `cloudflare-ai-gateway` | 2 | `cloudflare-ai-gateway` (`language`/`api-key`), `cloudflare-ai-gateway/decisions` (`decision`/`api-key`) |
+| `cloudflare-workers-ai` | 3 | `cloudflare-workers-ai` (`language`/`api-key`), `cloudflare-workers-ai/decisions` (`decision`/`api-key`), `cloudflare-workers-ai/images` (`image`/`api-key`) |
+| `cohere` | 3 | `cohere` (`language`/`api-key`), `cohere/chat` (`language`/`api-key`), `cohere/embeddings` (`embedding`/`api-key`) |
+| `deepgram` | 1 | `deepgram/transcriptions` (`transcription`/`api-key`) |
+| `deepinfra` | 3 | `deepinfra` (`language`/`api-key`), `deepinfra/embeddings` (`embedding`/`api-key`), `deepinfra/images` (`image`/`api-key`) |
+| `deepseek` | 1 | `deepseek` (`language`/`api-key`) |
+| `digitalocean` | 5 | `digitalocean` (`language`/`api-key`), `digitalocean/decisions` (`decision`/`api-key`), `digitalocean/embeddings` (`embedding`/`api-key`), `digitalocean/images` (`image`/`api-key`), `digitalocean/responses` (`language`/`api-key`) |
+| `fireworks` | 2 | `fireworks` (`language`/`api-key`), `fireworks/embeddings` (`embedding`/`api-key`) |
+| `google` | 9 | `google` (`language`/`api-key`), `google/decisions` (`decision`/`api-key`), `google/embeddings` (`embedding`/`api-key`), `google/images` (`image`/`api-key`), `google/interactions` (`language`/`api-key`), `google/interactions-images` (`image`/`api-key`), `google/speech` (`speech`/`api-key`), `google/transcriptions` (`transcription`/`api-key`), `google/videos` (`video`/`api-key`) |
+| `google-vertex` | 14 | `google-vertex`, `google-vertex-messages`, `google-vertex/chat`, `google-vertex/gemini`, `google-vertex/interactions`, `google-vertex/messages`, `google-vertex/mistral`, `google-vertex/responses` (`language`/`access-token`); `google-vertex/decisions` (`decision`); `google-vertex/embeddings` (`embedding`); `google-vertex/images`, `google-vertex/interactions-images` (`image`); `google-vertex/speech` (`speech`); `google-vertex/transcriptions` (`transcription`) — 全为 `access-token` |
+| `groq` | 1 | `groq` (`language`/`api-key`) |
+| `meta` | 6 | `meta` (`language`/`api-key`), `meta/chat` (`language`/`api-key`), `meta/images` (`image`/`api-key`), `meta/messages` (`language`/`api-key`), `meta/responses` (`language`/`api-key`), `meta/videos` (`video`/`api-key`) |
+| `minimax` | 6 | `minimax` (`language`/`api-key`), `minimax/chat` (`language`/`api-key`), `minimax/images` (`image`/`api-key`), `minimax/messages` (`language`/`api-key`), `minimax/responses` (`language`/`api-key`), `minimax/videos` (`video`/`api-key`) |
+| `mistral` | 1 | `mistral` (`language`/`api-key`) |
+| `moonshotai` | 4 | `moonshot`, `moonshot/chat`, `moonshot/messages`, `moonshot/responses`（均为 `language`/`api-key`） |
+| `openai` | 8 | `openai`, `openai/chat`, `openai/responses` (`language`); `openai/decisions` (`decision`); `openai/embeddings` (`embedding`); `openai/images` (`image`); `openai/speech` (`speech`); `openai/transcriptions` (`transcription`) — 全为 `api-key` |
+| `openai-compatible` | 7 | `openai-compatible`, `openai-compatible/responses` (`language`); `openai-compatible/decisions` (`decision`); `openai-compatible/embeddings` (`embedding`); `openai-compatible/images` (`image`); `openai-compatible/speech` (`speech`); `openai-compatible/transcriptions` (`transcription`) — 全为 `api-key` |
+| `opencode` | 4 | `opencode` (`language`), `opencode/decisions` (`decision`), `opencode/speech` (`speech`), `opencode/transcriptions` (`transcription`) — 全为 `api-key` |
+| `openrouter` | 6 | `openrouter`, `openrouter/responses` (`language`); `openrouter/decisions` (`decision`); `openrouter/embeddings` (`embedding`); `openrouter/images` (`image`); `openrouter/videos` (`video`) — 全为 `api-key` |
+| `togetherai` | 1 | `togetherai` (`language`/`api-key`) |
+| `typesafe-ai` | 1 | `typesafe-ai/decisions` (`decision`/`api-key`) |
+| `venice` | 2 | `venice`, `venice/responses`（均为 `language`/`api-key`） |
+| `vercel-ai-gateway` | 7 | `vercel-ai-gateway`, `vercel-ai-gateway/chat`, `vercel-ai-gateway/messages`, `vercel-ai-gateway/responses` (`language`); `vercel-ai-gateway/decisions` (`decision`); `vercel-ai-gateway/embeddings` (`embedding`); `vercel-ai-gateway/images` (`image`) — 全为 `api-key` |
+| `volcengine` | 1 | `volcengine/videos` (`video`/`api-key`) |
+| `xai` | 4 | `xai` (`language`), `xai/images` (`image`), `xai/speech` (`speech`), `xai/videos` (`video`) — 全为 `api-key` |
+| `zai` | 3 | `zai`, `zai/chat` (`language`); `zai/images` (`image`) — 全为 `api-key` |
+| `zai-coding-plan` | 4 | `zai-coding-plan`, `zai-coding-plan/chat`, `zai-coding-plan/messages`, `zai-coding-plan/responses`（均为 `language`/`api-key`） |
 
-V1 AI SDK runtime catalog 由 `BUNDLED_PROVIDERS` 和 dynamic npm import 执行。Bundled list 包含 Bedrock、Anthropic、Azure、Google、Google Vertex、OpenAI、OpenAI-compatible、OpenRouter、xAI、Mistral、Groq、DeepInfra、Cerebras、Cohere、Gateway、TogetherAI、Perplexity、Vercel、Alibaba、GitLab、GitHub Copilot 和 Venice。[E: packages/opencode/src/provider/provider.ts:148][E: packages/opencode/src/provider/provider.ts:149][E: packages/opencode/src/provider/provider.ts:151][E: packages/opencode/src/provider/provider.ts:153][E: packages/opencode/src/provider/provider.ts:157][E: packages/opencode/src/provider/provider.ts:159][E: packages/opencode/src/provider/provider.ts:166][E: packages/opencode/src/provider/provider.ts:171][E: packages/opencode/src/provider/provider.ts:172][E: packages/opencode/src/provider/provider.ts:174] 如果 model npm 不在 bundled list，V1 会 `Npm.add(model.api.npm)` 后 dynamic import 并寻找 `create*` factory。[E: packages/opencode/src/provider/provider.ts:1868][E: packages/opencode/src/provider/provider.ts:1876][E: packages/opencode/src/provider/provider.ts:1878]
+### 1.1 未直接进入 `GENERATED_PROVIDER_PACKAGES` 的 10 个顶层 `.ts` 文件
 
-V1 Vertex catalog URL 依赖 `googleVertexEndpoint(location)`：`global` → `aiplatform.googleapis.com`；`eu`/`us` → `aiplatform.{location}.rep.googleapis.com`；其它 → `{location}-aiplatform.googleapis.com`。[E: packages/opencode/src/provider/provider.ts:136][E: packages/opencode/src/provider/provider.ts:137][E: packages/opencode/src/provider/provider.ts:138][E: packages/opencode/src/provider/provider.ts:139]
+`packages/ai/src/providers/` 共有 **42** 个顶层 `.ts` 文件（另有 `catalog/{anthropic,openai,opencode}.json` 与 101 个子路径 `.ts` 实现文件，子目录文件合计 **104**）。除 32 个直接对应生成键的文件外，其余 10 个为：
 
-V1 Cloudflare AI Gateway **不是**一律 `createUnified({ apiKey })`。custom `getModel` 按 id 前缀三分：`openai/*` 走 native OpenAI passthrough；`anthropic/*` 走 native Anthropic 并把点号版本 `replaceAll(".", "-")`；`workers-ai/` / `@cf/` 才 `createUnified({ apiKey: apiToken })`（唯一向上游传 CF token）；其它第三方走 `createOpenAICompatible` + REST `cf-aig-gateway-id`。[E: packages/opencode/src/provider/provider.ts:902][E: packages/opencode/src/provider/provider.ts:907][E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:925] loader 自己组 client，必须 `timeoutFetch`：`binding.run` 与 REST `fetch: gatewayFetch`。[E: packages/opencode/src/provider/provider.ts:878][E: packages/opencode/src/provider/provider.ts:882][E: packages/opencode/src/provider/provider.ts:930] `resolveSDK` 路径则 `options["fetch"] = timeoutFetch(options)`。[E: packages/opencode/src/provider/provider.ts:1849]
+- **共享选项/辅助模块（3）**：`cloudflare-shared.ts`、`open-responses-options.ts`、`openai-options.ts`。
+- **仅以子路径注册的 Provider 门面（4）**：`byteplus.ts`（`byteplus/videos`）、`deepgram.ts`（`deepgram/transcriptions`）、`typesafe-ai.ts`（`typesafe-ai/decisions`）、`volcengine.ts`（`volcengine/videos`）。
+- **语音/转写门面（3，未在 Core 生成表中注册）**：`assemblyai.ts`（`ASSEMBLYAI_API_KEY`，无 scheme 前缀转写）[E: packages/ai/src/providers/assemblyai.ts:7]、`cartesia.ts`（`CARTESIA_API_KEY` 语音合成）[E: packages/ai/src/providers/cartesia.ts:6]、`elevenlabs.ts`（`ELEVENLABS_API_KEY` / `xi-api-key` 语音与转写）[E: packages/ai/src/providers/elevenlabs.ts:8]。
 
-## V2 / packages/llm
+## 2. Core 内置 Provider 插件目录（`ProviderPlugins`，共 37 个）
 
-`packages/llm/src/providers/index.ts` 当前导出原生 provider facade：Anthropic、AmazonBedrock、Azure、Cloudflare、GitHubCopilot、Google、OpenAI、OpenAICompatible、OpenRouter 和 XAI，并额外命名导出 Cloudflare AI Gateway 与 Workers AI facade。[E: packages/llm/src/providers/index.ts:1][E: packages/llm/src/providers/index.ts:2][E: packages/llm/src/providers/index.ts:3][E: packages/llm/src/providers/index.ts:4][E: packages/llm/src/providers/index.ts:5][E: packages/llm/src/providers/index.ts:6][E: packages/llm/src/providers/index.ts:7][E: packages/llm/src/providers/index.ts:8][E: packages/llm/src/providers/index.ts:9][E: packages/llm/src/providers/index.ts:10][E: packages/llm/src/providers/index.ts:11] 这些 facade 是 provider protocol engine 的配置面，不等同于 V1 `BUNDLED_PROVIDERS` 的 Vercel AI SDK factory map。[E: packages/opencode/src/provider/provider.ts:148][E: packages/llm/src/providers/index.ts:1][I]
+`packages/core/src/plugin/provider.ts` 按固定顺序导出 **37** 个 `InternalPlugin`（由 `packages/core/src/plugin/internal.ts` 挂入 `pre` 阶段）[E: packages/core/src/plugin/provider.ts:42]。此外 `internal.ts` 还在 `post` 阶段挂载 `GatewayDiscoveryPlugin` 与 `DynamicProviderPlugin` [E: packages/core/src/plugin/internal.ts:294]。
 
-| facade | provider id / route | auth 与配置 | 证据 |
-|---|---|---|---|
-| `Anthropic` | id `"anthropic"`，routes 是 `AnthropicMessages.route` | optional apiKey 或 env `ANTHROPIC_API_KEY`，header key 是 `x-api-key`；`configure()` 返回 provider object | [E: packages/llm/src/providers/anthropic.ts:7][E: packages/llm/src/providers/anthropic.ts:9][E: packages/llm/src/providers/anthropic.ts:13][E: packages/llm/src/providers/anthropic.ts:16][E: packages/llm/src/providers/anthropic.ts:17][E: packages/llm/src/providers/anthropic.ts:25] |
-| `OpenAI` | id `"openai"`，routes 覆盖 Responses、WebSocket realtime、Chat Completions | api key 来自 input 或 `OPENAI_API_KEY`；`configure()` 暴露 `responses()` 与 `chat()` helpers | [E: packages/llm/src/providers/openai.ts:10][E: packages/llm/src/providers/openai.ts:12][E: packages/llm/src/providers/openai.ts:24][E: packages/llm/src/providers/openai.ts:42][E: packages/llm/src/providers/openai.ts:46] |
-| `OpenAICompatible` | generic `configure({ provider, baseURL })` | bearer token 来自 input `apiKey`；预置 profiles 包含 baseten、cerebras、deepinfra、deepseek、fireworks、groq、togetherai | [E: packages/llm/src/providers/openai-compatible.ts:7][E: packages/llm/src/providers/openai-compatible.ts:22][E: packages/llm/src/providers/openai-compatible.ts:23][E: packages/llm/src/providers/openai-compatible.ts:28][E: packages/llm/src/providers/openai-compatible.ts:29][E: packages/llm/src/providers/openai-compatible.ts:59][E: packages/llm/src/providers/openai-compatible.ts:60][E: packages/llm/src/providers/openai-compatible.ts:61][E: packages/llm/src/providers/openai-compatible.ts:62][E: packages/llm/src/providers/openai-compatible.ts:63][E: packages/llm/src/providers/openai-compatible.ts:64][E: packages/llm/src/providers/openai-compatible.ts:65] |
-| `AmazonBedrock` | id `"amazon-bedrock"`，route 是 `BedrockConverse.route` | region 默认 `us-east-1`；没有 apiKey 时用 SigV4 auth | [E: packages/llm/src/providers/amazon-bedrock.ts:7][E: packages/llm/src/providers/amazon-bedrock.ts:18][E: packages/llm/src/providers/amazon-bedrock.ts:24][E: packages/llm/src/providers/amazon-bedrock.ts:29] |
-| `Google` | id `"google"`，route 是 Gemini route | optional apiKey 或 env `GOOGLE_GENERATIVE_AI_API_KEY`，header key 是 `x-goog-api-key` | [E: packages/llm/src/providers/google.ts:7][E: packages/llm/src/providers/google.ts:9][E: packages/llm/src/providers/google.ts:13][E: packages/llm/src/providers/google.ts:17] |
-| `GitHubCopilot` | id `"github-copilot"`，routes 包含 OpenAI Responses 与 Chat | `ModelOptions` 要求 runtime `baseURL` 并可显式选 `endpoint:chat\|responses`；没有 override 时 `shouldUseResponsesApi()` 对 GPT-5 family 选 Responses，但排除 gpt-5-mini | [E: packages/llm/src/providers/github-copilot.ts:8][E: packages/llm/src/providers/github-copilot.ts:12][E: packages/llm/src/providers/github-copilot.ts:14][E: packages/llm/src/providers/github-copilot.ts:15][E: packages/llm/src/providers/github-copilot.ts:19][E: packages/llm/src/providers/github-copilot.ts:24][E: packages/llm/src/providers/github-copilot.ts:27] |
-| `Azure` | id `"azure"` | route auth 去掉 authorization header；resource/baseURL 二选一生成 baseURL；routes 覆盖 Responses 与 Chat | [E: packages/llm/src/providers/azure.ts:9][E: packages/llm/src/providers/azure.ts:10][E: packages/llm/src/providers/azure.ts:14][E: packages/llm/src/providers/azure.ts:46][E: packages/llm/src/providers/azure.ts:87] |
-| `CloudflareAIGateway` / `CloudflareWorkersAI` | ids `"cloudflare-ai-gateway"` 与 `"cloudflare-workers-ai"` | gateway baseURL 使用 account/gateway id；Workers AI baseURL 使用 account id；exports 两个 provider object | [E: packages/llm/src/providers/cloudflare.ts:8][E: packages/llm/src/providers/cloudflare.ts:9][E: packages/llm/src/providers/cloudflare.ts:36][E: packages/llm/src/providers/cloudflare.ts:53][E: packages/llm/src/providers/cloudflare.ts:119][E: packages/llm/src/providers/cloudflare.ts:124] |
-| `OpenRouter` | id `"openrouter"`，profile 是 OpenRouter compatibility profile | auth env `OPENROUTER_API_KEY`；provider config exposes OpenAI-compatible protocol route | [E: packages/llm/src/providers/openrouter.ts:12][E: packages/llm/src/providers/openrouter.ts:13][E: packages/llm/src/providers/openrouter.ts:38][E: packages/llm/src/providers/openrouter.ts:69][E: packages/llm/src/providers/openrouter.ts:84] |
-| `XAI` | id `"xai"` | routes 覆盖 Responses 与 OpenAI-compatible Chat；auth env `XAI_API_KEY` | [E: packages/llm/src/providers/xai.ts:8][E: packages/llm/src/providers/xai.ts:15][E: packages/llm/src/providers/xai.ts:17][E: packages/llm/src/providers/xai.ts:20][E: packages/llm/src/providers/xai.ts:39] |
+| # | 导出符号 | Plugin ID | 源文件 | 类别 |
+|---:|---|---|---|---|
+| 1 | `AmazonBedrockPlugin` | `opencode.provider.amazon.bedrock` | `plugin/provider/amazon-bedrock.ts` | 云端（AWS Profile / SigV4） |
+| 2 | `AzurePlugin` | `opencode.provider.azure` | `plugin/provider/azure.ts` | 云端（Azure / Entra ID） |
+| 3 | `BifrostPlugin` | `opencode.provider.bifrost` | `plugin/provider/bifrost.ts` | 网关发现 |
+| 4 | `CerebrasPlugin` | `opencode.provider.cerebras` | `plugin/provider/attribution.ts` | 归属请求头 |
+| 5 | `CloudflareAIGatewayPlugin` | `opencode.provider.cloudflare.ai.gateway` | `plugin/provider/cloudflare-ai-gateway.ts` | 云端/网关 |
+| 6 | `CloudflareWorkersAIPlugin` | `opencode.provider.cloudflare.workers.ai` | `plugin/provider/cloudflare-workers-ai.ts` | 云端 |
+| 7 | `DatabricksPlugin` | `opencode.provider.databricks` | `plugin/provider/databricks.ts` | 云端 |
+| 8 | `DigitalOceanPlugin` | `opencode.provider.digitalocean` | `plugin/provider/digitalocean.ts` | 云端 |
+| 9 | `GithubCopilotPlugin` | `opencode.provider.github.copilot` | `plugin/provider/github-copilot.ts` | OAuth 订阅 |
+| 10 | `GitLabPlugin` | `opencode.provider.gitlab` | `plugin/provider/gitlab.ts` | OAuth / 企业 |
+| 11 | `GoogleAIPlanPlugin` | `opencode.provider.google-ai-plan` | `plugin/provider/google-ai-plan.ts` | OAuth 订阅（DPoP） |
+| 12 | `GoogleVertexPlugin` | `opencode.provider.google.vertex` | `plugin/provider/google-vertex.ts` | 云端（GCP / Access Token） |
+| 13 | `KiloPlugin` | `opencode.provider.kilo` | `plugin/provider/attribution.ts` | 归属请求头 |
+| 14 | `KongPlugin` | `opencode.provider.kong` | `plugin/provider/kong.ts` | 网关发现 |
+| 15 | `LiteLLMPlugin` | `opencode.provider.litellm` | `plugin/provider/litellm.ts` | 网关发现 + OAuth |
+| 16 | `LLMGatewayPlugin` | `opencode.provider.llmgateway` | `plugin/provider/attribution.ts` | 归属请求头 |
+| 17 | `LMStudioPlugin` | `opencode.provider.lmstudio` | `plugin/provider/lmstudio.ts` | 本地发现（`local.ts`） |
+| 18 | `ModalPlugin` | `opencode.provider.modal` | `plugin/provider/modal.ts` | 云端 |
+| 19 | `NeonPlugin` | `opencode.provider.neon` | `plugin/provider/neon.ts` | 云端 |
+| 20 | `NvidiaPlugin` | `opencode.provider.nvidia` | `plugin/provider/attribution.ts` | 归属请求头 |
+| 21 | `OllamaPlugin` | `opencode.provider.ollama` | `plugin/provider/ollama.ts` | 本地发现（`local.ts`） |
+| 22 | `OpencodePlugin` | `opencode.provider.opencode` | `plugin/provider/opencode.ts` | OpenCode Console（受保护） |
+| 23 | `SnowflakeCortexPlugin` | `opencode.provider.snowflake.cortex` | `plugin/provider/snowflake-cortex.ts` | 云端 + OAuth |
+| 24 | `OpenAIPlugin` | `opencode.provider.openai` | `plugin/provider/openai.ts` | OpenAI / Codex OAuth |
+| 25 | `ChatGPTPlugin` | `opencode.provider.chatgpt` | `plugin/provider/chatgpt.ts` | ChatGPT Token Sharing OAuth（排在 `OpenAIPlugin` 之后） |
+| 26 | `PersistentPlugin` | `opencode.provider.openai.persistent-reminders` | `plugin/persistent.ts` | OpenAI 持久化提醒 |
+| 27 | `OpenAIContextCapsPlugin` | `opencode.provider.openai-context-caps` | `plugin/provider/openai-context-caps.ts` | 模型上下文上限修剪 |
+| 28 | `OpenRouterPlugin` | `opencode.provider.openrouter` | `plugin/provider/openrouter.ts` | 聚合网关 |
+| 29 | `PoePlugin` | `opencode.provider.poe` | `plugin/provider/poe.ts` | 聚合网关 |
+| 30 | `PortkeyPlugin` | `opencode.provider.portkey` | `plugin/provider/portkey.ts` | 网关发现 |
+| 31 | `PromptCacheKeyPlugin` | `opencode.provider.prompt-cache-key` | `plugin/provider/prompt-cache-key.ts` | Prompt Cache Key 注入 |
+| 32 | `SapAICorePlugin` | `opencode.provider.sap.ai.core` | `plugin/provider/sap-ai-core.ts` | 云端 |
+| 33 | `VLLMPlugin` | `opencode.provider.vllm` | `plugin/provider/vllm.ts` | 本地发现（`local.ts`，默认 `http://127.0.0.1:8000`） |
+| 34 | `XAIPlugin` | `opencode.provider.xai` | `plugin/provider/xai.ts` | 原生云端 |
+| 35 | `ZenmuxPlugin` | `opencode.provider.zenmux` | `plugin/provider/attribution.ts` | 归属请求头 |
+| 36 | `ClaudeContextCapsPlugin` | `opencode.provider.claude-context-caps` | `plugin/provider/claude-context-caps.ts` | 模型上下文上限修剪 |
+| 37 | `ClaudeAgentPlugin` | `opencode.provider.claude-agent` | `plugin/provider/claude-agent/index.ts` | Claude Agent SDK 桥接 |
 
-V2 Core `CloudflareAIGatewayPlugin` 只做 token scoping：Workers AI (`workers-ai/` / `@cf/`) 才把 Cloudflare token 传给 `createUnified({ apiKey })`；其它模型 `createUnified({})`。它**没有** mirror V1 的 openai native / anthropic native+dash slug / REST `cf-aig-gateway-id` 三分路由。[E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:27][E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:34][E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:35]
-
-## V1/V2 迁移边界
-
-| 维度 | V1 当前活跑 | V2 / native direction |
-|---|---|---|
-| catalog source | `modelsDevSvc.get()` 生成基线 catalog，`provider.ts` 内部再经 config/env/auth/plugin/custom provider merge 链路得到 V1 active provider set。[E: packages/opencode/src/provider/provider.ts:1455][E: packages/opencode/src/provider/provider.ts:1456] | `packages/llm` provider facade 直接描述 protocol route/auth/config；V2 core 可把 facade 当 engine seam。[E: packages/llm/src/providers/index.ts:1][E: packages/llm/src/providers/openai.ts:12] |
-| execution engine | Vercel AI SDK `LanguageModelV3`，由 bundled/dynamic AI SDK factory 产生。[E: packages/opencode/src/provider/provider.ts:148][E: packages/opencode/src/provider/provider.ts:1250][E: packages/opencode/src/provider/provider.ts:1918] | 原生 route/protocol facade：每个 provider 明确 routes、auth 和 model factory。[E: packages/llm/src/providers/anthropic.ts:9][E: packages/llm/src/providers/openai.ts:12][E: packages/llm/src/providers/amazon-bedrock.ts:18] |
-| Cloudflare AI Gateway | V1 custom loader 三分路由 + `timeoutFetch` + `cloudflareGatewayNpm()` 改写 openai/anthropic npm。[E: packages/opencode/src/provider/provider.ts:878][E: packages/opencode/src/provider/provider.ts:902][E: packages/opencode/src/provider/provider.ts:1309] | Core plugin 只 token-scope Workers AI，不 mirror 三分路由；llm facade 是单一 compat gateway URL。[E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:35][E: packages/llm/src/providers/cloudflare.ts:36] |
-| providerOptions | V1 `ProviderTransform.providerOptions()` 把 options 转成 AI SDK namespace；OpenAI/Azure/Mantle reasoning 路径加 `forceReasoning`，其它路径走 `anthropicBlockBinding`。[E: packages/opencode/src/provider/transform.ts:1421][E: packages/opencode/src/provider/transform.ts:1429] | packages/llm facade 的 options 更靠近 provider protocol；例如 OpenAI facade 分 `responses()` 与 `chat()`。[E: packages/llm/src/providers/openai.ts:42][E: packages/llm/src/providers/openai.ts:46] |
+- **共享工厂说明**：`attribution.ts` 用声明表统一生成 `kilo`、`zenmux`、`nvidia`、`cerebras`、`llmgateway` 5 个归属请求头插件（控制 `HTTP-Referer`、`X-Title`、`X-BILLING-INVOKE-ORIGIN`、`X-Cerebras-3rd-Party-Integration`、`X-Source` 及 `userWins`/`configuredOnly`/`activeOnly` 规则） [E: packages/core/src/plugin/provider/attribution.ts:25]。`local.ts` 的 `createLocalProviderPlugin` 统一驱动 `ollama`、`lmstudio`、`vllm` 的本地发现（默认 30s 轮询、15s 请求超时；当 `Environment.Service.local === false` 时禁用默认回环地址，防止远端环境误扫本地端口） [E: packages/core/src/plugin/provider/local.ts:28]。
+- **受保护插件**：`PluginInternal.guarded` 包含 `OpencodePlugin.id` 与 `ConfigPolicyPlugin.Plugin.id`，仓库配置不能卸载它们 [E: packages/core/src/plugin/internal.ts:303]。
 
 ## Sources
 
-- packages/llm/src/providers/index.ts
-- packages/llm/src/providers/anthropic.ts
-- packages/llm/src/providers/openai.ts
-- packages/llm/src/providers/openai-compatible.ts
-- packages/llm/src/providers/amazon-bedrock.ts
-- packages/llm/src/providers/google.ts
-- packages/llm/src/providers/github-copilot.ts
-- packages/llm/src/providers/azure.ts
-- packages/llm/src/providers/cloudflare.ts
-- packages/llm/src/providers/openrouter.ts
-- packages/llm/src/providers/xai.ts
-- packages/opencode/src/provider/provider.ts
-- packages/core/src/models-dev.ts
-- packages/core/src/plugin/provider/cloudflare-ai-gateway.ts
-- packages/opencode/src/provider/transform.ts
+- `packages/core/src/provider-packages.generated.ts`
+- `packages/core/src/provider-packages.ts`
+- `packages/core/src/plugin/provider.ts`
+- `packages/core/src/plugin/internal.ts`
+- `packages/core/src/plugin/provider/attribution.ts`
+- `packages/core/src/plugin/provider/local.ts`
+- `packages/ai/src/providers/assemblyai.ts`
+- `packages/ai/src/providers/cartesia.ts`
+- `packages/ai/src/providers/elevenlabs.ts`
 
 ## 相关
 
-- [LLM protocols](../../subsystems/model-layer/llm-protocols.md)
-- [Provider facade reference](../../reference/llm-provider-facade-catalog.md)
+- [Provider 与模型解析管线](resolution.md) (`provider.resolution`)
+- [Snowflake Cortex Provider](snowflake-cortex.md) (`provider.snowflake-cortex`)
+- [Claude Agent、ChatGPT 与 OpenCode Console 插件](claude-agent.md) (`provider.claude-agent`)
+- [LLM Provider 门面目录](../../reference/llm-provider-facade-catalog.md) (`ref.llm-provider-facade-catalog`)
+- [AI 多模态包](../../subsystems/model-layer/ai-multimodal.md) (`model-layer.ai-multimodal`)

@@ -1,143 +1,215 @@
 ---
 id: ref.events
-title: 事件 catalog(GlobalBus + V2 session.next.* + ApiEvent)
-kind: reference
+title: Events Catalog (Durable, Bus & EventFeed Wire)
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
   - packages/schema/src/event.ts
-  - packages/schema/src/session-event.ts
-  - packages/schema/src/durable-event-manifest.ts
   - packages/schema/src/event-manifest.ts
-  - packages/schema/src/v1/session.ts
-  - packages/core/src/session/event.ts
-  - packages/core/src/event.ts
-  - packages/opencode/src/session/message-v2.ts
-  - packages/opencode/src/bus/global.ts
-  - packages/opencode/src/event-v2-bridge.ts
-  - packages/opencode/src/server/routes/instance/httpapi/
-  - packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts
-status: verified
+  - packages/schema/src/durable-event-manifest.ts
+  - packages/schema/src/session-event.ts
+  - packages/schema/src/space.ts
+  - packages/protocol/src/groups/event.ts
+  - packages/core/src/bus.ts
+  - packages/server/src/event-feed.ts
 symbols:
+  - Event
+  - EventManifest
+  - DurableEventManifest
+  - OpenCodeEvent
+  - EventFeed
+  - Bus
   - SessionEvent
-  - EventV2.Payload
-  - EventV2.SerializedEvent
-  - GlobalBus
-  - EventV2Bridge
+related:
+  - persistence.eventing
+  - spine.v2-event-sourcing
+  - server.http-server
+  - ref.data-model
+  - ref.id-prefixes
 evidence: explicit
-updated: 7945de2089
+status: verified
+updated: b1bb6ba41f
 ---
 
-> 这份节点是事件系统总账：V2 durable session events 是存储与 replay 语义，GlobalBus/API event envelope 是传输语义，两者不能混讲。
+> OpenCode 2.x 在 `packages/schema/src/` 共定义 **121** 个 Schema 事件（**50** 个 `durable` + **71** 个 `ephemeral`），外加 `packages/core/src/` 中 **4** 个内部 `Bus.ephemeral` 事件；`EventManifest.ServerDefinitions` 收录 **104** 个公开事件，`EventManifest.Definitions` 收录 **116** 个，`DurableEventManifest.Durable` 收录 **50** 个持久事件；`OpenCodeEvent` SSE 线格式在 `ServerDefinitions` 基础上追加 **3** 个 `Space.Event`、`V2Event.rpc`（`rpc.*`）与合成的 `server.connected`，合计 **109** 个联合变体。
 
 ## 能回答的问题
 
-- `session.next.*` 一共有多少 durable event、多少 ephemeral event？
-- 哪些 event 会进入 event sourcing 表，哪些只是 live stream fragment？
-- API/SSE 对外发出的 event envelope 是什么形状？
-- V1 `message-v2.ts` 到底是 V1 消息转换还是 V2 event model？
+- `Event.durable` 与 `Event.ephemeral` 信封结构有何区别，`Event.ID` 前缀是什么？
+- `EventManifest.ServerDefinitions`（104）、`EventManifest.Definitions`（116）、`DurableEventManifest.Durable`（50）与 `OpenCodeEvent`（109）之间的精确包含关系是什么？
+- 哪些事件属于 `SessionEvent` 的内部/重放专用持久事件，不出现在公开清单中？
+- `EventFeed` 如何将 `Bus` 事件封装为 SSE `data:` 帧、处理慢消费者溢出与挂载扩展流（`Space.Event`）？
 
-## V2
+## 事件信封与清单层级
 
-### EventV2 基础结构
+- **信封基础字段**（`packages/schema/src/event.ts`）：`Event.ID` 前缀为 `"evt_"`、`Event.Seq` 为 `>= 0` 品牌整数、`Event.Version` 为 `>= 1` 品牌整数 [E: packages/schema/src/event.ts:9]；`durable` 额外携带 `durable: { aggregateID, seq, version }` [E: packages/schema/src/event.ts:34]。
+- **`DurableEventManifest.Durable`（50 个）**：由 `SessionEvent.DurableDefinitions`（**49** 个，含 47 个 `SessionEvent.Definitions` 持久项 + 2 个内部项 `session.usage.recorded` / `session.message.content.updated`）与 `Worktree.Event.Resolved`（**1** 个）组成，按 `"<type>.<version>"` 建立只读映射 [E: packages/schema/src/durable-event-manifest.ts:7]。
+- **`EventManifest.ServerDefinitions`（104 个）**：`foundationDefinitions`（61）+ `featureDefinitions`（31）+ `SessionStatusEvent`（2）+ `TuiEvent`（4）+ `InstallationEvent`（2）+ `VcsEvent`（1）+ `McpEvent.{StatusChanged, ResourcesChanged, ExperimentalEvent}`（3）[E: packages/schema/src/event-manifest.ts:78]。
+- **`EventManifest.Definitions`（116 个）**：在 `ServerDefinitions` 外追加 12 个事件：`lsp.updated`、`mcp.tools.changed`、`experimental.mcp.subscription.changed`、`command.executed`（V1 legacy）、`file.edited`（V1 filesystem）、`workspace.{ready,failed,status}`、`worktree.{ready,failed}`、`server.connected`、`global.disposed` [E: packages/schema/src/event-manifest.ts:94]。
+- **SSE 线格式 `OpenCodeEvent`（`packages/protocol/src/groups/event.ts`）**：`GET /api/event` 输出 `StreamSse`，联合 `EventManifest.ServerDefinitions`（104）+ `Space.Event.Definitions`（3）+ `V2Event.rpc`（`rpc.*`，1）+ 合成的 `V2Event.server.connected`（1）= **109** 个成员 [E: packages/protocol/src/groups/event.ts:24]。
+- **`EventFeed`（`packages/server/src/event-feed.ts`）**：默认单订阅队列容量 `SubscriberCapacity = 4_096`，以 `Queue.dropping` 建队列，满载即触发 `SubscriberOverflowError` 断流 [E: packages/server/src/event-feed.ts:8]；`frame()` 输出 ``data: ${JSON.stringify(event)}\n\n`` [E: packages/server/src/event-feed.ts:43]；`Extension.open(stream, send)` 允许外部（如 `Space` 订阅）向特定流注入不经过 `Bus` 的事件 [E: packages/server/src/event-feed.ts:34]。
+- **`Bus`（`packages/core/src/bus.ts`）**：`latestSequence()` 对 Session 聚合会同时取 `event_sequence`、`event`、`session_message`、`session_inbox` 四表最大 `seq`，避免事件未落盘时序号回绕冲突 [E: packages/core/src/bus.ts:35]；`publish()` 在同一 SQLite `immediate` 事务内执行投影器（`project()`）与本地 `commit` 钩子 [E: packages/core/src/bus.ts:460]。
 
-EventV2 ID 使用 `evt_` 前缀，schema 层的 `Payload` 形状是 `{ id,type,data,durable?,location?,metadata? }`，其中 durable sequence 不在顶层，而是在 `durable: { aggregateID, seq, version }` 内。[E: packages/schema/src/event.ts:9][E: packages/schema/src/event.ts:11][E: packages/schema/src/event.ts:29][E: packages/schema/src/event.ts:33][E: packages/schema/src/event.ts:38][E: packages/schema/src/event.ts:39] durable serialized 形状是 `{ id,type,seq,aggregateID,data }`。[E: packages/core/src/event.ts:34][E: packages/core/src/event.ts:36][E: packages/core/src/event.ts:37][E: packages/core/src/event.ts:38][E: packages/core/src/event.ts:39]
+## `SessionEvent` 事件表（55 个）
 
-`Event.define` 现在在 schema package 内构造 typed Schema，并通过 `statics` 暴露 `type`、`durable` 和 `data`；durable lookup 由 `Event.durable()` 基于 `versionedType(type, version)` 生成只读 map。[E: packages/schema/src/event.ts:42][E: packages/schema/src/event.ts:53][E: packages/schema/src/event.ts:64][E: packages/schema/src/event.ts:65][E: packages/schema/src/event.ts:66][E: packages/schema/src/event.ts:94][E: packages/schema/src/event.ts:98][E: packages/schema/src/event.ts:102][E: packages/schema/src/event.ts:104]
+| 事件 `type` | 持久性 / 版本 / 聚合 | 清单归属 | 源码 |
+|---|---|---|---|
+| `session.created` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:39] |
+| `session.agent.selected` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:60] |
+| `session.model.selected` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:71] |
+| `session.moved` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:82] |
+| `session.renamed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:92] |
+| `session.metadata.updated` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:102] |
+| `session.permissions` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:112] |
+| `session.viewed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:122] |
+| `session.archived` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:133] |
+| `session.unarchived` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:140] |
+| `session.message.content.updated` | durable v1 (`sessionID`) | 仅 `Durable`（内部/重放） | [E: packages/schema/src/session-event.ts:148] |
+| `session.usage.recorded` | durable v1 (`sessionID`) | 仅 `Durable`（内部/重放） | [E: packages/schema/src/session-event.ts:160] |
+| `session.usage.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:172] |
+| `session.deleted` | durable v2 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:182] |
+| `session.forked` | durable v2 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:192] |
+| `session.inbox.delivered` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:213] |
+| `session.inbox.enqueued` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:220] |
+| `session.inbox.cancelled` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:230] |
+| `session.inbox.delivery.changed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:237] |
+| `session.execution.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:245] |
+| `session.execution.succeeded` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:248] |
+| `session.execution.failed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:251] |
+| `session.execution.interrupted` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:258] |
+| `session.instructions.updated` | durable v2 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:266] |
+| `session.synthetic` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:284] |
+| `session.skill.activated` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:297] |
+| `session.shell.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:311] |
+| `session.shell.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:321] |
+| `session.step.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:334] |
+| `session.step.first-token` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:351] |
+| `session.step.streamed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:362] |
+| `session.step.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:372] |
+| `session.step.failed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:389] |
+| `session.text.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:409] |
+| `session.text.delta` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:421] |
+| `session.text.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:432] |
+| `session.reasoning.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:447] |
+| `session.reasoning.delta` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:460] |
+| `session.reasoning.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:471] |
+| `session.tool.input.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:493] |
+| `session.tool.input.delta` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:504] |
+| `session.tool.input.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:513] |
+| `session.tool.called` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:524] |
+| `session.tool.durable` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:540] |
+| `session.tool.progress` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:551] |
+| `session.tool.success` | durable v2 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:561] |
+| `session.tool.failed` | durable v2 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:582] |
+| `session.retry.scheduled` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:600] |
+| `session.compaction.started` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:614] |
+| `session.compaction.delta` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:625] |
+| `session.compaction.ended` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:634] |
+| `session.compaction.failed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:652] |
+| `session.revert.staged` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:668] |
+| `session.revert.cleared` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:673] |
+| `session.revert.committed` | durable v1 (`sessionID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-event.ts:674] |
 
-`packages/core/src/session/event.ts` 现在只是 re-export `@opencode-ai/schema/session-event`；session events 的真实定义在 `packages/schema/src/session-event.ts`。[E: packages/core/src/session/event.ts:1][E: packages/core/src/session/event.ts:2][E: packages/schema/src/session-event.ts:1] session events 的公共 base 是 `timestamp` 与 `sessionID`，默认 durable aggregate 是 `sessionID` version 1；step settlement 使用 version 2。[E: packages/schema/src/session-event.ts:27][E: packages/schema/src/session-event.ts:28][E: packages/schema/src/session-event.ts:29][E: packages/schema/src/session-event.ts:38][E: packages/schema/src/session-event.ts:40][E: packages/schema/src/session-event.ts:41][E: packages/schema/src/session-event.ts:44][E: packages/schema/src/session-event.ts:46][E: packages/schema/src/session-event.ts:47]
+## 其他 Schema 模块事件表（66 个）
 
-### Durable `session.next.*` catalog
+| 事件 `type` | 持久性 / 版本 / 聚合 | 清单归属 | 源码 |
+|---|---|---|---|
+| `agent.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/agent.ts:11] |
+| `artifact.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/artifact.ts:131] |
+| `command.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/command.ts:7] |
+| `config.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/config.ts:157] |
+| `credential.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/credential.ts:18] |
+| `credential.switched` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/credential.ts:22] |
+| `filesystem.changed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/filesystem.ts:8] |
+| `form.created` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/form.ts:173] |
+| `form.replied` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/form.ts:174] |
+| `form.cancelled` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/form.ts:175] |
+| `installation.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/installation-event.ts:6] |
+| `installation.update-available` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/installation-event.ts:13] |
+| `integration.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/integration.ts:61] |
+| `experimental.job.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/job.ts:103] |
+| `location.shutdown` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/location-event.ts:6] |
+| `lsp.updated` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/lsp-event.ts:5] |
+| `mcp.tools.changed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/mcp-event.ts:6] |
+| `mcp.resources.changed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/mcp-event.ts:13] |
+| `mcp.status.changed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/mcp-event.ts:22] |
+| `experimental.mcp.event` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/mcp-event.ts:32] |
+| `experimental.mcp.subscription.changed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/mcp-event.ts:50] |
+| `model.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/model.ts:14] |
+| `models-dev.refreshed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/models-dev.ts:5] |
+| `permission.asked` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/permission.ts:45] |
+| `permission.replied` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/permission.ts:46] |
+| `persistent-pty.added` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/persistent-pty.ts:70] |
+| `persistent-pty.removed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/persistent-pty.ts:71] |
+| `persistent-pty.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/persistent-pty.ts:72] |
+| `plugin.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/plugin.ts:73] |
+| `project.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/project.ts:61] |
+| `provider.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/provider.ts:29] |
+| `pty.created` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/pty.ts:37] |
+| `pty.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/pty.ts:38] |
+| `pty.exited` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/pty.ts:39] |
+| `pty.deleted` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/pty.ts:40] |
+| `experimental.push.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/push.ts:138] |
+| `reference.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/reference.ts:8] |
+| `server.connected` | ephemeral | `Definitions` + `OpenCodeEvent` 合成 | [E: packages/schema/src/server-event.ts:5] |
+| `global.disposed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/server-event.ts:6] |
+| `session.asset.added` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-asset.ts:96] |
+| `session.asset.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-asset.ts:97] |
+| `session.asset.removed` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-asset.ts:98] |
+| `session.status` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-status-event.ts:35] |
+| `session.idle` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/session-status-event.ts:46] |
+| `shell.created` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/shell.ts:58] |
+| `shell.exited` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/shell.ts:59] |
+| `shell.deleted` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/shell.ts:60] |
+| `skill.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/skill.ts:38] |
+| `experimental.space.resync` | ephemeral | `EventFeed` 扩展流（不经 `Bus`） | [E: packages/schema/src/space.ts:81] |
+| `experimental.space.updated` | ephemeral | `EventFeed` 扩展流（不经 `Bus`） | [E: packages/schema/src/space.ts:82] |
+| `experimental.space.deleted` | ephemeral | `EventFeed` 扩展流（不经 `Bus`） | [E: packages/schema/src/space.ts:86] |
+| `tui.prompt.append` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/tui-event.ts:11] |
+| `tui.command.execute` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/tui-event.ts:13] |
+| `tui.toast.show` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/tui-event.ts:40] |
+| `tui.session.select` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/tui-event.ts:52] |
+| `file.edited` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/v1/filesystem.ts:6] |
+| `command.executed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/v1/legacy-event.ts:8] |
+| `vcs.branch.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/vcs-event.ts:7] |
+| `websearch.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/websearch.ts:40] |
+| `workspace.ready` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/workspace-event.ts:13] |
+| `workspace.failed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/workspace-event.ts:20] |
+| `workspace.status` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/workspace-event.ts:27] |
+| `worktree.ready` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/worktree-event.ts:7] |
+| `worktree.failed` | ephemeral | 仅 `Definitions`（非 `ServerDefinitions`） | [E: packages/schema/src/worktree-event.ts:15] |
+| `worktree.updated` | ephemeral | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/worktree.ts:55] |
+| `worktree.resolved` | durable v1 (`projectID`) | `ServerDefinitions` + `Definitions` | [E: packages/schema/src/worktree.ts:60] |
 
-`DurableDefinitions` 明确列出 28 个 replayable/session-synchronized events；`Definitions` 在 durable 列表外再加入 4 个 live-only delta event。[E: packages/schema/src/session-event.ts:448][E: packages/schema/src/session-event.ts:476][E: packages/schema/src/session-event.ts:479][E: packages/schema/src/session-event.ts:511][I]
+## `packages/core` 内部事件（4 个）
 
-| # | Type | Key fields | Evidence |
-|---:|---|---|---|
-| 1 | `session.next.agent.switched` | `messageID`, `agent` | [E: packages/schema/src/session-event.ts:55][E: packages/schema/src/session-event.ts:59][E: packages/schema/src/session-event.ts:60] |
-| 2 | `session.next.model.switched` | `messageID`, `model` | [E: packages/schema/src/session-event.ts:66][E: packages/schema/src/session-event.ts:70][E: packages/schema/src/session-event.ts:71] |
-| 3 | `session.next.moved` | `location`, optional `subdirectory` | [E: packages/schema/src/session-event.ts:77][E: packages/schema/src/session-event.ts:81][E: packages/schema/src/session-event.ts:82] |
-| 4 | `session.next.prompted` | `messageID`, `prompt`, `delivery` | [E: packages/schema/src/session-event.ts:88][E: packages/schema/src/session-event.ts:90][E: packages/schema/src/session-event.ts:31] |
-| 5 | `session.next.prompt.admitted` | `messageID`, `prompt`, `delivery` | [E: packages/schema/src/session-event.ts:95][E: packages/schema/src/session-event.ts:97][E: packages/schema/src/session-event.ts:31] |
-| 6 | `session.next.context.updated` | `messageID`, `text` | [E: packages/schema/src/session-event.ts:102][E: packages/schema/src/session-event.ts:106][E: packages/schema/src/session-event.ts:107] |
-| 7 | `session.next.synthetic` | `messageID`, `text` | [E: packages/schema/src/session-event.ts:113][E: packages/schema/src/session-event.ts:117][E: packages/schema/src/session-event.ts:118] |
-| 8 | `session.next.shell.started` | `messageID`, `callID`, `command` | [E: packages/schema/src/session-event.ts:125][E: packages/schema/src/session-event.ts:129][E: packages/schema/src/session-event.ts:130][E: packages/schema/src/session-event.ts:131] |
-| 9 | `session.next.shell.ended` | `callID`, `output` | [E: packages/schema/src/session-event.ts:137][E: packages/schema/src/session-event.ts:141][E: packages/schema/src/session-event.ts:142] |
-| 10 | `session.next.step.started` | `assistantMessageID`, `agent`, `model`, optional `snapshot` | [E: packages/schema/src/session-event.ts:150][E: packages/schema/src/session-event.ts:154][E: packages/schema/src/session-event.ts:155][E: packages/schema/src/session-event.ts:156][E: packages/schema/src/session-event.ts:157] |
-| 11 | `session.next.step.ended` | `assistantMessageID`, `finish`, `cost`, `tokens`, optional `snapshot`, optional `files` | [E: packages/schema/src/session-event.ts:163][E: packages/schema/src/session-event.ts:167][E: packages/schema/src/session-event.ts:168][E: packages/schema/src/session-event.ts:169][E: packages/schema/src/session-event.ts:170][E: packages/schema/src/session-event.ts:179][E: packages/schema/src/session-event.ts:180] |
-| 12 | `session.next.step.failed` | `assistantMessageID`, `error` | [E: packages/schema/src/session-event.ts:186][E: packages/schema/src/session-event.ts:190][E: packages/schema/src/session-event.ts:191] |
-| 13 | `session.next.text.started` | `assistantMessageID`, `textID` | [E: packages/schema/src/session-event.ts:199][E: packages/schema/src/session-event.ts:203][E: packages/schema/src/session-event.ts:204] |
-| 14 | `session.next.text.ended` | `assistantMessageID`, `textID`, `text` | [E: packages/schema/src/session-event.ts:222][E: packages/schema/src/session-event.ts:226][E: packages/schema/src/session-event.ts:227][E: packages/schema/src/session-event.ts:228] |
-| 15 | `session.next.tool.input.started` | `assistantMessageID`, `callID`, `name` | [E: packages/schema/src/session-event.ts:282][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:286] |
-| 16 | `session.next.tool.input.ended` | `assistantMessageID`, `callID`, `text` | [E: packages/schema/src/session-event.ts:302][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:306] |
-| 17 | `session.next.tool.called` | `assistantMessageID`, `callID`, `tool`, `input`, `provider` | [E: packages/schema/src/session-event.ts:313][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:317][E: packages/schema/src/session-event.ts:318][E: packages/schema/src/session-event.ts:319] |
-| 18 | `session.next.tool.progress` | `assistantMessageID`, `callID`, `structured`, `content` | [E: packages/schema/src/session-event.ts:332][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:336][E: packages/schema/src/session-event.ts:337] |
-| 19 | `session.next.tool.success` | `assistantMessageID`, `callID`, `structured`, `content`, optional `outputPaths`, optional `result`, `provider` | [E: packages/schema/src/session-event.ts:343][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:347][E: packages/schema/src/session-event.ts:348][E: packages/schema/src/session-event.ts:349][E: packages/schema/src/session-event.ts:350][E: packages/schema/src/session-event.ts:351] |
-| 20 | `session.next.tool.failed` | `assistantMessageID`, `callID`, `error`, optional `result`, `provider` | [E: packages/schema/src/session-event.ts:360][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:364][E: packages/schema/src/session-event.ts:365][E: packages/schema/src/session-event.ts:366] |
-| 21 | `session.next.reasoning.started` | `assistantMessageID`, `reasoningID`, optional `providerMetadata` | [E: packages/schema/src/session-event.ts:236][E: packages/schema/src/session-event.ts:240][E: packages/schema/src/session-event.ts:241][E: packages/schema/src/session-event.ts:242] |
-| 22 | `session.next.reasoning.ended` | `assistantMessageID`, `reasoningID`, `text`, optional `providerMetadata` | [E: packages/schema/src/session-event.ts:260][E: packages/schema/src/session-event.ts:264][E: packages/schema/src/session-event.ts:265][E: packages/schema/src/session-event.ts:266][E: packages/schema/src/session-event.ts:267] |
-| 23 | `session.next.retried` | `attempt`, `error` | [E: packages/schema/src/session-event.ts:388][E: packages/schema/src/session-event.ts:392][E: packages/schema/src/session-event.ts:393] |
-| 24 | `session.next.compaction.started` | `messageID`, `reason: auto|manual` | [E: packages/schema/src/session-event.ts:400][E: packages/schema/src/session-event.ts:404][E: packages/schema/src/session-event.ts:405] |
-| 25 | `session.next.compaction.ended` | `messageID`, `reason`, `text`, `recent` | [E: packages/schema/src/session-event.ts:421][E: packages/schema/src/session-event.ts:425][E: packages/schema/src/session-event.ts:426][E: packages/schema/src/session-event.ts:427][E: packages/schema/src/session-event.ts:428] |
-| 26 | `session.next.revert.staged` | `revert` | [E: packages/schema/src/session-event.ts:436][E: packages/schema/src/session-event.ts:438] |
-| 27 | `session.next.revert.cleared` | base only | [E: packages/schema/src/session-event.ts:440] |
-| 28 | `session.next.revert.committed` | `messageID` | [E: packages/schema/src/session-event.ts:442][E: packages/schema/src/session-event.ts:444] |
-
-`SessionEvent.Durable` 是 `DurableDefinitions` 的 union/tagged union，用于把 durable session event 作为一个可 decode 的 schema 类型。[E: packages/schema/src/session-event.ts:514][E: packages/schema/src/session-event.ts:515][E: packages/schema/src/session-event.ts:516]
-
-### Ephemeral session events
-
-当前源码没有单独导出 `EphemeralDefinitions`；`Definitions` 在 durable catalog 之外包含 4 个没有 `...options` durable 设置的 live-only delta event：`session.next.text.delta`、`session.next.tool.input.delta`、`session.next.reasoning.delta`、`session.next.compaction.delta`。[E: packages/schema/src/session-event.ts:210][E: packages/schema/src/session-event.ts:248][E: packages/schema/src/session-event.ts:292][E: packages/schema/src/session-event.ts:410][E: packages/schema/src/session-event.ts:479][E: packages/schema/src/session-event.ts:511]
-
-| Type | Key fields | Evidence |
-|---|---|---|
-| `session.next.text.delta` | `assistantMessageID`, `textID`, `delta` | [E: packages/schema/src/session-event.ts:211][E: packages/schema/src/session-event.ts:214][E: packages/schema/src/session-event.ts:215][E: packages/schema/src/session-event.ts:216] |
-| `session.next.tool.input.delta` | `assistantMessageID`, `callID`, `delta` | [E: packages/schema/src/session-event.ts:293][E: packages/schema/src/session-event.ts:274][E: packages/schema/src/session-event.ts:276][E: packages/schema/src/session-event.ts:277][E: packages/schema/src/session-event.ts:296] |
-| `session.next.reasoning.delta` | `assistantMessageID`, `reasoningID`, `delta` | [E: packages/schema/src/session-event.ts:249][E: packages/schema/src/session-event.ts:252][E: packages/schema/src/session-event.ts:253][E: packages/schema/src/session-event.ts:254] |
-| `session.next.compaction.delta` | `messageID`, `text` | [E: packages/schema/src/session-event.ts:411][E: packages/schema/src/session-event.ts:414][E: packages/schema/src/session-event.ts:415] |
-
-### Commit, replay, stream
-
-Durable event commit validates the durable aggregate field, rejects aggregate mismatch/divergent replay/sequence mismatch/duplicate event IDs, then assigns or checks sequence numbers.[E: packages/core/src/event.ts:217][E: packages/core/src/event.ts:219][E: packages/core/src/event.ts:228][E: packages/core/src/event.ts:262][E: packages/core/src/event.ts:284][E: packages/core/src/event.ts:294][E: packages/core/src/event.ts:295][E: packages/core/src/event.ts:309][E: packages/core/src/event.ts:310] In the same immediate DB transaction it runs projectors, optional commit hook, updates `event_sequence`, and inserts into `event` table with versioned type and encoded data.[E: packages/core/src/event.ts:240][E: packages/core/src/event.ts:320][E: packages/core/src/event.ts:323][E: packages/core/src/event.ts:324][E: packages/core/src/event.ts:336][E: packages/core/src/event.ts:343][E: packages/core/src/event.ts:344][E: packages/core/src/event.ts:351]
-
-`publishEvent` only calls commit for durable events; non-durable events go straight to notify.[E: packages/core/src/event.ts:378][E: packages/core/src/event.ts:379][E: packages/core/src/event.ts:393] `replay` decodes a `SerializedEvent`, commits the given seq/aggregate/owner options, and optionally republishes the committed payload with `durable` metadata.[E: packages/core/src/event.ts:446][E: packages/core/src/event.ts:452][E: packages/core/src/event.ts:455][E: packages/core/src/event.ts:457][E: packages/core/src/event.ts:458][E: packages/core/src/event.ts:459][E: packages/core/src/event.ts:463][E: packages/core/src/event.ts:467] `durable()` streams historical rows after a cursor and then live durable events for the same aggregate.[E: packages/core/src/event.ts:541][E: packages/core/src/event.ts:585][E: packages/core/src/event.ts:597][E: packages/core/src/event.ts:598][E: packages/core/src/event.ts:602]
-
-## API Event envelope
-
-Instance event stream maps EventV2 payloads to `{ id, type, properties }`, where `properties` is `event.data`。[E: packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts:34][E: packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts:40] The same stream starts with `server.connected`, emits heartbeat events every 10 seconds, and uses `text/event-stream` content type。[E: packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts:63][E: packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts:70][E: packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts:78]
-
-V1 instance HttpApi `errorLayer` 把 defect 中的 `ConfigErrorV1.RemoteAuthError`（以及 Json/Invalid/Frontmatter/DirectoryTypo）映射成 `error.toObject()` JSON，HTTP **400**；其它 defect 才 500。[E: packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts:19][E: packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts:24][E: packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts:26]
-
-Global event schema wraps routing metadata `{ directory, project?, workspace?, payload }`; `payload` can be a regular `{ id,type,properties }` event, `InstanceDisposed`, or a sync envelope.[E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:37][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:38][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:39][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:42][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:45][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:46] The sync envelope has `type: "sync"`, top-level `id`, and nested `syncEvent` with versioned type, id, seq, aggregateID, and data.[E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:22][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:23][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:24][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:25][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:26][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:27][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:28]
-
-`global.upgrade` 与 event schema 同文件：`GlobalUpgradeInput.target` 必填 semver。handler 成功后 `GlobalBus.emit` `Installation.Event.Updated`，properties 为 `{ version: target }`。[E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:51][E: packages/opencode/src/server/routes/instance/httpapi/groups/global.ts:53][E: packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts:31][E: packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts:89][E: packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts:108][E: packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts:112]
-
-## V1
-
-V1 no longer has a Bus service in the source areas for this node; the remaining process bus is `GlobalBus`, an EventEmitter that ensures emitted payloads get an ID from `payload.syncEvent.id` or a new `evt` ID when missing.[E: packages/opencode/src/bus/global.ts:11][E: packages/opencode/src/bus/global.ts:15][E: packages/opencode/src/bus/global.ts:16][I] `EventV2Bridge` listens to EventV2 and emits the regular `{ id,type,properties }` payload; for durable events it emits an additional `type: "sync"` payload without top-level `id`, and `GlobalBus.emit` fills that ID.[E: packages/opencode/src/event-v2-bridge.ts:35][E: packages/opencode/src/event-v2-bridge.ts:39][E: packages/opencode/src/event-v2-bridge.ts:43][E: packages/opencode/src/event-v2-bridge.ts:45][E: packages/opencode/src/event-v2-bridge.ts:46][E: packages/opencode/src/event-v2-bridge.ts:51][E: packages/opencode/src/event-v2-bridge.ts:53][E: packages/opencode/src/event-v2-bridge.ts:57][E: packages/opencode/src/bus/global.ts:16]
-
-`packages/opencode/src/session/message-v2.ts` is a naming trap: it imports legacy `SessionID/MessageID` from `./schema` and `SessionV1` types, plus AI SDK `convertToModelMessages`; it defines legacy message-event aliases whose `PartDelta` target is the non-`session.next.*` live `message.part.delta` schema in `packages/schema/src/v1/session.ts`.[E: packages/opencode/src/session/message-v2.ts:1][E: packages/opencode/src/session/message-v2.ts:2][E: packages/opencode/src/session/message-v2.ts:20][E: packages/opencode/src/session/message-v2.ts:55][E: packages/opencode/src/session/message-v2.ts:56][E: packages/opencode/src/session/message-v2.ts:57][E: packages/opencode/src/session/message-v2.ts:58][E: packages/opencode/src/session/message-v2.ts:59][E: packages/schema/src/v1/session.ts:632][E: packages/schema/src/v1/session.ts:633]
+| 事件 `type` | 持久性 | 归属 | 源码 |
+|---|---|---|---|
+| `instruction-discovery.updated` | ephemeral（`Bus.ephemeral`） | `packages/core` 内部 | [E: packages/core/src/instruction-discovery.ts:20] |
+| `sdk.plugin.updated` | ephemeral（`Bus.ephemeral`） | `packages/core` 内部 | [E: packages/core/src/plugin/sdk.ts:9] |
+| `shell-select.updated` | ephemeral（`Bus.ephemeral`） | `packages/core` 内部 | [E: packages/core/src/shell/select.ts:58] |
+| `wellknown.updated` | ephemeral（`Bus.ephemeral`） | `packages/core` 内部 | [E: packages/core/src/wellknown.ts:62] |
 
 ## Sources
 
-- `packages/core/src/session/event.ts`
 - `packages/schema/src/event.ts`
-- `packages/schema/src/session-event.ts`
-- `packages/schema/src/durable-event-manifest.ts`
 - `packages/schema/src/event-manifest.ts`
-- `packages/schema/src/v1/session.ts`
-- `packages/core/src/event.ts`
-- `packages/core/src/event/sql.ts`
-- `packages/opencode/src/bus/global.ts`
-- `packages/opencode/src/event-v2-bridge.ts`
-- `packages/opencode/src/session/message-v2.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/groups/global.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/handlers/event.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts`
+- `packages/schema/src/durable-event-manifest.ts`
+- `packages/schema/src/session-event.ts`
+- `packages/schema/src/space.ts`
+- `packages/protocol/src/groups/event.ts`
+- `packages/core/src/bus.ts`
+- `packages/server/src/event-feed.ts`
+- `packages/core/src/instruction-discovery.ts`
+- `packages/core/src/plugin/sdk.ts`
+- `packages/core/src/shell/select.ts`
+- `packages/core/src/wellknown.ts`
 
 ## 相关
 
-- `persistence.eventing`
-- `spine.v2-event-sourcing`
-- `ref.db-schema`
-- `ref.data-model`
+- [persistence.eventing](../subsystems/persistence/eventing.md) — `Bus` 与事件日志持久化机制
+- [spine.v2-event-sourcing](../spine/v2-event-sourcing.md) — 2.x 事件溯源主线
+- [server.http-server](../subsystems/server/http-server.md) — `GET /api/event` SSE 端点装配
+- [ref.data-model](data-model.md) — 共享领域模型
+- [ref.id-prefixes](id-prefixes.md) — `evt_` 等 ID 前缀表

@@ -1,116 +1,130 @@
 ---
 id: session-v2.history-selection
-title: 投影历史选择(compaction+epoch cutoff)
+title: Session V2 历史选择、Part 拼装与存储查询
 kind: subsystem
 tier: T2
 v: v2
 source:
   - packages/core/src/session/history.ts
-  - packages/core/src/session/sql.ts
   - packages/core/src/session/store.ts
-  - packages/core/src/session/runner/llm.ts
-  - packages/core/src/session/runner/to-llm-message.ts
-  - packages/core/src/session/projector.ts
-  - packages/core/src/session/compaction.ts
-  - packages/core/src/session/context-epoch.ts
-  - packages/schema/src/session-message.ts
-  - packages/core/src/session/message-updater.ts
-  - packages/core/src/session.ts
-  - CONTEXT.md
-  - specs/v2/session.md
-symbols: [SessionHistory.load, SessionHistory.loadForRunner, SessionHistory.entriesForRunner, latestCompaction, messageRows]
-related: [session-v2.projector, session-v2.compaction]
+  - packages/core/src/session/stored.ts
+symbols:
+  - SessionHistory
+  - SessionStore
+  - SessionStored
+  - sameCredential
+  - isNativeCompaction
+  - NativeWindow
+related:
+  - spine.v2-context-epoch
+  - spine.v2-provider-turn
+  - session-v2.compaction
+  - session-v2.projector
+  - session-v2.llm-event-publisher
+  - session-v2.message-lowering
+  - session-v2.context-instructions
+  - ref.db-schema
+  - ref.data-model
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V2 history selection 是从 `session_message` read model 中选出当前有效 chronological Session History 的查询层:它同时应用最新 compaction boundary 与 Context Epoch baseline cutoff。
+> OpenCode 2.x 的会话读取与历史边界裁剪子系统：`SessionHistory` 负责按压缩边界、凭据一致性与指令 epoch 筛选可重放历史，将拆分后的 `session_part` 与 `blob` 引用拼装还原；`SessionStore` 提供分页列表、实时流叠加（`LiveText`/`LiveToolMetadata`）、执行 claim 与孤儿子树清理；`SessionStored` 定义落盘媒体引用 Schema。
 
 ## 能回答的问题
 
-- `SessionStore.context(...)` 与 runner provider turn 读的是同一套历史过滤吗?
-- 最新 compaction 会隐藏哪些旧消息?
-- Context Epoch 的 `baseline_seq` 为什么会过滤旧 system messages?
-- runner 为何要用 `{ seq, message }` entries?
-- `compaction` message 怎样成为 provider checkpoint?
+- `SessionHistory` 的三种 `Boundary`（`"latest"`、`"local"`、模型+凭据对象）分别如何裁决原生压缩窗口？
+- 当最新原生压缩窗口的凭据不匹配或无法解码时，读取如何回退？
+- `withParts` 如何兼容旧版内联 `content`、新版 `session_part` 与降级混合态？
+- 摘要压缩如何在不重复存消息的情况下重建 `metadata.recent`？
+- `SessionStore.abandonSubtrees` 如何用单参数递归 CTE 安全清理孤儿会话与已死亡的 Code Mode worker？
 
-## 职责边界
+## 职责边界与关键文件
 
-`SessionHistory` 不投影 event,不 lower provider messages,也不估算 token;它只读取 `SessionMessageTable`,按 `seq` 排序,应用 compaction 与 epoch cutoff,再用 `SessionMessage.Message` schema decode row。[E: packages/core/src/session/history.ts:30][E: packages/core/src/session/history.ts:49][E: packages/core/src/session/history.ts:56][E: packages/schema/src/session-message.ts:200] Projection 由 `SessionProjector` 的 `insertMessage(...)` 写入 `session_message`,provider lowering 由 `toLLMMessages(...)` 做,auto/overflow compaction 由 `SessionCompaction.make(...)` 返回的 helpers 处理。[E: packages/core/src/session/projector.ts:192][E: packages/core/src/session/projector.ts:197][E: packages/core/src/session/runner/to-llm-message.ts:170][E: packages/core/src/session/compaction.ts:178][E: packages/core/src/session/compaction.ts:232]
-
-`CONTEXT.md` 把 Session History 定义为 projected chronological conversation,并明确它是在 active compaction 与 Context Epoch cutoffs 后给 provider turn 使用的历史。[E: CONTEXT.md:12]
+| 模块 | 职责 | 源文件 |
+|---|---|---|
+| `SessionHistory` | 边界查询、原生窗口升级解码、`session_part` 拼装、blob 恢复/保引、`recentText` 重建与面向 runner/preview 的事务读取 | `packages/core/src/session/history.ts` |
+| `SessionStore` | `@opencode/SessionStore` 全局 Service；提供 Session/Message 分页与检索、叠加实时文本与工具进度、`claim`/`release`/`countResume` 与 `abandonSubtrees` | `packages/core/src/session/store.ts` |
+| `SessionStored` | 定义 `media:<sha256>` 引用（`Ref`）、`FileRef`、`ToolFileRef` 及存储态 `UserPayload`/`User` Schema | `packages/core/src/session/stored.ts` |
 
 ## 数据模型
 
-| 表/字段 | 用法 |
-|---|---|
-| `session_message.seq` | durable aggregate sequence;history query 以该字段排序并作为 compaction/baseline boundary。[E: packages/core/src/session/sql.ts:128][E: packages/core/src/session/history.ts:38][E: packages/core/src/session/history.ts:46][E: specs/v2/session.md:175] |
-| `session_message.type` | 查找最新 `type = "compaction"` row,并筛选 old chronological `system` rows。[E: packages/core/src/session/history.ts:17][E: packages/core/src/session/history.ts:41][E: packages/core/src/session/history.ts:46] |
-| `session_context_epoch.baseline_seq` | current epoch 的 baseline cutoff;旧 system messages 不再参与当前 provider request。[E: packages/core/src/session/sql.ts:175][E: packages/core/src/session/history.ts:70][E: packages/core/src/session/runner/llm.ts:200] |
-| `SessionMessage.Message` | decode read-model row 的 discriminated union;解码失败包装为 `MessageDecodeError`。[E: packages/schema/src/session-message.ts:200][E: packages/core/src/session/history.ts:56][E: packages/core/src/session/history.ts:59] |
+### `SessionStored` 引用模型
 
-`SessionMessageTable` 对 `(session_id, seq)` 建 unique index,并对 `(session_id, type, seq)` 建 index,支持按 session/type/sequence 选择历史边界。[E: packages/core/src/session/sql.ts:133][E: packages/core/src/session/sql.ts:134]
+`SessionStored.Ref` 复用 `MediaRef`（`media:` 前缀加小写十六进制 SHA-256），不绑定任何服务器路由 [E: packages/core/src/session/stored.ts:15]。`FileRef` 去掉 `FileAttachment.data` 改为 `uri: Ref`，`ToolFileRef` 覆盖 `Tool.FileContent.uri` 为 `Ref`，从而使 `session_inbox` 与 `session_message` 存储行可在不带原始字节的情况下通过 Schema 校验 [E: packages/core/src/session/stored.ts:28] [E: packages/core/src/session/stored.ts:35]。
+
+### `SessionHistory.Boundary` 与凭据隔离
+
+`Boundary` 取三类值之一 [E: packages/core/src/session/history.ts:34]：
+
+- `"latest"`：模型无关读取（如展示上下文、查 synthetics/incomplete），任何已完成压缩都作为起点。
+- `"local"`：仅以本地摘要压缩为起点，跳过原生窗口压缩。
+- `{ readonly ref: Model.Ref; readonly credentialID?: Credential.ID }`：模型回合读取；原生压缩窗口仅在 `providerID`、`id` 匹配、凭据通过 `sameCredential` 且 `NativeWindow` 解码成功时才可重放 [E: packages/core/src/session/history.ts:84] [E: packages/core/src/session/history.ts:88]。
+
+`sameCredential(recorded, current)` 在任一侧为 `undefined` 时返回 `true`，仅在两侧均已知且不等时拒绝重放，以保护账号隔离的同时兼容未记录凭据的历史行与环境密钥请求 [E: packages/core/src/session/history.ts:41]。
+
+`NativeWindow` 在解码前通过 `upgradeMessage` / `upgradePart` 把旧字段名 `providerMetadata`（含 `media.providerMetadata`）就地重命名为 `native`（若两者共存则保留 `native`），不改写数据库行 [E: packages/core/src/session/history.ts:54] [E: packages/core/src/session/history.ts:64] [E: packages/core/src/session/history.ts:76]。
 
 ## 控制流
 
-1. `latestCompaction@packages/core/src/session/history.ts:13` 查询当前 session 最后一条 `type = "compaction"` 的 `session_message`,按 `seq desc` 排序并 `limit(1)`。[E: packages/core/src/session/history.ts:17][E: packages/core/src/session/history.ts:18][E: packages/core/src/session/history.ts:19]
+### 1. 历史选择与回退（`messageEntries`）
 
-2. `messageRows@packages/core/src/session/history.ts:24` 是核心 query builder;它读取同 session rows,按 `seq asc` 输出 chronological order。[E: packages/core/src/session/history.ts:30][E: packages/core/src/session/history.ts:35][E: packages/core/src/session/history.ts:49]
+1. `latestCompaction(db, sessionID, boundary, before)` 查找 `seq < before` 内最新已完成压缩行；SQL 兼容 v2.1 之前的 `$.providerContext` 字段与当前的 `$.native.messages` [E: packages/core/src/session/history.ts:93] [E: packages/core/src/session/history.ts:106] [E: packages/core/src/session/history.ts:112]。
+2. 读取 `[compaction.seq, ∞)` 的全部 `session_message` 行，按 `seq` 升序排列 [E: packages/core/src/session/history.ts:240] [E: packages/core/src/session/history.ts:250]。
+3. 先调用 `withParts` 拼装 `session_part`，再调用 `SessionBlob.hydrate` 恢复字节，最后逐行解码并调用 `SessionBlob.noteStored` 记录用户附件对应的 blob hash [E: packages/core/src/session/history.ts:262] [E: packages/core/src/session/history.ts:268]。
+4. 若首条压缩行未通过 `replayable(start.message, boundary)`（如凭据不同或 hook 产出的窗口已损坏），则以 `before = compaction.seq` 递归调用 `messageEntries` 回退至上一个压缩点 [E: packages/core/src/session/history.ts:276]。
+5. 对本地摘要压缩调用 `withRecentText`：按 `metadata.keepID` 查找起点，读取 `[keepID.seq, compaction.seq)` 行，使用不恢复媒体字节的 `decodeStoredRow` 解码并通过 `SessionRecentText.messageToText` 重建内存态 `metadata.recent` [E: packages/core/src/session/history.ts:278] [E: packages/core/src/session/history.ts:335] [E: packages/core/src/session/history.ts:343] [E: packages/core/src/session/history.ts:186]。
+6. 最终过滤：剔除最新原生压缩点之前的 `system` 消息，以及 `seq < InstructionState.epochStart` 的 `metadata.notice === "instructions"` 系统消息（其效果已被基线吸收），并剔除未通过 `replayable` 的原生检查点 [E: packages/core/src/session/history.ts:282] [E: packages/core/src/session/history.ts:285] [E: packages/core/src/session/history.ts:289]。
 
-3. 当存在 latest compaction 时,`messageRows` 保留 `seq >= compaction.seq` 的 rows;当同时有 `baselineSeq` 时,system rows 还可以通过 `type = "system" && seq > baselineSeq` 分支保留。[E: packages/core/src/session/history.ts:36][E: packages/core/src/session/history.ts:38][E: packages/core/src/session/history.ts:41]
+### 2. `withParts` 拼装与混合态兼容
 
-4. 当 caller 提供 `baselineSeq` 时,`messageRows` 还要求 rows 满足 `type != "system" || seq > baselineSeq`;这会移除 `seq <= baselineSeq` 的 old chronological system messages。[E: packages/core/src/session/history.ts:44][E: packages/core/src/session/history.ts:46]
+1. 收集批次中所有 `type === "assistant"` 的 ID，通过 `DatabaseBatch.batches(assistantIDs, 1)` 分批查询 `session_part` 并按 `(message_id, ordinal)` 升序分组 [E: packages/core/src/session/history.ts:134] [E: packages/core/src/session/history.ts:141]。
+2. 无 part 行的旧记录保持原样内联 `content`；若同一条消息同时存在 `session_part` 行和内联 `content`（由旧版本在拆分后继续写内联所致），则按 `[...parts, ...inline]` 顺序拼接，与 projector 迁移顺序一致 [E: packages/core/src/session/history.ts:160]。
+3. `withParts` 始终先于 `SessionBlob.hydrate` / `SessionBlob.keepRefs` 运行，使 part 内的工具文件引用同步恢复 [E: packages/core/src/session/history.ts:196] [E: packages/core/src/session/history.ts:220]。
 
-5. `SessionHistory.load@packages/core/src/session/history.ts:66` 并发读取 current epoch `baselineSeq` 与 latest compaction,再把它们交给 `messageRows`。[E: packages/core/src/session/history.ts:67][E: packages/core/src/session/history.ts:70][E: packages/core/src/session/history.ts:75][E: packages/core/src/session/history.ts:79]
+### 3. 解码与专用读取接口
 
-6. `SessionStore.context@packages/core/src/session/store.ts:39` 直接调用 `SessionHistory.load`;因此 `SessionV2.context` 与 runner 的 interrupted-tool scan 都拿到已应用 compaction/epoch cutoff 的 context view。[E: packages/core/src/session/store.ts:39][E: packages/core/src/session/store.ts:40][E: packages/core/src/session.ts:342][E: packages/core/src/session/runner/llm.ts:116][E: packages/core/src/session/runner/llm.ts:122]
+| 接口 | 用途 | 媒体处理 | 证据 |
+|---|---|---|---|
+| `decodeMessageRows` / `loadMessageRow` | 通用解码 | `withParts` + `SessionBlob.hydrate` + `noteStored` | [E: packages/core/src/session/history.ts:192] [E: packages/core/src/session/history.ts:208] |
+| `decodeMessageRowsWithRefs` | 面向 `experimental-media-uri` 客户端 | `withParts` + `keepRefs` + `describe` | [E: packages/core/src/session/history.ts:220] |
+| `entriesForRunner` | 单事务读取 `InstructionState.initial` 与 `messageEntries` | 完整恢复字节 | [E: packages/core/src/session/history.ts:361] |
+| `preview` | 截断未完成的 assistant 后组装指令预览 | 完整恢复字节 | [E: packages/core/src/session/history.ts:380] |
+| `synthetics` | 仅读取 `"latest"` 边界下的 `synthetic` 行 | 无媒体直接解码 | [E: packages/core/src/session/history.ts:411] |
+| `incompleteAssistants` | 仅读取未完成（`time.completed is null`）的 assistant | `decodeMessageRows` | [E: packages/core/src/session/history.ts:436] |
+| `compactionBeforeStep` | 若最新 `assistant`/`compaction(completed)` 为压缩则返回其 ID | 不解码正文 | [E: packages/core/src/session/history.ts:459] |
+| `firstUserMessage` | 返回首条 user 消息的 `id` 与 `text` | SQL `json_extract` | [E: packages/core/src/session/history.ts:486] |
 
-7. `SessionHistory.entriesForRunner@packages/core/src/session/history.ts:90` 用 latest compaction 与传入 `baselineSeq` 读取 rows,再返回 `{ seq, message }` entries; runner 把 entries map 成 messages,并把 entries 原样交给 compaction budget check。[E: packages/core/src/session/history.ts:95][E: packages/core/src/session/history.ts:97][E: packages/core/src/session/runner/llm.ts:200][E: packages/core/src/session/runner/llm.ts:201][E: packages/core/src/session/runner/llm.ts:222]
+### 4. `SessionStore` 查询、实时叠加与孤儿清理
 
-8. `toLLMMessage` 把 `SessionMessage.Compaction` lowering 成 user role `<conversation-checkpoint>` message,其中包含 summary 与 recent-context。[E: packages/core/src/session/runner/to-llm-message.ts:147][E: packages/core/src/session/runner/to-llm-message.ts:149][E: packages/core/src/session/runner/to-llm-message.ts:152][E: packages/core/src/session/runner/to-llm-message.ts:160]
+1. **`list`**：支持按 `directory`、`project`+`subpath`、`workspaceID`、`search`、`parentID`、`archived` 与游标 `anchor` 过滤 [E: packages/core/src/session/store.ts:184]。`subpath === ""` 时额外匹配 `path IS NULL` 且 `directory` 等于 `project.worktree` 的旧行 [E: packages/core/src/session/store.ts:197]。`titlePattern` 将 SQL LIKE 的 `%`/`_` 转为 Unicode 字符类 `GLOB` 模式，绕开无 ICU 的 SQLite `LIKE` 只折叠 ASCII 大小写的限制 [E: packages/core/src/session/store.ts:439]。
+2. **实时叠加**：`messages`、`messagesWithRefs`、`message`、`messageWithRefs` 均在解码后套用 `LiveText.overlay(LiveToolMetadata.overlay(message))`，使运行中尚未落库的流式文本与工具进度立即可见 [E: packages/core/src/session/store.ts:238] [E: packages/core/src/session/store.ts:243] [E: packages/core/src/session/store.ts:315] [E: packages/core/src/session/store.ts:321]。
+3. **聚合助手查询**：`lastModel` 直接 `json_extract` 最新 assistant 的 `$.model` [E: packages/core/src/session/store.ts:249]；`lastAssistantAfter` 每次取 20 行倒序分页直至找到已完成且无错误的 assistant [E: packages/core/src/session/store.ts:260]；`turnFinalAssistantsAfter` 按 `idle` 消息切分回合，返回每个回合最后一条成功 assistant [E: packages/core/src/session/store.ts:286]。
+4. **Claim 簿记**：`claim` 仅在 `time_suspended IS NULL` 时写入当前时间戳并固定 `time_updated` [E: packages/core/src/session/store.ts:338]；`release` 清零 `time_suspended` 与 `resume_attempts` 但**保留 `doorbell`**，以免结算期间新入队的工作丢失唤醒 [E: packages/core/src/session/store.ts:350]；`countResume` 原子递增 `resume_attempts` [E: packages/core/src/session/store.ts:416]。
+5. **`abandonSubtrees`**：在事务中用 `WITH RECURSIVE dead_tree(id)` 查找两类根及其全部后代——父会话已删除的孤儿、以及带 `agentMarker.{childID === s.id, structured ∈ {true,false}}` 的 Code Mode worker（排除 `keep` 集合，且把 `keep` 序列化为单一 JSON 参数规避 SQLite 绑定变量上限）[E: packages/core/src/session/store.ts:358] [E: packages/core/src/session/store.ts:373] [E: packages/core/src/session/store.ts:378]。随后清零状态列并删除其名下或自身作为子会话的 `status = 'running'` `JobTable` 行 [E: packages/core/src/session/store.ts:407]。
 
-## compaction boundary
+## 设计动机与 gotcha
 
-Completed compaction 是 read-model boundary,不是删除历史。`SessionMessageUpdater` 只在 `session.next.compaction.ended` 时 append `SessionMessage.Compaction`,其中包含 `summary` 和 `recent`;`history.latestCompaction` 随后把这条 compaction message 作为 active lower bound。[E: packages/core/src/session/message-updater.ts:377][E: packages/core/src/session/message-updater.ts:379][E: packages/core/src/session/message-updater.ts:384][E: packages/core/src/session/message-updater.ts:385][E: packages/core/src/session/history.ts:17][E: packages/core/src/session/history.ts:38]
-
-V2 session spec 明确 compaction 保留 full transcript durable,但 active model representation 被替换为 hidden checkpoint with structured rolling summary and token-bounded serialized recent context。[E: specs/v2/session.md:115] `SessionHistory` 对 non-system rows 使用 `seq >= compaction.seq`,同时 baselineSeq 分支会单独保留 later system context rows。[E: packages/core/src/session/history.ts:38][E: packages/core/src/session/history.ts:41][E: packages/core/src/session/history.ts:46]
-
-## Context Epoch cutoff
-
-Baseline System Context 与 chronological system messages 是两个通道。`CONTEXT.md` 说明 Session History 含 projected conversational messages 与 admitted Mid-Conversation System Messages，而 active Baseline System Context remains separate provider-request state。[E: CONTEXT.md:91] 因此 `baselineSeq` 之前的 `system` messages 会被过滤;“避免 current epoch baseline 已经涵盖的 context update 再次作为 chronological system message replay”是该过滤与 Context Epoch 关系的设计推断。[E: packages/core/src/session/history.ts:46][I]
-
-`SessionContextEpochTable.baseline_seq` 由 context epoch insert/replace 写入;history selection 只读取该值,不决定 epoch lifecycle。[E: packages/core/src/session/sql.ts:175][E: packages/core/src/session/context-epoch.ts:127][E: packages/core/src/session/context-epoch.ts:152][E: packages/core/src/session/history.ts:70][I]
-
-## 设计动机与权衡
-
-- `session_message` 是 projector 生成的 read model;history selection 不回放 raw EventV2 log,provider request 的 messages/history portion 来自 canonical projected messages,同时 request 还包含 baseline system context 和 materialized tools。[E: packages/core/src/session/projector.ts:192][E: packages/core/src/session/projector.ts:197][E: packages/core/src/session/runner/llm.ts:200][E: packages/core/src/session/runner/llm.ts:205][E: packages/core/src/session/runner/llm.ts:215][E: packages/core/src/session/runner/llm.ts:218][I]
-- compaction boundary 使用 latest compaction message 的 seq,让 repeated compactions 自动只保留最新 checkpoint 之后的 active context。[E: packages/core/src/session/history.ts:18][E: packages/core/src/session/history.ts:19][E: packages/core/src/session/history.ts:38]
-- runner entries 保留 seq,并把 entries 传给 compaction input;V2 spec 也要求 projected Session messages retain source aggregate sequence so pagination follows durable event order。[E: packages/core/src/session/history.ts:97][E: packages/core/src/session/runner/llm.ts:222][E: specs/v2/session.md:175]
-
-## gotcha
-
-- `SessionHistory.load` 与 `SessionV2.messages` 不完全一样:public `messages` 在 `session.ts` 直接分页读取 `SessionMessageTable`,不调用 `SessionHistory.load`;`context` 和 runner context 才应用 compaction/epoch cutoff。[E: packages/core/src/session.ts:304][E: packages/core/src/session.ts:328][E: packages/core/src/session/store.ts:39]
-- compaction message 本身会被保留,因为 lower bound 是 `gte(SessionMessageTable.seq, compaction.seq)`,不是 `gt`。[E: packages/core/src/session/history.ts:38]
-- old non-system messages before compaction boundary 不进入 active model history,但 full transcript remains durable;history selection 只是 query filter。[E: packages/core/src/session/history.ts:38][E: specs/v2/session.md:115]
+- **SQL `latestCompaction` 的凭据缺口**：`latestCompaction` 在 SQL 层只过滤 `providerID` 与 `model.id`，凭据校验与 `NativeWindow` 解码校验推迟到内存的 `replayable()` 中执行；若失败再递归回退上一检查点 [E: packages/core/src/session/history.ts:116] [E: packages/core/src/session/history.ts:276]。
+- **旧行统一升级入口**：所有消息行均经 `rowInput` 调用 `SessionLegacy.message`，所有 part 行经 `decodePartRowSync` 调用 `SessionLegacy.part` [E: packages/core/src/session/history.ts:165] [E: packages/core/src/session/history.ts:171]。
+- **`release` 不动 `doorbell`**：协调器释放 claim 时不得清铃，否则退出前的收尾窗口内到达的 steer 将永久沉睡 [E: packages/core/src/session/store.ts:350]。
+- **空 `keep` 与 `GLOB` 元字符**：`abandonSubtrees` 中 `json_valid(s.metadata)` 守卫防止坏 JSON 导致 `json_extract` 抛错；`titlePattern` 把 `*`、`?`、`[` 自身包进单字符类保持字面语义 [E: packages/core/src/session/store.ts:369] [E: packages/core/src/session/store.ts:447]。
 
 ## Sources
 
-- packages/core/src/session/history.ts
-- packages/core/src/session/sql.ts
-- packages/core/src/session/store.ts
-- packages/core/src/session/runner/llm.ts
-- packages/core/src/session/runner/to-llm-message.ts
-- packages/core/src/session/projector.ts
-- packages/core/src/session/compaction.ts
-- packages/core/src/session/context-epoch.ts
-- packages/schema/src/session-message.ts
-- packages/core/src/session/message-updater.ts
-- packages/core/src/session.ts
-- CONTEXT.md
-- specs/v2/session.md
+- `packages/core/src/session/history.ts`
+- `packages/core/src/session/store.ts`
+- `packages/core/src/session/stored.ts`
 
 ## 相关
 
-- [session-v2.projector](projector.md)
-- [session-v2.compaction](compaction.md)
+- [V2 上下文 Epoch](../../spine/v2-context-epoch.md)
+- [V2 Provider 回合](../../spine/v2-provider-turn.md)
+- [压缩子系统](./compaction.md)
+- [Projector](./projector.md)
+- [LLM 流式事件发布](./llm-event-publisher.md)
+- [Message Lowering 与媒体子系统](./message-lowering.md)
+- [上下文与指令发现](./context-instructions.md)
+- [数据库 Schema 参考](../../reference/db-schema.md)
+- [数据模型参考](../../reference/data-model.md)

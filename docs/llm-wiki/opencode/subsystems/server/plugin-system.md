@@ -1,146 +1,154 @@
 ---
 id: server.plugin-system
-title: Plugin System
+title: Plugin System 运行时（激活、Host、Hooks、模块与 GUI 资源）
 kind: subsystem
 tier: T2
-v: shared
+v: v2
 source:
-  - packages/opencode/src/plugin/index.ts
-  - packages/opencode/src/plugin/cerebras.ts
-  - packages/opencode/src/plugin/azure.ts
-  - packages/opencode/src/plugin/github-copilot/copilot.ts
-  - packages/opencode/src/plugin/openai/codex.ts
-  - packages/opencode/src/plugin/openai/ws.ts
-  - packages/opencode/src/plugin/openai/ws-pool.ts
-  - packages/opencode/src/plugin/modal/modal.ts
-  - packages/opencode/src/plugin/modal/models.ts
-  - packages/opencode/src/plugin/loader.ts
-  - packages/opencode/src/plugin/tui/runtime.ts
-  - packages/plugin/src/index.ts
-  - packages/plugin/src/tui.ts
-  - packages/plugin/src/v2/effect/index.ts
-  - packages/plugin/src/v2/effect/context.ts
-  - packages/plugin/src/v2/effect/plugin.ts
   - packages/core/src/plugin.ts
   - packages/core/src/plugin/host.ts
   - packages/core/src/plugin/internal.ts
-  - packages/core/src/plugin/provider.ts
-  - packages/core/src/plugin/provider/github-copilot.ts
-  - packages/core/src/plugin/provider/azure.ts
-  - packages/core/src/plugin/provider/cloudflare-workers-ai.ts
-  - packages/core/src/plugin/provider/cloudflare-ai-gateway.ts
-  - packages/core/src/plugin/provider/xai.ts
+  - packages/core/src/plugin/module.ts
+  - packages/core/src/plugin/hooks.ts
+  - packages/core/src/plugin/persistent.ts
+  - packages/core/src/plugin/promise.ts
+  - packages/core/src/plugin/gui.ts
+  - packages/plugin/src/host.ts
+  - packages/plugin/src/effect/plugin.ts
+  - packages/plugin/src/promise/adapter.ts
 symbols:
   - Plugin
-  - PluginLoader
-  - PluginV2
-  - PluginInternal
   - PluginHost
-  - TuiPluginHost
-  - CerebrasPlugin
-  - AzureAuthPlugin
-  - CodexAuthPlugin
+  - PluginInternal
+  - PluginModule
+  - PluginHooks
+  - PersistentPlugin
+  - PluginPromise
+  - readGuiFiles
 related:
-  - plugin-api.v1-hooks
   - plugin-api.v2-hooks
+  - plugin-api.official-plugins
   - plugin-api.tui
+  - server.http-server
+  - server.control-plane
+  - integrations.push-voice
+  - clients.desktop
+  - persistence.config-loading
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-`server.plugin-system` 分成三条线: V1 server callback plugins、V1 TUI plugin host、V2 Effect-native `PluginV2` plus `PluginInternal` boot. V1 server service tag 是 `@opencode/Plugin`，V2 service tag 是 `@opencode/v2/Plugin`。[E: packages/opencode/src/plugin/index.ts:60][E: packages/core/src/plugin.ts:29]
+> OpenCode 2.x 的插件系统是核心运行时的统一装配总线：内置工具、配置观察者、Provider、VCS 与外部 npm/本地插件都以 `Plugin` 定义按 `pre → 外部/SDK → post` 顺序在每个 `Location` 内激活；`Plugin.Service` 维护前缀对齐槽位与失败回退，`PluginHost` 构造受隔离的 `Plugin.Context`（含按插件 ID 十六进制编码的 KV 存储），`PluginHooks` 承载 6 大 hook 域，`PluginModule` 负责策略校验、模块热监听与 Psychoscript `./gui-experimental` 资源打包。
 
 ## 能回答的问题
-- V1 server plugin hooks 如何 load、trigger、dispose?
-- TUI plugin host 如何按顺序 activate/deactivate plugin?
-- 当前目标源码中的 V2 plugin boot 由什么承担?
-- V2 plugin host 暴露哪些 transform / AISDK / integration capabilities?
 
-## V1 server plugins
+- `Plugin.activate()` 的前缀差异（prefix diff）、逆序卸载、失败回滚与运行期 `State.transform` 失败自动禁用机制如何工作？
+- `PluginInternal` 如何区分 `pre`、`post` 两组内置插件，以及 `guarded` 保护了哪两个不可被仓库配置移除的插件？
+- `PluginHost.makeFactory()` 暴露了哪些服务域、如何按 `pluginID` 隔离 `ctx.storage`、为何屏蔽非公开事件？
+- `PluginHooks` 涵盖哪六个域，以及只有哪个 hook 允许失败 channel 拒绝调用？
+- `PluginModule` 如何执行 `plugin.use` 托管策略检查（含 URL/Git 通配符边界）、兼容 Promise 插件（`setup`）并加载/监听 `./gui-experimental` 文件？
+- `PersistentPlugin` 的实验性实现（`openai.persistent-mode`）当前如何工作？
 
-`Plugin.Interface.trigger` 传 `name`、`input`、`output` 并返回 `Effect<Output>`；`list()` 返回 hooks，`init()` 初始化 plugin state。[E: packages/opencode/src/plugin/index.ts:46][E: packages/opencode/src/plugin/index.ts:56] `experimentalWebSocketsEnabled` 在显式 enabled 或 channel 为 local/dev/beta 时返回 true。[E: packages/opencode/src/plugin/index.ts:62][E: packages/opencode/src/plugin/index.ts:63]
+## 职责边界
 
-内建 server plugins 在 `internalPlugins(flags)` 中组装，包含 Codex、Copilot、Modal、Gitlab、Poe、Cloudflare Workers、Cloudflare AI Gateway、Azure、DigitalOcean、Snowflake Cortex、Xai、Cerebras；Codex built-in 收到 `experimentalWebSockets` option。[E: packages/opencode/src/plugin/index.ts:67][E: packages/opencode/src/plugin/index.ts:71][E: packages/opencode/src/plugin/index.ts:74][E: packages/opencode/src/plugin/index.ts:80][E: packages/opencode/src/plugin/index.ts:84] `CerebrasPlugin` 只挂 `chat.params`：`@ai-sdk/cerebras` 且已设 `max_completion_tokens` 时清掉 `maxOutputTokens`。[E: packages/opencode/src/plugin/cerebras.ts:3][E: packages/opencode/src/plugin/cerebras.ts:5][E: packages/opencode/src/plugin/cerebras.ts:8] `AzureAuthPlugin` 只挂 `auth` hooks：Microsoft Entra ID via Azure CLI（`az account get-access-token`），resource name 来自 text prompt 或 `AZURE_RESOURCE_NAME`，未装 `az` 则隐藏 oauth；没有 `provider.models` / `az cognitiveservices account deployment list`。[E: packages/opencode/src/plugin/azure.ts:21][E: packages/opencode/src/plugin/azure.ts:36][E: packages/opencode/src/plugin/azure.ts:46][E: packages/opencode/src/plugin/azure.ts:80][E: packages/opencode/src/plugin/azure.ts:89][E: packages/opencode/src/plugin/azure.ts:107] `CopilotAuthPlugin` 的 `chat.headers` 设置 `X-Interaction-Id = incoming.sessionID`。[E: packages/opencode/src/plugin/github-copilot/copilot.ts:364] Codex oauth loader 从 JWT `chatgpt_compute_residency` 写 header `x-openai-internal-codex-residency`（忽略 `no_constraint`）。ChatGPT 模型过滤用 `/^gpt-(\d+)(?:\.(\d+))?/`（整数版本合法），比较 `major > 5 || (major === 5 && minor > 4)`；`gpt-5.6` 仍单独 DISALLOW。通过过滤后 `gpt-5.5`/`gpt-5.6` 限额为 400k/272k/128k。[E: packages/opencode/src/plugin/openai/codex.ts:80][E: packages/opencode/src/plugin/openai/codex.ts:84][E: packages/opencode/src/plugin/openai/codex.ts:299][E: packages/opencode/src/plugin/openai/codex.ts:300][E: packages/opencode/src/plugin/openai/codex.ts:304][E: packages/opencode/src/plugin/openai/codex.ts:316][E: packages/opencode/src/plugin/openai/codex.ts:426] oversized websocket close 1009 立刻标 `fallback`，不计入 `streamFailures`。[E: packages/opencode/src/plugin/openai/ws.ts:12][E: packages/opencode/src/plugin/openai/ws-pool.ts:116][E: packages/opencode/src/plugin/openai/ws-pool.ts:117] Modal built-in 暴露 provider model hook，带 API token 且 catalog 首个 model 有 base URL 时向去掉尾斜杠的 `${baseURL}/models` 发 Bearer 请求，3 秒超时，失败返回空模型集。[E: packages/opencode/src/plugin/modal/modal.ts:4][E: packages/opencode/src/plugin/modal/modal.ts:6][E: packages/opencode/src/plugin/modal/modal.ts:9][E: packages/opencode/src/plugin/modal/modal.ts:10][E: packages/opencode/src/plugin/modal/modal.ts:13][E: packages/opencode/src/plugin/modal/models.ts:51][E: packages/opencode/src/plugin/modal/models.ts:53][E: packages/opencode/src/plugin/modal/models.ts:55]
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/core/src/plugin.ts` | Location 服务：激活状态机、前缀 diff、`awaitActivation` 栅栏、失败隔离 worker 与 `gui()` 读取 | `Plugin.Service`, `awaitActivation`, `node` |
+| `packages/core/src/plugin/host.ts` | 为每个插件组装 `Plugin.Context`、`storage` 命名空间隔离与 `event.subscribe` 过滤 | `PluginHost.makeFactory`, `make`, `requirements`, `storage` |
+| `packages/core/src/plugin/internal.ts` | 内置 `pre` 与 `post` 插件清单、`guarded` 不可移除集合与 `BrowserTunnelHost` 上下文注入 | `PluginInternal.requirements`, `list`, `guarded` |
+| `packages/core/src/plugin/module.ts` | 托管策略 `plugin.use` 校验、本地/npm 加载、文件 watch、Effect/Promise 双格式适配与 GUI 校验 | `PluginModule.make`, `source`, `LoadError` |
+| `packages/core/src/plugin/hooks.ts` | Location 级 6 域 hook 注册与顺序触发服务 | `PluginHooks.Service`, `Domains`, `node` |
+| `packages/core/src/plugin/gui.ts` | 安全遍历 `./gui-experimental` 目录并读取 UTF-8 文件清单 | `readGuiFiles` |
+| `packages/core/src/plugin/promise.ts` | 重导出 `@opencode/plugin/promise/adapter` 的 `fromPromise` | `PluginPromise.fromPromise` |
+| `packages/core/src/plugin/persistent.ts` | OpenAI `gpt-6.3-astra` 的 Persistent 模式实验插件 | `PersistentPlugin` |
+| `packages/plugin/src/` | 公共插件 SDK（`effect/*`、`promise/*`、`tui/*`、`host.ts`、`source*.ts`、`rpc.ts`、`runtime*.ts`） | `Host`, `fromPromise`, `define`, `createPluginSources` |
 
-Plugin input 的 `client` 通过 `createOpencodeClient` 构造，base URL 优先 `Server.url`，否则 `http://localhost:4096`，无 server URL 时 fetch 使用 `Server.Default().app.fetch`，所以 server plugin client 是进程内调用 V1 server handler。[E: packages/opencode/src/plugin/index.ts:146][E: packages/opencode/src/plugin/index.ts:147][E: packages/opencode/src/plugin/index.ts:150]
+## 数据模型与扩展面
 
-Internal plugins 直接 `plugin(input)` load，受 `flags.disableDefaultPlugins` 控制。[E: packages/opencode/src/plugin/index.ts:170] External origins 来自 `cfg.plugin_origins`，但 `flags.pure` 时为空；存在 external plugins 时会先 `config.waitForDependencies()`。[E: packages/opencode/src/plugin/index.ts:181][E: packages/opencode/src/plugin/index.ts:184]
+### 1. 六大 Hook 域（`PluginHooks.Domains`）
 
-External plugin apply 是顺序执行: `for (const load of loaded)` 后逐项 `applyPlugin(load, input, hooks)`。[E: packages/opencode/src/plugin/index.ts:219][E: packages/opencode/src/plugin/index.ts:225] `PluginLoader.loadExternal` 内部并行收集 attempts，`Promise.all(list)` 完成后把成功 item push 到 ready。[E: packages/opencode/src/plugin/loader.ts:209][E: packages/opencode/src/plugin/loader.ts:212][E: packages/opencode/src/plugin/loader.ts:214][E: packages/opencode/src/plugin/loader.ts:234]
+`PluginHooks` 维护 `aisdk`、`session`、`permission`、`push`、`shell`、`tool` 六个域 [E: packages/core/src/plugin/hooks.ts:15-21]。除 `tool`（允许 `execute.before` 返回 `Tool.Error` 拒绝调用）外，其余五个域的失败类型均为 `never`（不可抛出预期业务失败）[E: packages/core/src/plugin/hooks.ts:27-33]。对 `session` 的 `context`、`compaction`、`generate`、`title` 四个消息 hook，每次回调执行后都会调用 `SessionHookMessage.toHook` 保留 `providerMetadata` [E: packages/core/src/plugin/hooks.ts:36] [E: packages/core/src/plugin/hooks.ts:95-98]。
 
-`trigger(name, input, output)` 按当前 hooks 顺序执行，hook 上没有该 name 就跳过，最后返回 output。[E: packages/opencode/src/plugin/index.ts:284][E: packages/opencode/src/plugin/index.ts:291][E: packages/opencode/src/plugin/index.ts:293][E: packages/opencode/src/plugin/index.ts:294]
+### 2. 插件命名空间存储（`PluginHost.storage`）
 
-V1 server hook surface 覆盖 dispose/event/config/tool/auth/provider，以及 chat、permission、command、tool execution、shell env、compaction、text completion、tool definition 等 callback hooks。[E: packages/plugin/src/index.ts:222][E: packages/plugin/src/index.ts:334]
+`storage(kv, pluginID)` 将 `pluginID` 的每个 UTF-16 字符编码为 4 位十六进制组成前缀 `plugin:<hex>:`，确保含特殊字符或分隔符的插件 ID 绝不会发生 KV 前缀碰撞 [E: packages/core/src/plugin/host.ts:772-792]。
 
-## V1 TUI host
+### 3. GUI Bundle 约束（`packages/core/src/plugin/gui.ts`）
 
-TUI runtime state 追踪 directory、api、view、dispose、slots、plugins、plugins_by_id、pending 和 dispose timeout。[E: packages/opencode/src/plugin/tui/runtime.ts:110][E: packages/opencode/src/plugin/tui/runtime.ts:119] TUI public API type 暴露 app、attention、command legacy API、keys、keymap、mode、route、ui、tuiConfig、kv、state、theme、client、event、renderer、slots、plugins 和 lifecycle。[E: packages/plugin/src/tui.ts:581][E: packages/plugin/src/tui.ts:625]
+`readGuiFiles()` 与原生桌面端 `opencode_plugin_runtime::sources::kept` 保持一致 [E: packages/core/src/plugin/gui.ts:14]：
+- 上限：深度 `16`、文件数 `512`、单文件 `2 MiB`、总计 `16 MiB`，忽略 `.git`/`node_modules`/`target`/点目录与 `.d.ts`；仅接受 `plugin.toml`、`icons/**/*.svg`（深度 ≤ 3）以及 `.js/.jsx/.ts/.tsx/.json/.html/.css/.wgsl` 的合法 UTF-8 文本 [E: packages/core/src/plugin/gui.ts:6-30]。
+- 拒绝符号链接越界出包根目录（`FSUtil.contains(rootDir, resolved)`）[E: packages/core/src/plugin/gui.ts:55-64]。
+- 拒绝已废弃的旧 Electron `.cjs` GUI bundle（记 warning 跳过），仅支持 Psychoscript `plugin.toml` [E: packages/core/src/plugin/module.ts:183-189]。
 
-TUI load 先 add internal TUI plugins，再 resolve external plugins 并 add entries；初始 activation 遍历 `next.plugins`，跳过 disabled plugin 后顺序 `await activatePluginEntry(...)`。[E: packages/opencode/src/plugin/tui/runtime.ts:1093][E: packages/opencode/src/plugin/tui/runtime.ts:1106][E: packages/opencode/src/plugin/tui/runtime.ts:1110][E: packages/opencode/src/plugin/tui/runtime.ts:1111][E: packages/opencode/src/plugin/tui/runtime.ts:1116]
+## 控制流
 
-TUI dispose 把 plugins reverse 后逐个 deactivate，再调用 state dispose、slots dispose 和 view clear。[E: packages/opencode/src/plugin/tui/runtime.ts:1037][E: packages/opencode/src/plugin/tui/runtime.ts:1039][E: packages/opencode/src/plugin/tui/runtime.ts:1044][E: packages/opencode/src/plugin/tui/runtime.ts:1046][E: packages/opencode/src/plugin/tui/runtime.ts:1047]
+### 1. 激活、前缀 Diff 与故障回滚（`Plugin.Service.activate`）
 
-## V2 PluginV2 core
+1. 校验无重复插件 ID，获取 `hold()` 关闭 `ready` Latch（阻塞 `awaitActivation`）并拿 `lock` 串行化 [E: packages/core/src/plugin.ts:109-123]。
+2. 从左到右计算 `(id, revision)` 与 `active` Map 一致的最长**未变前缀** `prefix`；前缀本身原地保留不卸载 [E: packages/core/src/plugin.ts:127-141]。
+3. 在 `State.batch` 内，先对 `prefix` 之后的旧槽位**逆序**关闭 `activation.scope`（单个插件清理失败只记 error，不阻断后续卸载与重载）[E: packages/core/src/plugin.ts:144-158]。
+4. 顺序加载新插件：若某插件此前因 `transform` 失败且 `revision` 未变，跳过重试；若新 `revision` 加载失败但存在健康的旧 `fallback` 激活，尝试恢复旧版并在 `slot.error` 保留错误原因 [E: packages/core/src/plugin.ts:161-190]。
+5. 每个插件通过 `State.group` 隔离其 `transform` 失败：运行期一旦某插件的 `State.transform` 抛出异常，记录 `err_<8位uuid>` 并投入 `pendingFailures` 队列；后台 worker 在释放 `lock` 与 `hold` 之外**异步**清理其 scope（防用户 finalizer 等待 `awaitActivation` 导致死锁）[E: packages/core/src/plugin.ts:74-90] [E: packages/core/src/plugin.ts:202-249]。
+6. `load()` 仅向插件传入含 `Scope`、`Logger`、`MinimumLogLevel`、`Tracer` 的干净 `Context`（剥离内部服务，防止第三方插件私自读取未授权核心服务）[E: packages/core/src/plugin.ts:91-97]。
+7. `Plugin.Event.Updated` 的变更检测同时包含 `inventory` 与每个插件的 `gui.revision`，因此单独编辑本地 `./gui-experimental` 文件即可通知客户端刷新 GUI 而无需重启服务端逻辑 [E: packages/core/src/plugin.ts:43-48]。
 
-V2 plugin package exports an Effect plugin shape: `PluginContext`, `define`, and `Plugin` type。[E: packages/plugin/src/v2/effect/index.ts:1][E: packages/plugin/src/v2/effect/index.ts:2][E: packages/plugin/src/v2/effect/index.ts:3] The runtime `PluginV2.Interface` now has `add(id, effect)`, `remove(id)`, and `wait(id)`; old `HookSpec` and generic `trigger(...)` are no longer in `packages/core/src/plugin.ts`。[E: packages/core/src/plugin.ts:23][E: packages/core/src/plugin.ts:24][E: packages/core/src/plugin.ts:25][E: packages/core/src/plugin.ts:26][I]
+### 2. 内置插件分层（`PluginInternal`）
 
-`PluginV2.add` uses a keyed lock, rejects load cycles, closes an existing active scope for the same id, forks a child scope, runs the plugin effect with `PluginHost`, publishes `Event.Added`, stores active scope, and resolves waiters。[E: packages/core/src/plugin.ts:43][E: packages/core/src/plugin.ts:44][E: packages/core/src/plugin.ts:46][E: packages/core/src/plugin.ts:54][E: packages/core/src/plugin.ts:56][E: packages/core/src/plugin.ts:58][E: packages/core/src/plugin.ts:59][E: packages/core/src/plugin.ts:64][E: packages/core/src/plugin.ts:65][E: packages/core/src/plugin.ts:66]
+- **`pre` 组**：工具输入修复、ConfigMcp、McpCodeModeDefaults、WellKnown、VcsGit/Hg、Agent/ForkNotice/HomeMemory/Plan/Command/Goal/Skill、ModelsDev、`ProviderPlugins`、`WebSearchPlugins`、全部内置工具插件与 Warming [E: packages/core/src/plugin/internal.ts:212-261]。
+- **`post` 组**：ConfigInstruction/Reference/Agent/Command/Formatter/Skill/Compatibility/SessionSearch/Identity/Provider、`BrowserPlugin`（单独注入 `BrowserTunnelHost.Reference`）、`McpSkillPlugin`、`GatewayDiscoveryPlugin`、`DynamicProviderPlugin`（在外部/SDK 插件注册 `sdk` hook 之后执行），以及最后收尾的 `ConfigPolicyPlugin` [E: packages/core/src/plugin/internal.ts:263-286] [E: packages/core/src/plugin/internal.ts:297-299]。
+- **`guarded` 保护集合**：`OpencodePlugin.id`（Console 连接与组织策略下发）与 `ConfigPolicyPlugin.Plugin.id`（策略执行），禁止仓库配置移除 [E: packages/core/src/plugin/internal.ts:288-290]。
 
-`PluginV2.remove` also uses the keyed lock, deletes active/failure state, and closes the active scope if present。[E: packages/core/src/plugin.ts:85][E: packages/core/src/plugin.ts:88][E: packages/core/src/plugin.ts:91][E: packages/core/src/plugin.ts:94] `wait(id)` creates a deferred waiter unless plugin is already active or has a stored failure exit。[E: packages/core/src/plugin.ts:100][E: packages/core/src/plugin.ts:104][E: packages/core/src/plugin.ts:106][E: packages/core/src/plugin.ts:115]
+### 3. 外部模块加载与策略校验（`PluginModule`）
 
-`PluginHost.make` adapts core services into the v2 plugin context. It exposes agent transform/reload, AISDK sdk/language hooks, catalog transform/reload, command transform/reload, integration connection/transform, plugin add/remove, reference transform/reload, and skill transform/reload。[E: packages/core/src/plugin/host.ts:31][E: packages/core/src/plugin/host.ts:44][E: packages/core/src/plugin/host.ts:72][E: packages/core/src/plugin/host.ts:99][E: packages/core/src/plugin/host.ts:103][E: packages/core/src/plugin/host.ts:193][E: packages/core/src/plugin/host.ts:197][E: packages/core/src/plugin/host.ts:208]
+1. **策略校验**：把本地路径 `resolve()` 规范化后，针对 `ManagedPolicy.statements` 中 `action === "plugin.use"` 取最后一条匹配规则；npm 无法解析的目标遇到任意 `plugin.use: deny` 即阻断；对 Git/URL 来源（含 `:` 且非绝对路径），`allow` 规则仅接受精确匹配或裸 `*`（通配符 URL 不是安全边界）[E: packages/core/src/plugin/module.ts:47-67]。
+2. **双格式入口**：通过 `Host.resolve()` 识别 `server` / `tui` / `rpc` / `gui-experimental` 四类导出；仅含 GUI 的包无需服务端入口（以包名作 ID，effect 为空）[E: packages/core/src/plugin/module.ts:128-159]。服务端模块默认导出须满足 `{ id, effect }`（Effect 插件）或 `{ id, setup }`（经 `PluginPromise.fromPromise` 适配）[E: packages/core/src/plugin/module.ts:100-109] [E: packages/core/src/plugin/module.ts:276]。
+3. **本地热监听**：本地插件通过 `createPluginSources` 监听服务端 import 图，并额外监听 `./gui-experimental` 目录（忽略 `.git`/`node_modules`/`target`）；GUI 选项必须符合 JSON schema 才能跨端传递 [E: packages/core/src/plugin/module.ts:31-41] [E: packages/core/src/plugin/module.ts:212-235]。
 
-## V2 internal boot
+### 4. `PluginHost` 公开上下文与事件隔离
 
-目标源码中没有 `packages/core/src/plugin/boot.ts`，旧 `PluginBoot` 是否有一对一命名 replacement 仍不确定。[U] current built-in boot 由 `PluginInternal` 承担，其 boot batch 以 `PluginInternal.boot` span fork scoped。[E: packages/core/src/plugin/internal.ts:123] `PluginInternal.Requirements` includes AgentV2, Catalog, CommandV2, Config, EventV2, FileSystem, FSUtil, Global, HttpClient, Integration, Location, ModelsDev, Npm, Reference and SkillV2 services。[E: packages/core/src/plugin/internal.ts:37][E: packages/core/src/plugin/internal.ts:52]
+- `PluginHost.makeFactory()` 为插件暴露 `app`、`location`、`options`、`rpc`、`agent`、`aisdk`、`provider`、`model`、`command`、`credential`、`experimental.{terminal,generate,artifact,automation,push}`、`generate`、`integration`、`mcp`、`permission`、`plugin`、`reference`、`skill`、`shell`、`tool`、`vcs`、`websearch`、`worktree`、`session`（含 `form` 与 `instructions.entry`）、`event` 与 `storage` [E: packages/core/src/plugin/host.ts:160-726]。
+- `event.subscribe()` 仅转发 `EventManifest.isServer(event)` 与 `rpc.*` 事件；未知事件类型记 warning 并忽略 [E: packages/core/src/plugin/host.ts:60-61] [E: packages/core/src/plugin/host.ts:706-722]。
+- `experimental.automation.create` 在插件侧传入空 `Permission.Unattended = []` 并用 `Schema.toType(Automation.CreateInput)` 校验 JS 插件入参 [E: packages/core/src/plugin/host.ts:328-334]。
 
-`PluginInternal` wraps each internal plugin effect with concrete services using `Effect.provideService(...)`, then calls `plugin.add(PluginV2.ID.make(loaded.id), loaded.effect)`。[E: packages/core/src/plugin/internal.ts:81][E: packages/core/src/plugin/internal.ts:88][E: packages/core/src/plugin/internal.ts:105]
+### 5. `PersistentPlugin`（实验性特例）
 
-Boot order is explicit: config reference, AgentPlugin, CommandPlugin, SkillPlugin, ModelsDevPlugin, config agent/command/skill, ProviderPlugins, ConfigExternalPlugin, ConfigProviderPlugin, VariantPlugin。[E: packages/core/src/plugin/internal.ts:110][E: packages/core/src/plugin/internal.ts:121] The whole boot batch is wrapped in `State.batch(...)` and forked scoped with span `PluginInternal.boot`。[E: packages/core/src/plugin/internal.ts:108][E: packages/core/src/plugin/internal.ts:123]
+`opencode.provider.openai.persistent-reminders` 为 OpenAI `gpt-6.3-astra`（非 `chat-completions`）注入 `persistent` 变体；启用时通过会话指令 `openai.persistent-mode` 写入持续模式提示，并在 `experimental.step` hook 里以 `openai.persistent-reminder` synthetic 消息记录 24 小时预算（每 12 小时续期）与秒级时钟，最后在 `context`/`compaction`/`generate` 三个 hook 里重写为 `role: "system"`（源码标注为临时 hack，待历史读取 API 落地后替换）[E: packages/core/src/plugin/persistent.ts:13-39] [E: packages/core/src/plugin/persistent.ts:89-171]。
 
-`ProviderPlugins` now includes Alibaba, Amazon Bedrock, Anthropic, Azure Cognitive Services, Azure, Cerebras, Cloudflare AI Gateway, Cloudflare Workers AI, Cohere, DeepInfra, Gateway, GitHub Copilot, GitLab, Google, Google Vertex Anthropic, Google Vertex, Groq, Kilo, LLMGateway, Mistral, Nvidia, Opencode, Snowflake Cortex, OpenAI-compatible, OpenAI, OpenRouter, Perplexity, SAP AI Core, TogetherAI, Vercel, Venice, XAI, Zenmux and DynamicProviderPlugin。[E: packages/core/src/plugin/provider.ts:36][E: packages/core/src/plugin/provider.ts:51][E: packages/core/src/plugin/provider.ts:52][E: packages/core/src/plugin/provider.ts:70]
+## 设计动机与权衡
 
-Provider plugin examples use the new context hooks: GitHub Copilot registers catalog transform, AISDK SDK hook and AISDK language hook; Azure registers catalog transform, SDK hook and language hook; Cloudflare Workers AI registers catalog transform, SDK hook and language hook; Cloudflare AI Gateway registers SDK hook; XAI registers SDK and language hooks。[E: packages/core/src/plugin/provider/github-copilot.ts:9][E: packages/core/src/plugin/provider/github-copilot.ts:20][E: packages/core/src/plugin/provider/github-copilot.ts:27][E: packages/core/src/plugin/provider/azure.ts:16][E: packages/core/src/plugin/provider/azure.ts:31][E: packages/core/src/plugin/provider/azure.ts:49][E: packages/core/src/plugin/provider/cloudflare-workers-ai.ts:12][E: packages/core/src/plugin/provider/cloudflare-workers-ai.ts:24][E: packages/core/src/plugin/provider/cloudflare-workers-ai.ts:40][E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:9][E: packages/core/src/plugin/provider/xai.ts:8][E: packages/core/src/plugin/provider/xai.ts:15]
+- **前缀对齐而不是全量重启**：变更末尾插件时无需重启前面已稳定的内置工具与 provider，显著缩短热重载耗时 [E: packages/core/src/plugin.ts:127-146]。
+- **失败插件在锁外清理**：`pendingFailures` worker 释放 `lock` 和 `hold` 后再 `Scope.close(item.scope)`，避免插件 finalizer 内部调用 `awaitActivation` 触发自死锁 [E: packages/core/src/plugin.ts:226-237]。
+- **内置插件保留 `Context` 访问**：`PluginInternal.list()` 把全量 `nodes` 注入内置插件，而第三方插件经 `Plugin.load()` 剥离环境后只能使用 `PluginHost` 授权的 `ctx` API [E: packages/core/src/plugin.ts:91-97] [E: packages/core/src/plugin/internal.ts:292-308]。
 
-## V1 / V2 对照
+## Gotchas
 
-| 维度 | V1 server/TUI plugins | V2 PluginV2 |
-| --- | --- | --- |
-| Hook surface | V1 server callback hooks cover config, auth/provider, chat, permission, command, tools, shell and more; TUI has separate host slots/API。[E: packages/plugin/src/index.ts:222][E: packages/plugin/src/tui.ts:581] | V2 host exposes transform/reload domains plus AISDK sdk/language hooks through `PluginContext`。[E: packages/core/src/plugin/host.ts:31][E: packages/core/src/plugin/host.ts:44][E: packages/core/src/plugin/host.ts:72] |
-| Loading | Built-ins call plugin factory directly; external plugins resolve/load then apply in ready order。[E: packages/opencode/src/plugin/index.ts:170][E: packages/opencode/src/plugin/index.ts:219] | `PluginInternal` adds built-ins/providers/config plugins through `PluginV2.add` and forked scoped boot。[E: packages/core/src/plugin/internal.ts:105][E: packages/core/src/plugin/internal.ts:123] |
-| Lifetime | V1 finalizer unsubscribes event listener and calls dispose hooks; TUI dispose reverse-deactivates plugins。[E: packages/opencode/src/plugin/index.ts:263][E: packages/opencode/src/plugin/index.ts:270][E: packages/opencode/src/plugin/tui/runtime.ts:1037] | V2 add/remove owns plugin lifetime through child scopes and keyed locks。[E: packages/core/src/plugin.ts:58][E: packages/core/src/plugin.ts:94] |
+- `PluginHost` 中 `ctx.skill.transform` 的 `add` 仅接收 `Skill.Info`，不支持传虚拟文件映射 `files`（内置 `SkillPlugin` 为此直接依赖 `Skill.Service`）[E: packages/core/src/plugin/host.ts:535-545]。
+- `PluginHost` 的 `ctx.permission.assert()` 仅以 `location.directory` 作为目录上下文，不读取会话的 `CurrentWorkingDirectory` [E: packages/core/src/plugin/host.ts:502-507]。
+- `PluginHost` 的 `ctx.session.form` 操作会自动路由到目标会话所属 `Location`（跨 Location 亦可），而 `ctx.permission.{get,reply}` 直接查当前 Location [E: packages/core/src/plugin/host.ts:120-136] [E: packages/core/src/plugin/host.ts:490-497]。
+- `PluginModule` 中 `Plugin.Source` 区分本地包（目录或独立文件）与 npm 包；纯 TUI 包不由服务端列出 [E: packages/core/src/plugin/module.ts:138]。
 
 ## Sources
 
-- `packages/opencode/src/plugin/index.ts`
-- `packages/opencode/src/plugin/cerebras.ts`
-- `packages/opencode/src/plugin/azure.ts`
-- `packages/opencode/src/plugin/github-copilot/copilot.ts`
-- `packages/opencode/src/plugin/openai/codex.ts`
-- `packages/opencode/src/plugin/openai/ws.ts`
-- `packages/opencode/src/plugin/openai/ws-pool.ts`
-- `packages/opencode/src/plugin/modal/modal.ts`
-- `packages/opencode/src/plugin/modal/models.ts`
-- `packages/opencode/src/plugin/loader.ts`
-- `packages/opencode/src/plugin/tui/runtime.ts`
-- `packages/plugin/src/index.ts`
-- `packages/plugin/src/tui.ts`
-- `packages/plugin/src/v2/effect/context.ts`
-- `packages/plugin/src/v2/effect/plugin.ts`
-- `packages/plugin/src/v2/effect/index.ts`
 - `packages/core/src/plugin.ts`
 - `packages/core/src/plugin/host.ts`
 - `packages/core/src/plugin/internal.ts`
-- `packages/core/src/plugin/provider.ts`
-- `packages/core/src/plugin/provider/github-copilot.ts`
-- `packages/core/src/plugin/provider/azure.ts`
-- `packages/core/src/plugin/provider/cloudflare-workers-ai.ts`
-- `packages/core/src/plugin/provider/cloudflare-ai-gateway.ts`
-- `packages/core/src/plugin/provider/xai.ts`
+- `packages/core/src/plugin/module.ts`
+- `packages/core/src/plugin/hooks.ts`
+- `packages/core/src/plugin/persistent.ts`
+- `packages/core/src/plugin/promise.ts`
+- `packages/core/src/plugin/gui.ts`
+- `packages/plugin/src/host.ts`
+- `packages/plugin/src/effect/plugin.ts`
+- `packages/plugin/src/promise/adapter.ts`
 
-## Related
+## 相关
 
-- [plugin-api.v1-hooks](../../surface/plugin-api/v1-hooks.md)
-- [plugin-api.v2-hooks](../../surface/plugin-api/v2-hooks.md)
-- [plugin-api.tui](../../surface/plugin-api/tui.md)
+- [Plugin API v2 Hooks](../../surface/plugin-api/v2-hooks.md)
+- [官方插件概览](../../surface/plugin-api/official-plugins.md)
+- [TUI Plugin API](../../surface/plugin-api/tui.md)
+- [HTTP Server](http-server.md)
+- [Control Plane & Workerd](control-plane.md)
+- [Push & Voice](../integrations/push-voice.md)
+- [Desktop Client (Rune)](../clients/desktop.md)
+- [Config Loading](../persistence/config-loading.md)

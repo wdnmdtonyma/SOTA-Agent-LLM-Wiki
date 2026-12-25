@@ -1,204 +1,186 @@
 ---
 id: persistence.config-loading
-title: 配置发现/分层/合并/变量替换/managed
+title: 配置发现、分层合并、变量替换与托管策略
 kind: subsystem
 tier: T2
-v: shared
+v: v2
 source:
-  - packages/opencode/src/config/config.ts
-  - packages/opencode/src/config/v2-compat.ts
-  - packages/opencode/src/config/parse.ts
   - packages/core/src/config.ts
-  - packages/core/src/v1/config/config.ts
-  - packages/opencode/src/config/managed.ts
-  - packages/opencode/src/session/message-v2.ts
-  - packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts
+  - packages/core/src/config/discovery.ts
+  - packages/core/src/config/host.ts
+  - packages/core/src/config/host.bun.ts
+  - packages/core/src/config/normalize.ts
+  - packages/core/src/config/integration.ts
+  - packages/core/src/config/variable.ts
+  - packages/core/src/config/watch.ts
+  - packages/core/src/config/markdown.ts
+  - packages/core/src/config/plugin/entry-observer.ts
+  - packages/core/src/config/plugin/observers.ts
+  - packages/core/src/plugin/internal.ts
 symbols:
   - Config.Service
   - Config.layer
+  - Config.parseInline
+  - Config.latest
+  - ConfigDiscovery.discover
+  - ConfigDiscovery.overlay
+  - ConfigHost.registryConfig
+  - ConfigHost.windowsDirectory
+  - ConfigHost.userName
+  - ConfigNormalize.normalize
+  - ConfigIntegration.Remote
+  - ConfigIntegration.Document
+  - ConfigIntegration.WellKnownDocument
   - ConfigVariable.substitute
-  - ConfigManaged.readManagedPreferences
-  - Config.Info
+  - ConfigVariable.substituteEnv
+  - ConfigWatch.inputs
+  - ConfigWatch.plan
+  - ConfigMarkdown.parse
+  - ConfigEntryObserver.observe
+  - ConfigEntryObserver.observeSources
+  - ConfigObservers
 related:
-  - config.v1-core
   - config.v2-schema
-  - config.v2-compat
+  - config.v2-integrations
+  - config.v1-core
   - config.migration
+  - persistence.eventing
+  - persistence.filesystem-search
+  - execution.worktree
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> 配置加载节点覆盖两套并存 loader：V1 `@opencode/Config` 把多来源配置 deep-merge 成一个 `Info`，V2 `@opencode/v2/Config` 暴露从低优先级到高优先级的 ordered `Entry[]`。V1 读路径现在是 `decodeConfig = ConfigV2Compat.lower + ConfigParse.schema`，映射表权威在 `config.v2-compat`。
+> `Config.Service` 是 OpenCode 2.x 运行时唯一的 Location 级配置加载器：它按优先级发现系统/MDM/注册表、集成与 well-known、全局、显式文件、项目 `.opencode` 目录及个人 project overlay，完成 `{env:}`/`{file:}` 变量替换与 JSONC/V1 归一化，维护增量文件监听并在变更时发布 `config.updated`。
 
 ## 能回答的问题
 
-- V1 配置按什么顺序读取 global、remote、project、`.opencode`、env content、managed/MDM。
-- V1 `{env:VAR}` 与 `{file:path}` 替换发生在 JSONC parse 之前，文件路径如何相对配置文件解析。
-- V1 读路径如何把 V2-shaped 文件 lower 成 `ConfigV1.Info`，写路径为何 merge 原始 JSON/JSONC 树。
-- V2 配置为什么不是一个 deep-merged object，而是 `Document | Directory` ordered entries。
-- V2 loader 在哪里 inline 识别并迁移 V1 schema。
-- managed config directory 和 macOS MDM preferences 为什么最后覆盖普通配置。
+- 配置来源的完整优先级顺序是什么？为什么托管策略 (`managedPolicies`) 与托管设置 (`managedSettings`) 会被拆开放在最前和最后？
+- macOS MDM plist、Windows 组策略注册表以及 Bun/Node 宿主的 `#config-host` 拆分分别怎么读取？
+- `{env:VAR}` 和 `{file:path}` 替换在 JSON 转义、注释跳过和文件缺失时如何表现？
+- `ConfigNormalize.normalize` 如何把 V1 遗留键归一化为规范 2.x 配置，哪些遗留键会报错或丢弃？
+- 配置文件热重载如何计划监听目标（`ConfigWatch.plan`）、判断有效输入（`ConfigWatch.inputs`）并通过 `ConfigObservers` 驱动各领域？
+- `Config.update` 如何用 `jsonc-parser` 保留注释地回写全局配置（含 V1 `agent`/`mode` 兼容逻辑）？
 
 ## 职责边界
 
-`persistence.config-loading` 只覆盖“配置文档如何被发现、解析、排序、合并或返回”。V1 agent/schema 字段 catalog 由 `surface/config/v1-core` 与 `reference/config-keys` 覆盖；V2 schema 字段 catalog 由 `surface/config/v2-schema` 覆盖。V2-shaped 文件如何投影到 V1、硬拒绝 `permissions`、忽略字段与 diagnostic kinds 由 `config.v2-compat` 权威覆盖。V2 loader 的 V1→V2 in-memory migrate 由 `config.migration` 覆盖，不要与 `ConfigV2Compat.lower` 混淆。
+- `Config.Service` 负责发现来源路径、读取/替换/解析/归一化 JSONC、合并远端集成与 well-known 文档、监听根路径与 `{file:}` 引用并发布 `Event.Updated`（`config.updated`）。它不直接持有各子域的运行时状态，而是通过 `entries()` 与 `changes()` 把配置条目与原始文件系统更新交给 `ConfigEntryObserver` 和内置 `ConfigObservers` 插件消费 [E: packages/core/src/config.ts:52] [E: packages/core/src/config/plugin/observers.ts:28]。
+- `#config-host` 通过 `packages/core/package.json` 的条件导入在 Bun 运行时路由至 `config/host.bun.ts`（走 `bun:ffi`），其它运行时回退至 `config/host.ts`（Node API 与 `reg.exe`）。
+- 权限/策略求值由 `ManagedPolicy` 负责；`Config` 仅利用 `ManagedPolicy.decision(lockdown, "integration.use", ...)` 决定集成或 well-known 文档是否可以下发非 `policies` 设置 [E: packages/core/src/config.ts:274]。
 
-## V1
-
-### 关键文件
-
-| 文件 | 作用 |
-| --- | --- |
-| `packages/opencode/src/config/config.ts` | V1 `@opencode/Config` Effect service，负责 global/project/remote/managed 合并、plugin origin provenance、`update`/`updateGlobal`。 |
-| `packages/opencode/src/config/v2-compat.ts` | `ConfigV2Compat.lower`：V1 读路径上的 V2-shaped 投影层。 |
-| `packages/opencode/src/config/parse.ts` | JSONC parse 与 `ConfigV1.Info` schema decode；未知字段 `onExcessProperty: "ignore"`。 |
-| `packages/core/src/v1/config/config.ts` | V1 `ConfigV1.Info` closed `Schema.Struct`；unknown keys 不在 schema 里，由 decode option 丢弃。 |
-| `packages/opencode/src/config/variable.ts` | 对原始配置文本做 `{env:}` 和 `{file:}` substitution。 |
-| `packages/opencode/src/config/paths.ts` | 向上搜索 project config files 和 `.opencode` directories。 |
-| `packages/opencode/src/config/managed.ts` | system managed config dir 与 macOS managed preferences 读取。 |
-
-### 数据模型
-
-| 实体 | 字段/行为 | 证据 |
-| --- | --- | --- |
-| `Info` | V1 loader 使用 `ConfigV1.Info`，并附加 `plugin_origins?: ConfigPlugin.Origin[]`；`writable(info)` 写回前会剔除 `plugin_origins`，所以它是 derived non-persistent metadata。 | [E: packages/opencode/src/config/config.ts:112][E: packages/opencode/src/config/config.ts:115][E: packages/opencode/src/config/config.ts:164][E: packages/opencode/src/config/config.ts:165] |
-| `State` | per-instance cached state 包含 `config`、`directories`、background dependency `deps`、`consoleState`。 | [E: packages/opencode/src/config/config.ts:118][E: packages/opencode/src/config/config.ts:119][E: packages/opencode/src/config/config.ts:120][E: packages/opencode/src/config/config.ts:121] |
-| `Service` | service tag 是 `@opencode/Config`，接口暴露 `get/getGlobal/getConsoleState/update/updateGlobal/invalidate/directories/waitForDependencies`。`updateGlobal` 返回 `{ info, changed }`。 | [E: packages/opencode/src/config/config.ts:125][E: packages/opencode/src/config/config.ts:126][E: packages/opencode/src/config/config.ts:127][E: packages/opencode/src/config/config.ts:128][E: packages/opencode/src/config/config.ts:129][E: packages/opencode/src/config/config.ts:130][E: packages/opencode/src/config/config.ts:131][E: packages/opencode/src/config/config.ts:132][E: packages/opencode/src/config/config.ts:133][E: packages/opencode/src/config/config.ts:136] |
-| Global file candidates | `globalConfigFile()` 在 `Global.Path.config` 下按 `opencode.jsonc`、`opencode.json`、`config.json` 顺序选第一个存在文件，否则返回第一个候选。 | [E: packages/opencode/src/config/config.ts:140][E: packages/opencode/src/config/config.ts:141][E: packages/opencode/src/config/config.ts:144][E: packages/opencode/src/config/config.ts:145][E: packages/opencode/src/config/config.ts:147] |
-| Merge primitive | 普通合并用 `mergeConfig`（`mergeDeep`）；`mergeConfigConcatArrays` 对 `instructions` 做去重拼接，避免后写来源直接替换前写 instructions。 | [E: packages/opencode/src/config/config.ts:42][E: packages/opencode/src/config/config.ts:46][E: packages/opencode/src/config/config.ts:48][E: packages/opencode/src/config/config.ts:49] |
-
-### 控制流
-
-1. `loadConfig(text, options, env?)` 先调用 `ConfigVariable.substitute`，路径来源用 `{ type: "path", path }`，虚拟来源用 `{ type: "virtual", dir, source }`。[E: packages/opencode/src/config/config.ts:227][E: packages/opencode/src/config/config.ts:234][E: packages/opencode/src/config/config.ts:236][E: packages/opencode/src/config/config.ts:237]
-2. substitution 后的文本经 `ConfigParse.jsonc` parse，再交给 `decodeConfig`。`decodeConfig` = `ConfigV2Compat.lower(normalizeLoadedConfig(input))` + 对每条 diagnostic `Effect.logWarning` + `ConfigParse.schema(ConfigV1.Info, result.value)`。decode option 仍是 `errors: "all"`、`onExcessProperty: "ignore"`、`propertyOrder: "original"`。legacy `theme/keybinds/tui` keys 会在 lower 之前被 `normalizeLoadedConfig` 删除。映射与硬拒绝细节见 `config.v2-compat`。[E: packages/opencode/src/config/config.ts:240][E: packages/opencode/src/config/config.ts:241][E: packages/opencode/src/config/config.ts:188][E: packages/opencode/src/config/config.ts:189][E: packages/opencode/src/config/config.ts:198][E: packages/opencode/src/config/parse.ts:40][E: packages/opencode/src/config/parse.ts:41][E: packages/opencode/src/config/parse.ts:42][E: packages/core/src/v1/config/config.ts:32][E: packages/core/src/v1/config/config.ts:190][E: packages/opencode/src/config/config.ts:54][E: packages/opencode/src/config/config.ts:59][E: packages/opencode/src/config/config.ts:60][E: packages/opencode/src/config/config.ts:61]
-3. path-backed config 才会执行 `resolveLoadedPlugins(data, options.path)`，该 helper 把 `options.path` 传给 `ConfigPlugin.resolvePluginSpec`。[E: packages/opencode/src/config/config.ts:244][E: packages/opencode/src/config/config.ts:102][E: packages/opencode/src/config/config.ts:107]
-4. path-backed config 如果没有 `$schema`，loader 写回 `https://opencode.ai/config.json` schema hint；虚拟 config 在 writeback 分支前直接返回，不触发写回。[E: packages/opencode/src/config/config.ts:242][E: packages/opencode/src/config/config.ts:245][E: packages/opencode/src/config/config.ts:246][E: packages/opencode/src/config/config.ts:247]
-5. `loadGlobal()` 在没有 `OPENCODE_CONFIG`、`OPENCODE_CONFIG_DIR`、`OPENCODE_CONFIG_CONTENT` 时，默认创建带 `$schema` 的 global config 文件。[E: packages/opencode/src/config/config.ts:264][E: packages/opencode/src/config/config.ts:266][E: packages/opencode/src/config/config.ts:268]
-6. global merge 顺序固定为 `config.json`、`opencode.json`、`opencode.jsonc`；后合并来源覆盖前合并来源是由顺序赋值和 `mergeDeep(target, source)` 推断出的结果。[E: packages/opencode/src/config/config.ts:42][E: packages/opencode/src/config/config.ts:272][E: packages/opencode/src/config/config.ts:273][E: packages/opencode/src/config/config.ts:274][I]
-7. 如果存在 legacy `Global.Path.config/config` TOML 文件，loader 用 TOML import 读取，解构 `provider/model` 转成 `result.model`，写出 `config.json` 后删除 legacy 文件。[E: packages/opencode/src/config/config.ts:276][E: packages/opencode/src/config/config.ts:279][E: packages/opencode/src/config/config.ts:282][E: packages/opencode/src/config/config.ts:283][E: packages/opencode/src/config/config.ts:285][E: packages/opencode/src/config/config.ts:286]
-8. instance load 先遍历 well-known auth entries，取 `/.well-known/opencode`，用 `wellknown.remote_config` 解析可选 remote config URL，再 fetch `remote.url`；最后将 well-known inline config 和 fetched config merge 成 remote config。[E: packages/opencode/src/config/config.ts:370][E: packages/opencode/src/config/config.ts:371][E: packages/opencode/src/config/config.ts:374][E: packages/opencode/src/config/config.ts:376][E: packages/opencode/src/config/config.ts:378][E: packages/opencode/src/config/config.ts:385][E: packages/opencode/src/config/config.ts:388][E: packages/opencode/src/config/config.ts:389][E: packages/opencode/src/config/config.ts:396] 远程 fetch 若 HTTP 200 但 `content-type` 含 `html` 或 body 像 `<!doctype`/`<html`，`Effect.die(new RemoteAuthError({ url: loginOrigin, remote: url }))`；V1 HttpApi middleware 把该 defect 映射成 400 JSON。[E: packages/opencode/src/config/config.ts:219][E: packages/opencode/src/config/config.ts:220][E: packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts:24][E: packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts:26]
-9. remote config 用 virtual source 加载，virtual source 带 `dir` 和 `source`；`pluginScopeForSource` 对 HTTP(S) source 返回 `global`。[E: packages/opencode/src/config/config.ts:337][E: packages/opencode/src/config/config.ts:338][E: packages/opencode/src/config/config.ts:399][E: packages/opencode/src/config/config.ts:402][E: packages/opencode/src/config/config.ts:403][E: packages/opencode/src/config/config.ts:407]
-10. authEnv 存在时重新 `loadGlobal(authEnv)`，否则使用 cached global；全局配置以 `global` plugin scope 合并进 result。[E: packages/opencode/src/config/config.ts:412][E: packages/opencode/src/config/config.ts:413]
-11. `OPENCODE_CONFIG` 指向的 custom config 直接 loadFile 后 merge。[E: packages/opencode/src/config/config.ts:415][E: packages/opencode/src/config/config.ts:416]
-12. project config discovery 用 `ConfigPaths.files("opencode", ctx.directory, ctx.worktree)`；该 helper 从 cwd 向 worktree 边界上行找 `opencode.jsonc` 和 `opencode.json`，再 reverse，让较上层先合并、较近 cwd 后覆盖。[E: packages/opencode/src/config/config.ts:421][E: packages/opencode/src/config/config.ts:422][E: packages/opencode/src/config/paths.ts:16][E: packages/opencode/src/config/paths.ts:17][E: packages/opencode/src/config/paths.ts:18][E: packages/opencode/src/config/paths.ts:19][E: packages/opencode/src/config/paths.ts:20][I]
-13. `.opencode` directories 来源由 `ConfigPaths.directories(ctx.directory, ctx.worktree)` 组装，包含 `Global.Path.config`、project `.opencode`、home `.opencode`、`OPENCODE_CONFIG_DIR`。[E: packages/opencode/src/config/paths.ts:23][E: packages/opencode/src/config/paths.ts:26][E: packages/opencode/src/config/paths.ts:29][E: packages/opencode/src/config/paths.ts:30][E: packages/opencode/src/config/paths.ts:31][E: packages/opencode/src/config/paths.ts:34][E: packages/opencode/src/config/paths.ts:35][E: packages/opencode/src/config/paths.ts:36][E: packages/opencode/src/config/paths.ts:37][E: packages/opencode/src/config/paths.ts:39]
-14. 每个 `.opencode` 或 `OPENCODE_CONFIG_DIR` directory 下的 `opencode.json` 与 `opencode.jsonc` 被加载并合并；同一循环还会确保 `.gitignore`、安装 `@opencode-ai/plugin` 依赖，并调用 command/agent/mode/plugin directory loaders。[E: packages/opencode/src/config/config.ts:438][E: packages/opencode/src/config/config.ts:440][E: packages/opencode/src/config/config.ts:443][E: packages/opencode/src/config/config.ts:450][E: packages/opencode/src/config/config.ts:453][E: packages/opencode/src/config/config.ts:473][E: packages/opencode/src/config/config.ts:474][E: packages/opencode/src/config/config.ts:475][E: packages/opencode/src/config/config.ts:478]
-15. `OPENCODE_CONFIG_CONTENT` 作为 virtual local source 在 project/directory sources 之后合并。[E: packages/opencode/src/config/config.ts:482][E: packages/opencode/src/config/config.ts:484][E: packages/opencode/src/config/config.ts:488]
-16. active organization config 来自 `accountSvc.config(accountID, orgID)`；provider IDs 会进入 `consoleManagedProviders`，并以 `global` scope 合并。[E: packages/opencode/src/config/config.ts:495][E: packages/opencode/src/config/config.ts:501][E: packages/opencode/src/config/config.ts:504][E: packages/opencode/src/config/config.ts:509][E: packages/opencode/src/config/config.ts:515][E: packages/opencode/src/config/config.ts:518]
-17. managed config directory 最后段读取 `ConfigManaged.managedConfigDir()` 下的 `opencode.json/jsonc`，以 global scope 合并。[E: packages/opencode/src/config/config.ts:530][E: packages/opencode/src/config/config.ts:532][E: packages/opencode/src/config/config.ts:534]
-18. macOS managed preferences 通过 `ConfigManaged.readManagedPreferences()` 得到 `mobileconfig:<plist>` virtual source，然后 merge 到 result；这发生在普通 global/project/env/account/managed-directory 来源之后。[E: packages/opencode/src/config/managed.ts:63][E: packages/opencode/src/config/managed.ts:64][E: packages/opencode/src/config/config.ts:539][E: packages/opencode/src/config/config.ts:541][E: packages/opencode/src/config/config.ts:543]
-19. legacy `mode` entries 被合并成 `agent.<name>` 并标成 `mode: "primary"`。[E: packages/opencode/src/config/config.ts:550][E: packages/opencode/src/config/config.ts:551][E: packages/opencode/src/config/config.ts:554]
-20. legacy top-level `tools` boolean map 被转换成 permission action；`write/edit/patch` 统一折叠为 `edit` action。[E: packages/opencode/src/config/config.ts:567][E: packages/opencode/src/config/config.ts:569][E: packages/opencode/src/config/config.ts:571][E: packages/opencode/src/config/config.ts:572][E: packages/opencode/src/config/config.ts:577]
-
-### 变量替换
-
-`ConfigVariable.substitute` 对原始文本执行 `{env:VAR}` 和 `{file:path}` 替换。`{env:VAR}` 先查传入 `env`，再查 `process.env`，缺失时替换为空字符串。[E: packages/opencode/src/config/variable.ts:36][E: packages/opencode/src/config/variable.ts:37] `{file:path}` 会跳过行首 `//` 注释里的 token，支持 `~/` 展开，非绝对路径相对配置文件所在目录解析。[E: packages/opencode/src/config/variable.ts:53][E: packages/opencode/src/config/variable.ts:55][E: packages/opencode/src/config/variable.ts:61][E: packages/opencode/src/config/variable.ts:62][E: packages/opencode/src/config/variable.ts:63][E: packages/opencode/src/config/variable.ts:66] 文件内容读取后会 `trim()`，再用 JSON string escaping 去掉外层引号的方式插回原文本。[E: packages/opencode/src/config/variable.ts:67][E: packages/opencode/src/config/variable.ts:83][E: packages/opencode/src/config/variable.ts:85]
-
-### Managed / MDM
-
-`managedConfigDir()` 默认按平台返回 `/Library/Application Support/opencode`、`%ProgramData%/opencode` 或 `/etc/opencode`，测试可用 `OPENCODE_TEST_MANAGED_CONFIG_DIR` 覆盖。[E: packages/opencode/src/config/managed.ts:21][E: packages/opencode/src/config/managed.ts:23][E: packages/opencode/src/config/managed.ts:25][E: packages/opencode/src/config/managed.ts:27][E: packages/opencode/src/config/managed.ts:31][E: packages/opencode/src/config/managed.ts:32] macOS MDM preferences 只在 `process.platform === "darwin"` 时读取，查用户和系统两个 plist 路径，使用 `plutil -convert json -o -` 转 JSON。[E: packages/opencode/src/config/managed.ts:43][E: packages/opencode/src/config/managed.ts:44][E: packages/opencode/src/config/managed.ts:53][E: packages/opencode/src/config/managed.ts:54][E: packages/opencode/src/config/managed.ts:55][E: packages/opencode/src/config/managed.ts:60] `parseManagedPlist` 删除 payload metadata keys，然后 stringify 剩余 fields；源码没有额外 whitelist arbitrary non-meta keys。[E: packages/opencode/src/config/managed.ts:35][E: packages/opencode/src/config/managed.ts:37][E: packages/opencode/src/config/managed.ts:38][E: packages/opencode/src/config/managed.ts:40]
-
-### 写路径 `update` / `updateGlobal`
-
-读路径消费 lowered `ConfigV1.Info`；写路径 merge **原始 JSON/JSONC 树**，未 lower 的 V2 字段留在磁盘上。详见 `config.v2-compat`。
-
-| API | 目标 | merge | `changed` |
-| --- | --- | --- | --- |
-| `update` | instance 目录 `config.json` | `mergeDeep(jsonc 原树, writable(patch))` 后 `JSON.stringify` | 无文本比较，总是写 [E: packages/opencode/src/config/config.ts:640][E: packages/opencode/src/config/config.ts:643][E: packages/opencode/src/config/config.ts:647] |
-| `updateGlobal`（非 `.jsonc`） | `globalConfigFile()` | 先 lower+schema 校验原树，再 `mergeDeep(原树, writableGlobal(patch))` | `serialized !== before` [E: packages/opencode/src/config/config.ts:665][E: packages/opencode/src/config/config.ts:666][E: packages/opencode/src/config/config.ts:669] |
-| `updateGlobal`（`.jsonc`） | 同上 | `patchJsonc(原文, patch)`，保留注释 | `updated !== before` [E: packages/opencode/src/config/config.ts:672][E: packages/opencode/src/config/config.ts:674] |
-
-`writable` 剔除 `plugin_origins`；`writableGlobal` 额外把空 `shell` 收成 `undefined`。[E: packages/opencode/src/config/config.ts:165][E: packages/opencode/src/config/config.ts:172] `updateGlobal` 只在 `changed` 时写盘并 `invalidate`，返回 `{ info, changed }`；`info` 是 merge 后再 `decodeConfig` 的 V1 投影。[E: packages/opencode/src/config/config.ts:668][E: packages/opencode/src/config/config.ts:678][E: packages/opencode/src/config/config.ts:679]
-
-## V2
-
-### 关键文件
+## 关键文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `packages/core/src/config.ts` | V2 `@opencode/v2/Config` schema、ordered entries loader、V1 inline migration、policy load。 |
-| `packages/core/src/v1/config/migrate.ts` | V1 schema detector 与 field rename/lowering。 |
-| `specs/v2/config.md` | V2 config review 决策来源，说明哪些 legacy keys keep/remove/redesign。 |
+| `packages/core/src/config.ts` | `Config.Service`、`Config.layer`、`Config.configured`、`Config.testLayer`、`parseInline`、`latest`、`update` |
+| `packages/core/src/config/discovery.ts` | 跨平台系统目录、macOS MDM plist、Windows 注册表标记、向上遍历、去重及 `overlay` |
+| `packages/core/src/config/host.ts` / `host.bun.ts` | `#config-host` 的 Node 回退实现与 Bun FFI 实现（`windowsDirectory`、`userName`、`registryConfig`） |
+| `packages/core/src/config/normalize.ts` | `ConfigNormalize.normalize`：将 V1 键与原生 2.x 键统一归一化为规范结构并输出 `Diagnostic[]` |
+| `packages/core/src/config/integration.ts` | 远端配置白名单 `Remote`、`Document`、`WellKnownDocument`、凭据字段剥离 |
+| `packages/core/src/config/variable.ts` | `{env:VAR}` 与 `{file:path}` 替换及按需 JSON 转义 |
+| `packages/core/src/config/watch.ts` | `ConfigWatch.inputs`（判定影响配置的变更路径）与 `ConfigWatch.plan`（目录/父目录监听计划） |
+| `packages/core/src/config/markdown.ts` | `gray-matter` 包装、禁用其全局缓存 poison 的选项及容错 YAML frontmatter 清洗 |
+| `packages/core/src/config/plugin/entry-observer.ts` | 订阅 `config.updated` 与 `config.changes()` 的共享观察器原语 |
+| `packages/core/src/config/plugin/observers.ts` | 8 个单键内置配置观察插件（`image`、`compaction`、`toolOutput`、`snapshot`、`shell`、`websearch`、`locationWatcher`、`worktree`） |
 
-### 数据模型
+## 数据模型
 
-| 实体 | 字段/行为 | 证据 |
+- `Config.Service` 的服务标识为 `@opencode/Config`，作为 Location 节点装配，依赖 `Watcher`、`Bus`、`EnvironmentHost`、`FSUtil`、`Global`、`Location`、`Credential`、`WellKnown`、`AppProcess` 和 `App` [E: packages/core/src/config.ts:93] [E: packages/core/src/config.ts:635]。
+- `Config.Options` 支持 `project`、`global`、`system`（布尔或自定义目录字符串）、`claude`、`file`、`content` 与 `debounce`（`DurationFromString`）[E: packages/core/src/config.ts:79]。`global: false` 会跳过系统目录、全局配置目录、`~/.claude` 与 `~/.agents`，但仍加载 well-known、`file` 与 `content` [E: packages/core/src/config.ts:83]。
+- `ConfigDiscovery.Sources` 描述按优先级排列的候选源：`system`、`preferences`、`registry`、`global`、`explicit`、`direct`、`project`、`claude`、`agents`，其中目录项携带 `present` 标志以便后续出现时仍可被监听 [E: packages/core/src/config/discovery.ts:16]。
+- `ConfigIntegration.Document` 继承 `Config.Document`，附加 `integrationID`、`connection` 与可选 `organization`；`WellKnownDocument` 仅附加 `integrationID`（值为 origin）[E: packages/core/src/config/integration.ts:93] [E: packages/core/src/config/integration.ts:118]。
+- `ConfigNormalize.Result` 为 `{ type: "normalized", encoded, diagnostics }` 或 `{ type: "rejected", diagnostics }`；诊断 `kind` 分四类：`conflict`、`invalid`、`removed`、`unsupported` [E: packages/core/src/config/normalize.ts:31]。
+
+## 控制流
+
+### 1. 发现（`ConfigDiscovery.discover`）
+
+1. 系统目录由 `systemDirectory` 决定：macOS 为 `/Library/Application Support/opencode`，Linux 为 `/etc/opencode`，Windows 用 `ConfigHost.windowsDirectory()` 取系统盘根拼接 `ProgramData\opencode` 而非读取 `%ProgramData%` 环境变量，避免启动方篡改托管策略路径 [E: packages/core/src/config/discovery.ts:31]。
+2. 当 `options.system` 为自定义字符串时，跳过宿主 MDM preferences 与 Windows 注册表读取，仅把该目录当作系统目录 [E: packages/core/src/config/discovery.ts:86] [E: packages/core/src/config/discovery.ts:156]。
+3. macOS 下 `preferencePaths(ConfigHost.userName())` 先检查 `/Library/Managed Preferences/<user>/ai.opencode.managed.plist`，再检查机器级 `/Library/Managed Preferences/ai.opencode.managed.plist`，并校验用户名不包含 `/`、`\0` 或 `.`/`..` [E: packages/core/src/config/discovery.ts:44] [E: packages/core/src/config/discovery.ts:156]。
+4. 项目扫描通过 `fs.up({ targets: ["."], start: location.directory })` 向上遍历，但若当前目录本身是系统/全局配置目录（作为 server 的基础配置位置），只检查自身而不遍历祖先 [E: packages/core/src/config/discovery.ts:99]。每层目录先尝试一次 `readDirectory` 跳过不存在的候选（`.claude`、`.agents`、`.opencode`、`opencode.jsonc`、`opencode.json`），遇到沙箱拒绝列目录时回退到逐个探测 [E: packages/core/src/config/discovery.ts:107]。
+5. 解析后的 realpath 若与全局根或全局文件重合，会被 `visibleEntries` 过滤掉，防止全局配置从项目遍历路径重入 [E: packages/core/src/config/discovery.ts:144]。
+6. `ConfigDiscovery.overlay` 在 `global !== false && project !== false` 且非全局项目时，额外探测 `<global.config>/project/<location.project.id>` 作为个人 project overlay [E: packages/core/src/config/discovery.ts:72]。
+
+### 2. 分层加载与优先级（`Config.load`）
+
+`Config.load` 返回的 `configs` 数组按**从低到高**优先级排列（普通配置后者覆盖前者；策略按**先加载者优先**求值）[E: packages/core/src/config.ts:54] [E: packages/core/src/config.ts:375]：
+
+1. `managedPolicies`：从 `system`、`preferences`（macOS `/usr/bin/plutil -convert json` 并用 `stripPreferenceMetadata` 剥离 `Payload*` 与 `_manualProfile` 键）[E: packages/core/src/config.ts:292] [E: packages/core/src/config/discovery.ts:52] 和 `registry`（Windows `HKLM\SOFTWARE\Policies\opencode` 的 `Config` 字符串值）[E: packages/core/src/config/discovery.ts:69] 抽取 `policies` 并 `toReversed()` 放在最前，确保 MDM/组策略高于系统目录且高于所有后续层 [E: packages/core/src/config.ts:375]。
+2. `integrated`：内存注入的 `ConfigIntegration.Document`（由 `Config.integration()` 写入），紧随托管策略之后，使普通用户/项目层能覆盖其设置，而其 `policies` 仅次于托管策略；若 `supplies()` 拒绝 `integration.use`，调用 `ConfigIntegration.result(document, false)` 返回 `Withheld`，仅保留 `policies` [E: packages/core/src/config.ts:392] [E: packages/core/src/config/integration.ts:106]。
+3. `wellknownDocuments`：从 `WellKnown.Service` 拉取（缺少对应 key 凭据时清除缓存；拉取失败时保留上次缓存） [E: packages/core/src/config.ts:218]。若 `integration.use` 被拒绝，同样剥离为仅保留 `policies` [E: packages/core/src/config.ts:411]。
+4. `globalSupplementary`：全局配置目录的 `opencode.json`、`opencode.jsonc` 及 `Directory` 条目 [E: packages/core/src/config.ts:335] [E: packages/core/src/config.ts:401]。
+5. `explicit`（`options.file`）与 `direct`（向上遍历找到的直接配置文件） [E: packages/core/src/config.ts:346] [E: packages/core/src/config.ts:432]。
+6. `projectSupplementary`（向上遍历发现的 `.opencode` 目录，自根到当前目录） [E: packages/core/src/config.ts:401] [E: packages/core/src/config.ts:433]。
+7. `overlay`：因 `Flag` 服务本身依赖 `Config`，`Config.load` 直接调用 `FlagResolve.resolve` 在不含 overlay 的配置集合上检查 `project_overlay.enabled`，开启时把 `<global.config>/project/<projectID>` 插入到项目层与 `content` 之间 [E: packages/core/src/config.ts:444]。
+8. `content`（`options.content`，`source: "OPENCODE_CONFIG_CONTENT"`）与 `managedSettings`（剥离了 `policies` 的托管配置项，居于最高覆盖位） [E: packages/core/src/config.ts:358] [E: packages/core/src/config.ts:392] [E: packages/core/src/config.ts:436]。
+
+### 3. 变量替换、解析与归一化
+
+- `ConfigVariable.substitute` 先处理无 `{file:}` 的快速路径 `substituteEnv`；存在 `{file:}` 时在单次正则扫描中同时构建 `raw` 与 `escaped` 两个候选字符串，避免替换结果再次触发二次展开 [E: packages/core/src/config/variable.ts:44] [E: packages/core/src/config/variable.ts:63]。
+- `{file:}` 若位于 `//` 注释行中则原样保留；支持嵌套 `{env:}` 和 `~/` 展开，解析后的绝对路径写入 `references` 集合以便监听热重载；读取失败时记录 warning 并替换为空串，避免单个过期秘密引用拖垮整个 Location [E: packages/core/src/config/variable.ts:78]。
+- `parse` 使用 `jsonc-parser`（`allowTrailingComma: true`），随后送入 `ConfigNormalize.normalize` 并将诊断打日志：rejected、`invalid`、`removed` 使用 warning，其余使用 debug [E: packages/core/src/config.ts:165]。
+- `ConfigNormalize.normalize` 校验根对象，拒绝非对象输入；将 V1 遗留键（如 `snapshot`→`snapshots`、`autoupdate`→`update`、`autoshare: true`→`share: "auto"`、`attachment`→`media`、`agent`/`mode`/`small_model`→`agents`、`command`→`commands`、`provider`→`providers`、`reference`→`references`、`tools`/`permission`→`permissions`、`plugin`→`plugins`、`enabled_providers`/`disabled_providers`/`experimental.policies`→`policies`、`mcp.<name>` 展开及 `oauth` snake_case 转 camelCase、`compaction.preserve_recent_tokens`→`compaction.keep.tokens`、`compaction.reserved`→`compaction.buffer`）映射为规范结构并在原生键与遗留键冲突时保留原生值并记 `conflict` 诊断 [E: packages/core/src/config/normalize.ts:58] [E: packages/core/src/config/normalize.ts:310] [E: packages/core/src/config/normalize.ts:392]。
+- 不再支持的顶层键（`logLevel`、`server`、`subagent_depth`、`layout`）、实验键（`disable_paste_summary`、`batch_tool`、`openTelemetry`、`primary_tools`、`continue_loop_on_deny`）及已移除键（`experimental.automations`、`experimental.schedules`）只输出诊断并忽略 [E: packages/core/src/config/normalize.ts:47] [E: packages/core/src/config/normalize.ts:476]。
+
+### 4. Bun 与 Node 宿主原语（`#config-host`）
+
+| 能力 | `config/host.bun.ts`（Bun） | `config/host.ts`（Node/default） |
 | --- | --- | --- |
-| `Config.Info` | V2 schema 包含 `shell/model/default_agent/autoupdate/share/enterprise/username/permissions/.../plugins/providers` 等 surface。 | [E: packages/core/src/config.ts:33][E: packages/core/src/config.ts:36][E: packages/core/src/config.ts:39][E: packages/core/src/config.ts:42][E: packages/core/src/config.ts:47][E: packages/core/src/config.ts:50][E: packages/core/src/config.ts:57][E: packages/core/src/config.ts:60][E: packages/core/src/config.ts:102][E: packages/core/src/config.ts:106] |
-| `Document` | config document 保存 `type: "document"`、optional `path`、decoded `info`。 | [E: packages/core/src/config.ts:109][E: packages/core/src/config.ts:110][E: packages/core/src/config.ts:111][E: packages/core/src/config.ts:112] |
-| `Directory` | supplemental directory 保存 `type: "directory"` 和 absolute `path`。 | [E: packages/core/src/config.ts:115][E: packages/core/src/config.ts:116][E: packages/core/src/config.ts:117] |
-| `Entry` | `Entry = Document | Directory`，`entries()` 返回 entries，而不是 merged object。 | [E: packages/core/src/config.ts:120][E: packages/core/src/config.ts:130][E: packages/core/src/config.ts:214][E: packages/core/src/config.ts:215] |
-| `latest(entries, key)` | helper 从 document entries 中找最后一个定义 key 的 value；消费者可用这个 helper 从 ordered entries 决定 effective value。 | [E: packages/core/src/config.ts:122][E: packages/core/src/config.ts:123][E: packages/core/src/config.ts:124][E: packages/core/src/config.ts:125][I] |
+| `windowsDirectory()` | `dlopen("kernel32.dll")` 调 `GetSystemWindowsDirectoryW` 并缓存 [E: packages/core/src/config/host.bun.ts:10] | 返回固定 `"C:\\Windows"` [E: packages/core/src/config/host.ts:10] |
+| `registryConfig()` | `dlopen("advapi32.dll")` 调 `RegGetValueW`（`RRF_RT_REG_SZ \| RRF_SUBKEY_WOW6464KEY`）读取 UTF-16LE [E: packages/core/src/config/host.bun.ts:31] | 执行 `System32\reg.exe query ... /v Config /reg:64`，退出码 1 视作未配置 [E: packages/core/src/config/host.ts:19] |
+| `userName()` | `dlopen("/usr/lib/libSystem.B.dylib")` 调 `getpwuid(process.geteuid!())` 读取 `pw_name`（规避 Bun `os.userInfo()` 返回 `$USER`） [E: packages/core/src/config/host.bun.ts:59] | 返回 `os.userInfo().username` [E: packages/core/src/config/host.ts:13] |
 
-### 控制流
+### 5. 热重载与观察者插件
 
-1. V2 layer 依赖 `FSUtil.Service`、`Global.Service`、`Location.Service`、`Policy.Service`。[E: packages/core/src/config.ts:138][E: packages/core/src/config.ts:139][E: packages/core/src/config.ts:140][E: packages/core/src/config.ts:141]
-2. loader 只识别 `opencode.json`、`opencode.jsonc` 两个 file names；`config.json` 不在 V2 `names` list 中。[E: packages/core/src/config.ts:142]
-3. decode options 设置 `errors: "all"`、`onExcessProperty: "ignore"`、`propertyOrder: "original"`，再建立 V2 `decodeInfo` 和 V1 `decodeV1Info`。V1 与 V2 loader 都忽略 unknown config fields。[E: packages/core/src/config.ts:143][E: packages/core/src/config.ts:144][E: packages/core/src/config.ts:145]
-4. `loadFile(filepath)` 读取 safe text，空文本或 JSONC parse errors 直接返回 `undefined`。[E: packages/core/src/config.ts:147][E: packages/core/src/config.ts:148][E: packages/core/src/config.ts:149][E: packages/core/src/config.ts:151][E: packages/core/src/config.ts:153]
-5. 如果 `ConfigMigrateV1.isV1(input)` 为真，V2 loader 会先按 V1 schema decode，再 `ConfigMigrateV1.migrate`，最后按 V2 schema decode；否则直接 decode V2 schema。[E: packages/core/src/config.ts:155][E: packages/core/src/config.ts:156][E: packages/core/src/config.ts:157][E: packages/core/src/config.ts:158]
-6. 成功 decode 后返回 `Document({ type: "document", path: filepath, info })`。[E: packages/core/src/config.ts:160][E: packages/core/src/config.ts:161]
-7. `loadDirectory(directory)` 读取目录下两个 config file，并在末尾追加 `Directory({ type: "directory", path: directory })`。[E: packages/core/src/config.ts:164][E: packages/core/src/config.ts:166][E: packages/core/src/config.ts:169]
-8. 如果当前 Location directory 就是 global config directory，project upward discovery 为空。[E: packages/core/src/config.ts:173][E: packages/core/src/config.ts:174][E: packages/core/src/config.ts:177][E: packages/core/src/config.ts:178]
-9. project upward discovery 从 `location.directory` 向 `location.project.directory` 查找 `.opencode` 和 reversed file names。[E: packages/core/src/config.ts:179][E: packages/core/src/config.ts:180][E: packages/core/src/config.ts:181][E: packages/core/src/config.ts:182][E: packages/core/src/config.ts:183]
-10. `directories` 由 global directory 加 discovered `.opencode` directories 组成；`.opencode` discovery 被 reverse 后变成较上层先加载、较近 directory 后加载。[E: packages/core/src/config.ts:186][E: packages/core/src/config.ts:187][E: packages/core/src/config.ts:189][E: packages/core/src/config.ts:190][E: packages/core/src/config.ts:191]
-11. direct config paths 取 discovered 中非 `.opencode` 的项并 reverse，再逐个 loadFile。[E: packages/core/src/config.ts:195][E: packages/core/src/config.ts:196]
-12. final `configs` 顺序是 global supplementary entries、direct documents、project `.opencode` supplementary entries；这一顺序把 general settings 放前，specific settings 放后。[E: packages/core/src/config.ts:200][E: packages/core/src/config.ts:203]
-13. provider policy rules 读取时使用相反 order：document entries reverse 后取 `experimental.policies`，再交给 `policy.load(...)`。[E: packages/core/src/config.ts:206][E: packages/core/src/config.ts:207][E: packages/core/src/config.ts:208][E: packages/core/src/config.ts:209][E: packages/core/src/config.ts:210]
-14. `entries()` 只返回预先发现的 `configs`，不会在 later call 重新读文件。[E: packages/core/src/config.ts:213][E: packages/core/src/config.ts:214][E: packages/core/src/config.ts:215]
+- `ConfigWatch.plan` 为已存在的系统/全局/项目配置目录创建 `type: "directory"` 监听（携带 `FSUtil.ignoreGlobs`），并为所有候选目录/文件不在已监听目录内的父目录创建 `type: "entries"` 监听，保证文件删除后重建也能被观测 [E: packages/core/src/config/watch.ts:40]。
+- `ConfigWatch.inputs` 将所有根目录及其 `opencode.json`/`opencode.jsonc`、`direct`、`claude`、`agents`、`explicit` 以及 `{file:}` 的原始与 realpath 归一化为小写集合，判定变更是否触发重加载 [E: packages/core/src/config/watch.ts:15]。
+- 重加载通过 `PubSub.sliding(1)` + `Stream.debounce(options?.debounce ?? "100 millis")` 合并并由 `reloadLock` 串行化；仅在 `configs` 或兼容性目录（`claude`/`agents`）变化时发布 `config.updated` [E: packages/core/src/config.ts:464]。同时订阅 `Credential.Event.Switched` 与 `WellKnown.Event.Updated`，并在存在 well-known 源时以 10 分钟间隔轮询 `wellknown.refresh()` [E: packages/core/src/config.ts:530]。
+- `ConfigEntryObserver.observe` 在 `config.updated` 到达时重读 `config.entries()`（可选按 `select` 深比较）；`observeSources` 额外订阅 `config.changes()` 并用 `isDirectorySource` 过滤 `<root>/<name>` 子目录变更，共享 100ms 去抖窗口 [E: packages/core/src/config/plugin/entry-observer.ts:11]。
+- `ConfigObservers` 生成 8 个单键内置插件并在 `plugin/internal.ts` 注册：`worktree`、`compaction`、`image`、`locationWatcher`、`shell`、`snapshot`、`toolOutput`、`websearch` [E: packages/core/src/config/plugin/observers.ts:50] [E: packages/core/src/plugin/internal.ts:225]。
 
-### V1 inline migration
+### 6. 写路径 `Config.update` 与集成文档热更新
 
-`ConfigMigrateV1.isV1` 用 legacy keys set 检测 V1 文档；命中任一 legacy key 就走 migration。[E: packages/core/src/v1/config/migrate.ts:10][E: packages/core/src/v1/config/migrate.ts:30][E: packages/core/src/v1/config/migrate.ts:32] `migrate()` 将 `permission/tools` 降成 V2 `permissions`、`agent/mode` 降成 `agents`、`attachment` 改成 `attachments`、`reference` 改成 `references`、`plugin` 改成 `plugins`、`provider` 改成 `providers`。[E: packages/core/src/v1/config/migrate.ts:45][E: packages/core/src/v1/config/migrate.ts:46][E: packages/core/src/v1/config/migrate.ts:51][E: packages/core/src/v1/config/migrate.ts:65][E: packages/core/src/v1/config/migrate.ts:66][E: packages/core/src/v1/config/migrate.ts:70][E: packages/core/src/v1/config/migrate.ts:98][E: packages/core/src/v1/config/migrate.ts:99][E: packages/core/src/v1/config/migrate.ts:100]
-
-V2 config spec 明确 `$schema` 在 V2 loader 中应保持 read-only metadata，加载时不应为了它插入或创建文件。[E: specs/v2/config.md:24] 这解释了 V2 loader 没有复用 V1 “缺 `$schema` 就写回文件”的行为。[I]
-
-## V1 / V2 对照
-
-| 维度 | V1 `@opencode/Config` | V2 `@opencode/v2/Config` |
-| --- | --- | --- |
-| 输出 shape | 单个 cached `Info` object；load flow 多次 `merge(...)` into `result`，`loadInstanceState` 返回 `{ config: result }`，`get()` 返回 `s.config`。[E: packages/opencode/src/config/config.ts:272][E: packages/opencode/src/config/config.ts:422][E: packages/opencode/src/config/config.ts:443][E: packages/opencode/src/config/config.ts:600][E: packages/opencode/src/config/config.ts:601][E: packages/opencode/src/config/config.ts:620][E: packages/opencode/src/config/config.ts:621] | ordered `Entry[]`，`entries()` 返回 `configs`。[E: packages/core/src/config.ts:214][E: packages/core/src/config.ts:215] |
-| V1 / V2 compatibility | 读路径 `decodeConfig`：`ConfigV2Compat.lower` 再 `ConfigParse.schema`；写路径 merge raw 树。权威映射见 `config.v2-compat`。[E: packages/opencode/src/config/config.ts:189][E: packages/opencode/src/config/config.ts:198][E: packages/opencode/src/config/config.ts:647] | loader inline `isV1 → migrate → decodeInfo`（方向相反，见 `config.migration`）。[E: packages/core/src/config.ts:156][E: packages/core/src/config.ts:157] |
-| Variable substitution | loader 调 `ConfigVariable.substitute` 后 parse JSONC。[E: packages/opencode/src/config/config.ts:234][E: packages/opencode/src/config/config.ts:240] | `core/src/config.ts` 的 loader 路径是 readFileStringSafe → jsonc parse → schema decode，当前文件没有调用 V1 `ConfigVariable.substitute`。[E: packages/core/src/config.ts:148][E: packages/core/src/config.ts:152][E: packages/core/src/config.ts:156][E: packages/core/src/config.ts:157][E: packages/core/src/config.ts:158][I] |
-| Unknown fields | `ConfigParse.schema` decode `ConfigV1.Info` 时 `onExcessProperty: "ignore"`，未知 key 丢弃。[E: packages/opencode/src/config/parse.ts:42][E: packages/core/src/v1/config/config.ts:32] | V2 `decodeOptions` 同样 `onExcessProperty: "ignore"`，V1 migrate path 与 V2 decode 都忽略 extras。[E: packages/core/src/config.ts:143][E: packages/core/src/config.ts:144][E: packages/core/src/config.ts:145] |
-| Project config | `ConfigPaths.files()` 和 `ConfigPaths.directories()` 共同参与 merge into result。[E: packages/opencode/src/config/config.ts:421][E: packages/opencode/src/config/config.ts:422][E: packages/opencode/src/config/config.ts:430][E: packages/opencode/src/config/config.ts:443] | `fs.up()` discovery 产生 direct paths 与 `.opencode` directories，再组成 ordered entries。[E: packages/core/src/config.ts:179][E: packages/core/src/config.ts:195][E: packages/core/src/config.ts:203] |
-| Managed/MDM | managed directory 与 macOS MDM preferences 在普通来源之后合并，MDM 最后 merge。[E: packages/opencode/src/config/config.ts:530][E: packages/opencode/src/config/config.ts:539][E: packages/opencode/src/config/config.ts:541] | `core/src/config.ts` 本节点读取范围内没有 managed directory 或 macOS MDM reader wiring。[I] |
+- `Config.update(patch)` 由 `updateLock` 串行化，优先编辑全局配置目录已存在的最后一个 `opencode.json`/`opencode.jsonc`，否则创建 `opencode.jsonc`，使用 `jsonc-parser` 的 `modify`+`applyEdits` 局部改写 `shell`、`agents.<id>.model` 与 `experimental.mcp_apps`，随后立即调用 `reload()` [E: packages/core/src/config.ts:573] [E: packages/core/src/config.ts:655]。当不存在原生 `agents.<id>` 但存在 V1 `mode.<id>` 或 `agent.<id>` 时原地修改遗留节点并拆解 `#variant`，避免生成静默遮蔽旧项的原生块 [E: packages/core/src/config.ts:665]。
+- `Config.integration(id, doc)` 在 `reloadLock` 内更新 `integrations` Map；若重载失败则回滚 Map 并返回剥离为仅 `policies` 的 `Withheld` 结果（fail-closed），绝不注册被拒的 provider [E: packages/core/src/config.ts:606]。
+- `ConfigIntegration.make` 仅允许白名单字段 `Remote` 进入远端文档（拒绝 `plugins`、`commands`、`shell`、顶层 `permissions` 等），剥离 `env`、`apiKey`/`authToken`/`accessToken`/`gatewayApiKey`、`allow` 权限规则及 `local` MCP 服务器 [E: packages/core/src/config/integration.ts:71] [E: packages/core/src/config/integration.ts:137]。
 
 ## 设计动机与权衡
 
-- V2 config review 决定“先用一个 V2 schema”，即使某些字段更像 global/user scope，也暂时不拆 global/location schema。[E: specs/v2/config.md:14]
-- V2 config review 把 plugin 从 legacy `plugin` 改成 `plugins`，且保留 ordered loading，因为 hook registration 和 execution 可能依赖 load order。[E: specs/v2/config.md:90][E: specs/v2/config.md:92]
-- V2 config review 把 `permission` 改成 `permissions`，并用 ordered `{ action, resource, effect }` ruleset 替代 legacy map shorthand。[E: specs/v2/config.md:248][E: specs/v2/config.md:294]
-- V1 loader 的 managed/MDM 后置合并体现 enterprise policy override 需求；源码顺序显示 MDM preferences 在 ordinary/user/project/remote/account/managed-directory 后合并。[E: packages/opencode/src/config/config.ts:530][E: packages/opencode/src/config/config.ts:539][E: packages/opencode/src/config/config.ts:541][I]
+- **策略/设置双向拆分**：让托管配置在 `configs` 首部放 `policies`、尾部放普通设置，用统一数组同时表达“先加载者策略优先”和“后加载者设置覆盖”，避免多套合并器。
+- **不信任环境变量定位托管策略**：Windows 下用 `GetSystemWindowsDirectoryW` 而非 `%ProgramData%`，macOS Bun 下用 `getpwuid` 而非 `$USER`，堵死子进程环境注入绕过 MDM/组策略的路径。
+- **容错的 Markdown frontmatter 解析**：`ConfigMarkdown.parse` 向 `gray-matter` 传递 `{}` 以绕过 `jonschlinkert/gray-matter#166` 的全局缓存污染，失败时再用 `sanitize` 把带未引号冒号或尾部字符的标量改写为 YAML `|-` 块标量 [E: packages/core/src/config/markdown.ts:4] [E: packages/core/src/config/markdown.ts:41]。
 
 ## Gotchas
 
-- `packages/opencode/src/session/message-v2.ts` 的 `v2` 命名不表示 V2 core config；该 file imports V1 session types and AI SDK `convertToModelMessages`，config-loading 节点的 V2 指 `packages/core/src/config.ts` 命名空间 `@opencode/v2/Config`。[E: packages/opencode/src/session/message-v2.ts:2][E: packages/opencode/src/session/message-v2.ts:20][I]
-- V1 `plugin_origins` 是 derived state，`writable(info)` 会把它剔除后再写回 config。[E: packages/opencode/src/config/config.ts:164][E: packages/opencode/src/config/config.ts:165]
-- V2 config spec 示例仍出现 `{env:...}` token，但 `core/src/config.ts` 当前 loader 没有执行 V1 `ConfigVariable.substitute`；token 的实际处理如果存在，应在具体 consumer 中继续追踪。[E: specs/v2/config.md:223][I]
-- V1 `update` 写的是 instance 目录下的 `config.json`，不是 discovery 用的 `opencode.json`。[E: packages/opencode/src/config/config.ts:640]
-- V1 读路径不再直接 `ConfigParse.schema` 原始 parse 树；先 `ConfigV2Compat.lower`。映射表不要在本节点展开，见 `config.v2-compat`。[E: packages/opencode/src/config/config.ts:189][E: packages/opencode/src/config/config.ts:198]
+- `Config.node` 与 `FileSystem.node` 并发构建；当本地 Location 目录不存在时，`reconcile` 主动跳过监听挂载以免在 `FileSystem` 报 `DirectoryNotFoundError` 前挂上无效监听 [E: packages/core/src/config.ts:471]。
+- `Config.parseInline` 只做 `substituteEnv`，不读文件系统也不展开 `{file:}` [E: packages/core/src/config.ts:41]。
+- `ConfigObservers.image` 与 `compaction` 过滤 `ConfigIntegration.Document` 时只保留最后一个定义了该键的层，而普通文件仍逐字段合并 [E: packages/core/src/config/plugin/observers.ts:45]。
+- macOS 以外的 `ConfigHost.userName()` 在 Node 构建下依赖 `os.userInfo().username`，Windows 的 Node 构建下 `reg.exe` 输出受控制台代码页影响，非 ASCII 字符可能损坏 [E: packages/core/src/config/host.ts:19]。
 
 ## Sources
 
-- `packages/opencode/src/config/config.ts`
-- `packages/opencode/src/config/v2-compat.ts`
-- `packages/opencode/src/config/parse.ts`
-- `packages/opencode/src/config/paths.ts`
-- `packages/opencode/src/config/variable.ts`
-- `packages/opencode/src/config/managed.ts`
-- `packages/opencode/src/session/message-v2.ts`
-- `packages/opencode/src/server/routes/instance/httpapi/middleware/error.ts`
 - `packages/core/src/config.ts`
-- `packages/core/src/v1/config/config.ts`
-- `packages/core/src/v1/config/migrate.ts`
-- `specs/v2/config.md`
+- `packages/core/src/config/discovery.ts`
+- `packages/core/src/config/host.ts`
+- `packages/core/src/config/host.bun.ts`
+- `packages/core/src/config/normalize.ts`
+- `packages/core/src/config/integration.ts`
+- `packages/core/src/config/variable.ts`
+- `packages/core/src/config/watch.ts`
+- `packages/core/src/config/markdown.ts`
+- `packages/core/src/config/plugin/entry-observer.ts`
+- `packages/core/src/config/plugin/observers.ts`
+- `packages/core/src/plugin/internal.ts`
+- `packages/core/package.json`
 
 ## 相关
 
-- [V1 Config:核心/agents/permissions](../../surface/config/v1-core.md)
-- [V2 Config schema](../../surface/config/v2-schema.md)
-- [V2→V1 配置兼容层](../../surface/config/v2-compat.md)
-- [Config Migration](../../surface/config/migration.md)
-- [Config key 全 catalog](../../reference/config-keys.md)
+- [config.v2-schema](../../surface/config/v2-schema.md)
+- [config.v2-integrations](../../surface/config/v2-integrations.md)
+- [config.v1-core](../../surface/config/v1-core.md)
+- [config.migration](../../surface/config/migration.md)
+- [persistence.eventing](./eventing.md)
+- [persistence.filesystem-search](./filesystem-search.md)
+- [execution.worktree](../execution/worktree.md)

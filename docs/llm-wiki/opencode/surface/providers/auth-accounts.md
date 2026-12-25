@@ -1,116 +1,133 @@
 ---
 id: provider.auth-accounts
-title: Provider 认证与账号账户面
+title: 认证、多账号与 Identity
 kind: surface
 tier: T1
-v: shared
-source: [packages/opencode/src/auth/index.ts, packages/opencode/src/account/account.ts, packages/opencode/src/cli/cmd/account.ts, packages/core/src/open.ts, packages/opencode/src/provider/auth.ts, packages/opencode/src/provider/provider.ts, packages/opencode/src/plugin/azure.ts, packages/opencode/src/plugin/openai/codex.ts, packages/opencode/src/plugin/openai/ws.ts, packages/opencode/src/plugin/openai/ws-pool.ts, packages/opencode/src/plugin/digitalocean.ts, packages/plugin/src/index.ts, packages/core/src/plugin/provider/opencode.ts, packages/core/src/credential.ts, packages/core/src/credential/sql.ts, packages/core/src/integration.ts, packages/core/src/integration/connection.ts, packages/schema/src/credential.ts, packages/schema/src/integration.ts, packages/schema/src/connection.ts]
-symbols: [Auth, Account, ProviderAuth, Credential, Integration, IntegrationConnection, AzureAuthPlugin, CodexAuthPlugin]
-related: [model-layer.auth, model-layer.credential-v2, integrations.integration-v2, ref.auth-combinators]
+v: v2
+source:
+  - packages/core/src/credential.ts
+  - packages/core/src/integration.ts
+  - packages/core/src/identity.ts
+  - packages/core/src/console-access.ts
+  - packages/cli/src/commands/handlers/auth/account.ts
+  - packages/cli/src/commands/handlers/auth/export.ts
+  - packages/cli/src/commands/handlers/auth/form.ts
+  - packages/cli/src/commands/handlers/auth/import.ts
+  - packages/cli/src/commands/handlers/auth/list.ts
+  - packages/cli/src/commands/handlers/auth/login.ts
+  - packages/cli/src/commands/handlers/auth/logout.ts
+  - packages/cli/src/commands/handlers/auth/shared.ts
+  - packages/cli/src/commands/handlers/auth/switch.ts
+symbols:
+  - Credential
+  - Integration
+  - Identity
+  - ConsoleAccess
+  - Credential.refresh
+  - Integration.oauth
+  - Integration.command
+  - Identity.signIn
+related:
+  - provider.resolution
+  - model-layer.credential-v2
+  - integrations.integration-v2
+  - model-layer.auth
+  - cli.commands
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Provider auth/accounts 横跨两代：V1 用 `auth.json`、Console device-code account login 和 plugin `auth` hook；V2 用 `Credential` durable table 与 `Integration` 本地 authentication registry。旧 connector module 已被 `packages/core/src/integration.ts` 取代。
+# 认证、多账号与 Identity
+
+> OpenCode 2.x 通过全局数据库表驱动的 `Credential.Service`（跨进程锁刷新与多账号激活切换）、Location 级的 `Integration.Service`（Key / External / OAuth / Command / Env 五类连接方式与共享登录态）、`Identity.Service`（OIDC 与 Command 命名身份令牌）以及 `ConsoleAccess` 统一管理所有模型与扩展认证，并由 `opencode auth` 子命令族暴露 CLI 工作流。
 
 ## 能回答的问题
 
-- V1 API key、OAuth token 和 well-known auth 分别存在哪里、schema 是什么？
-- V1 Console account login 怎样完成 device code、poll、token refresh 和 org switch？
-- V1 plugin `auth` hook 的 `methods()`、`authorize()`、`callback()` 如何接上 `/provider/:id/oauth/*` route？
-- V2 `Credential` 表如何表示 OAuth/key credential？
-- V2 `Integration` 如何表示 key/OAuth/env method 和 connection？
+- 同一 Provider 绑定多个账号时，如何存储、激活、切换以及在 OAuth 刷新失败时防止悄悄切到另一账号？
+- `Integration.Service` 的五种方法（`key`、`external`、`oauth`、`command`、`env`）和 `attempt` 生命周期如何运作？
+- 共享企业身份（`Identity` 的 `oidc` 与 `command`）如何跨多个 Provider 与 MCP 复用同一凭证而不污染同名 integration？
+- `ConsoleAccess` 如何处理历史 `console.opencode.ai` 域名迁移和请求作用域？
+- `opencode auth` CLI 子命令包含哪些能力与非交互参数约束？
 
-## V1
+## 1. `Credential.Service`：全局凭证与跨进程刷新锁
 
-### `Auth` storage
+`Credential.Service` 是全局节点（`makeGlobalNode`），持久化在 `CredentialTable` 中，支持三种凭证类型：`key`、`oauth` 与 `external` [E: packages/core/src/credential.ts:24]。读取时使用 `CredentialLegacy.Value` 兼容 v2.1 之前的旧 key 结构 [E: packages/core/src/credential.ts:109]。
 
-V1 provider credential 文件是 `Global.Path.data/auth.json`；`Auth.all()` 优先读取 `OPENCODE_AUTH_CONTENT`，否则读该 JSON 文件并按 `Auth.Info` schema 过滤记录。[E: packages/opencode/src/auth/index.ts:10][E: packages/opencode/src/auth/index.ts:58][E: packages/opencode/src/auth/index.ts:59][E: packages/opencode/src/auth/index.ts:65][E: packages/opencode/src/auth/index.ts:66] `Auth.Info` 有三种 variant：`oauth` 包含 access/refresh/expires/accountId/enterpriseUrl，`api` 包含 key，`wellknown` 包含 key 与 token。[E: packages/opencode/src/auth/index.ts:14][E: packages/opencode/src/auth/index.ts:16][E: packages/opencode/src/auth/index.ts:17][E: packages/opencode/src/auth/index.ts:18][E: packages/opencode/src/auth/index.ts:19][E: packages/opencode/src/auth/index.ts:20][E: packages/opencode/src/auth/index.ts:23][E: packages/opencode/src/auth/index.ts:25][E: packages/opencode/src/auth/index.ts:29][E: packages/opencode/src/auth/index.ts:31][E: packages/opencode/src/auth/index.ts:32]
+- **多账号与激活顺序**：查询按 `active ASC, time_created ASC, id ASC` 排序，`Integration.resolveConnections` 倒序压入连接列表，使当前活跃账号排在 `[0]` [E: packages/core/src/credential.ts:126]。`create()` 默认将其设为活跃（除非 `activate: false` 且已有凭证），事务内先清空同 `integration_id` 的 `active` 标记再激活新记录；删除当前活跃账号时自动回落到最新创建时间的一条记录 [E: packages/core/src/credential.ts:333]。
+- **事件语义**：`create` 与 `remove` 发布全局 `Credential.Event.Updated`；激活对象变化时额外发布 `Credential.Event.Switched`。常规 OAuth token 续期不发 `Updated`，但若刷新结果清空了 `access` 与 `refresh`（如授权被吊销），则触发 `Updated` 以便界面提示重新登录 [E: packages/core/src/credential.ts:200]。
+- **跨进程互斥刷新 `refresh()`**：
+  - 进程内通过 `pending` Map 共享同一 `Fiber`（包括失败结果）；跨进程通过 `EffectFlock.withLock("credential-refresh:<id>")` 串行化 [E: packages/core/src/credential.ts:159]。
+  - 拿锁后二次读库：若 `stale(current, now)` 已为 `false` 直接返回其他进程刚刷新的值；外部 `refresh` 调用限时 `30 seconds`；写回前再读库确认 `access`/`refresh` 未在期间被改写，防止覆盖新登录 [E: packages/core/src/credential.ts:175]。
+- **失效锁定（`invalidated`）**：`expiring()` 默认提前 5 分钟判定过期（`expires === 0` 表示无到期时间） [E: packages/core/src/credential.ts:34]。刷新被签发方明确拒绝时，调用 `Credential.invalidated` 清空令牌并写入 `metadata.rejected: true`，**保留该账号为选中状态**，避免系统静默切回其他账号导致误计费或越权 [E: packages/core/src/credential.ts:41]。
 
-`Auth.set()` 和 `Auth.remove()` 都会把 provider id 尾部 `/` 去掉后写回 JSON 文件，写文件 mode 是 `0o600`。[E: packages/opencode/src/auth/index.ts:73][E: packages/opencode/src/auth/index.ts:74][E: packages/opencode/src/auth/index.ts:75][E: packages/opencode/src/auth/index.ts:79][E: packages/opencode/src/auth/index.ts:83][E: packages/opencode/src/auth/index.ts:84][E: packages/opencode/src/auth/index.ts:88] `Auth.get()` 只是从 `all()` 结果按 provider key 返回单条 credential。[E: packages/opencode/src/auth/index.ts:69][E: packages/opencode/src/auth/index.ts:70]
+## 2. `Integration.Service`：五种认证方法与 Attempt 状态机
 
-### Console account device-code flow
+`Integration.Service` 为每个 Location 维护插件注册的认证方式与运行时连接状态（`statuses` Map 仅驻留内存，不落库） [E: packages/core/src/integration.ts:329]。
 
-`Account` service 管理 opencode Console account，而不是第三方 provider API key。它的 interface 包含 `active`、`activeOrg`、`list`、`orgsByAccount`、`remove`、`use`、`orgs`、`config`、`token`、`login`、`poll`。[E: packages/opencode/src/account/account.ts:169][E: packages/opencode/src/account/account.ts:170][E: packages/opencode/src/account/account.ts:171][E: packages/opencode/src/account/account.ts:172][E: packages/opencode/src/account/account.ts:173][E: packages/opencode/src/account/account.ts:174][E: packages/opencode/src/account/account.ts:175][E: packages/opencode/src/account/account.ts:176][E: packages/opencode/src/account/account.ts:180][E: packages/opencode/src/account/account.ts:181][E: packages/opencode/src/account/account.ts:182] V1 CLI 默认 Console URL 是 `https://opencode.ai/console`；V2 `OpencodePlugin` 的 `defaultServer` 也是这个 path，不再用 `https://console.opencode.ai`。[E: packages/opencode/src/cli/cmd/account.ts:18][E: packages/core/src/plugin/provider/opencode.ts:16] CLI `openBrowser` 包装 `openUrl`，只打开 http/https。[E: packages/opencode/src/cli/cmd/account.ts:8][E: packages/opencode/src/cli/cmd/account.ts:10][E: packages/core/src/open.ts:5] device code 登录使用 client id `opencode-cli`，`login()` POST `${url}/auth/device/code` 并只提交 `client_id`。[E: packages/opencode/src/account/account.ts:123][E: packages/opencode/src/account/account.ts:137][E: packages/opencode/src/account/account.ts:387][E: packages/opencode/src/account/account.ts:390][E: packages/opencode/src/account/account.ts:392]
+| 方法类型 | 说明 | 落库形态 | 关键行为 |
+|---|---|---|---|
+| `key` | 粘贴 API Key / PAT，可带 `form` | `Credential.Key`（附 `metadata`） | 校验 `answerError(method.form, answer)` 后写入凭证 [E: packages/core/src/integration.ts:843] |
+| `external` | 依赖外部 CLI/环境（如 AWS Profile、Claude Agent） | `Credential.External` | 保存 `methodID` 与表单元数据，不存密钥本体 [E: packages/core/src/integration.ts:875] |
+| `oauth` | 交互式授权（`mode: "auto"` 本地回调或 `"code"` 手动输入） | `Credential.OAuth` | 维护 `attempts` 状态机；支持 `submit(redirect)` 粘贴重定向 URL [E: packages/core/src/integration.ts:627] |
+| `command` | 执行外部命令获取密钥 stdout | `Credential.Key` | 维护 `commandAttempts` 状态机，收集 `stderr` 作为进度/错误文本 [E: packages/core/src/integration.ts:694] |
+| `env` | 读取环境变量列表 `names` | 不落库 | 运行时 `resolve` 直接读取 `process.env[name]` [E: packages/core/src/integration.ts:828] |
 
-`poll()` POST `${url}/auth/device/token`，grant type 是 `urn:ietf:params:oauth:grant-type:device_code`；成功后并发读取 `/api/user` 和 `/api/orgs`，再把 account id、email、server url、access/refresh token、expiry 与选中的 org id 持久化。[E: packages/opencode/src/account/account.ts:419][E: packages/opencode/src/account/account.ts:423][E: packages/opencode/src/account/account.ts:300][E: packages/opencode/src/account/account.ts:287][E: packages/opencode/src/account/account.ts:438][E: packages/opencode/src/account/account.ts:441][E: packages/opencode/src/account/account.ts:444][E: packages/opencode/src/account/account.ts:450][E: packages/opencode/src/account/account.ts:457] `token()` 在 token 过期前 5 分钟就认为需要刷新，并通过 refresh token 再 POST `/auth/device/token` 更新 stored token。[E: packages/opencode/src/account/account.ts:138][E: packages/opencode/src/account/account.ts:141][E: packages/opencode/src/account/account.ts:220][E: packages/opencode/src/account/account.ts:224][E: packages/opencode/src/account/account.ts:238][E: packages/opencode/src/account/account.ts:248][E: packages/opencode/src/account/account.ts:257][E: packages/opencode/src/account/account.ts:259][E: packages/opencode/src/account/account.ts:311][E: packages/opencode/src/account/account.ts:312][E: packages/opencode/src/account/account.ts:269][E: packages/opencode/src/account/account.ts:273]
+- **Attempt 生命周期与惰性清理**：`attemptLifetime` 为 10 分钟，`terminalRetention` 为 1 分钟，`scrubInterval` 为 30 秒；只有存在未清理条目时才唤醒清理协程，空闲 Location 不挂起定时器 [E: packages/core/src/integration.ts:285]。正在落库（`persisting: true`）的 attempt 不可取消、过期或重复认领。
+- **共享登录（`OAuthImplementation.identity`）**：多个 integration 可共享同一个 `identity.integrationID` 下存储的凭证；一旦某 integration 提供了共享登录或被 `editor.identity(id)` 标记，`offered()` 仅对外暴露该共享登录方式（或空列表），避免用户误存无人读取的独立 API key [E: packages/core/src/integration.ts:476]。
+- **远端登出 `remove()`**：若删除的是 OAuth 凭证且实现注册了 `revoke`，先尝试远端吊销（失败仅记 warning），再删本地记录 [E: packages/core/src/integration.ts:886]。
 
-### Plugin provider auth hook
+## 3. `Identity.Service`：命名 OIDC 与 Command 身份
 
-V1 plugin `AuthHook` 绑定一个 provider id，可以有 `loader(auth, provider)`，并暴露 oauth 或 api methods；OAuth method 的 `authorize()` 返回 url/instructions 和 `callback()`，API method 可以直接返回 `{ type: "success", key, provider?, metadata? }`。[E: packages/plugin/src/index.ts:88][E: packages/plugin/src/index.ts:90][E: packages/plugin/src/index.ts:91][E: packages/plugin/src/index.ts:120][E: packages/plugin/src/index.ts:150][E: packages/plugin/src/index.ts:152][E: packages/plugin/src/index.ts:153][E: packages/plugin/src/index.ts:154][E: packages/plugin/src/index.ts:155][E: packages/plugin/src/index.ts:165][E: packages/plugin/src/index.ts:168][E: packages/plugin/src/index.ts:189] `ProviderAuth` service 从 plugin list 中筛出 `x.auth?.provider`，把 hook 按 provider id 存入 state。[E: packages/opencode/src/provider/auth.ts:116][E: packages/opencode/src/provider/auth.ts:120][E: packages/opencode/src/provider/auth.ts:122][E: packages/opencode/src/provider/auth.ts:125]
+`Identity.Service` 支持配置级 `identities` 定义的两类令牌源：
 
-`methods()` 把所有 plugin auth methods 序列化给 API route，返回 provider id 到 method array 的 record；它保留 prompt 的 text/select/when/placeholder/options 等可序列化 metadata，但不返回 function body 或 `validate` 函数。[E: packages/opencode/src/provider/auth.ts:47][E: packages/opencode/src/provider/auth.ts:90][E: packages/opencode/src/provider/auth.ts:131][E: packages/opencode/src/provider/auth.ts:134][E: packages/opencode/src/provider/auth.ts:139][E: packages/opencode/src/provider/auth.ts:145][E: packages/opencode/src/provider/auth.ts:146][E: packages/opencode/src/provider/auth.ts:153][E: packages/opencode/src/provider/auth.ts:154] `authorize(input)` 当前只接受 OAuth method；它按 `providerID` 和 method index 取 hook method、校验 prompts、调用 plugin `authorize()`，把 pending callback 存在内存 state，然后返回 authorization url、method 和 instructions。[E: packages/opencode/src/provider/auth.ts:92][E: packages/opencode/src/provider/auth.ts:163][E: packages/opencode/src/provider/auth.ts:166][E: packages/opencode/src/provider/auth.ts:167][E: packages/opencode/src/provider/auth.ts:168][E: packages/opencode/src/provider/auth.ts:172][E: packages/opencode/src/provider/auth.ts:179][E: packages/opencode/src/provider/auth.ts:180][E: packages/opencode/src/provider/auth.ts:181][E: packages/opencode/src/provider/auth.ts:182][E: packages/opencode/src/provider/auth.ts:183][E: packages/opencode/src/provider/auth.ts:184] `callback()` 根据 pending method 的 callback result 写 `Auth.Info`：带 `key` 的 result 写 api credential，带 `refresh` 的 result 写 oauth credential。[E: packages/opencode/src/provider/auth.ts:188][E: packages/opencode/src/provider/auth.ts:198][E: packages/opencode/src/provider/auth.ts:203][E: packages/opencode/src/provider/auth.ts:204][E: packages/opencode/src/provider/auth.ts:205][E: packages/opencode/src/provider/auth.ts:206][E: packages/opencode/src/provider/auth.ts:207][E: packages/opencode/src/provider/auth.ts:211][E: packages/opencode/src/provider/auth.ts:213][E: packages/opencode/src/provider/auth.ts:214][E: packages/opencode/src/provider/auth.ts:215][E: packages/opencode/src/provider/auth.ts:216][E: packages/opencode/src/provider/auth.ts:217][E: packages/opencode/src/provider/auth.ts:218]
+- **命名空间隔离**：`Identity.integrationID(id)` 固定为 `identity:${id}`，避免名为 `openai` 或 `litellm` 的企业身份与同名 Provider/MCP 凭证冲突 [E: packages/core/src/identity.ts:24]。
+- **占位符与 Bearer 注入**：`referenced()` 解析 header 值中的 `{identity:<id>}`；`requestHeaders()` 在请求头已引用该身份时仅做替换，否则用 `bearer()` 覆盖 `Authorization: Bearer <token>` [E: packages/core/src/identity.ts:99]。
+- **OIDC 身份**：`owns()` 校验凭证的 `methodID === "oidc"`、`issuer`（去尾斜杠）和 `client_id` 均与当前配置匹配，防止更换 issuer 后继续发送旧令牌或旧 refresh token [E: packages/core/src/identity.ts:110]。提前 `REFRESH_AHEAD = 30s` 续期（支持 `token: "id"` 时单独检查 JWT `exp` 声明）；遇到 `IdentityOidc.RefreshRejected` 时调用 `Credential.invalidated` 置为失效 [E: packages/core/src/identity.ts:238]。
+- **Command 身份**：通过 `AppProcess.run` 执行 `[program, ...args]`（超时 `60s`，最大输出 `1 MiB`），解析纯文本令牌或 `{ token, expires_at }` JSON（支持 ISO 8601 或 Unix 秒），无 `expires_at` 时默认缓存 `COMMAND_TTL = 5m`，并用 `KeyedMutex` 按身份 ID 串行防击穿 [E: packages/core/src/identity.ts:277]。报错时绝不回显 stdout，仅报告退出码，防止泄漏密钥。
 
-### Azure Microsoft Entra ID (Azure CLI)
+## 4. `ConsoleAccess`：OpenCode Console 访问辅助
 
-`AzureAuthPlugin` 只挂 `auth` hook，oauth method label 是 `Microsoft Entra ID (Azure CLI)`，不再是 API key stub，也没有 `provider.models` / `azureProfile.json` / `az cognitiveservices account list` / `account deployment list`。[E: packages/opencode/src/plugin/azure.ts:20][E: packages/opencode/src/plugin/azure.ts:55][E: packages/opencode/src/plugin/azure.ts:80][E: packages/opencode/src/plugin/azure.ts:81] 启动时 `which("az")` 判断 Azure CLI 是否安装；未安装则从 methods 滤掉 oauth，只留 API key。[E: packages/opencode/src/plugin/azure.ts:21][E: packages/opencode/src/plugin/azure.ts:107]
+- 默认服务地址为 `https://opencode.ai/console`；`server()` 自动把 2026 年 8 月前保存的旧域名 `https://console.opencode.ai` 重写到默认地址，避免历史用户被迫重新登录 [E: packages/core/src/console-access.ts:7]。
+- `headers()` 生成 `authorization: Bearer <token>` 并在存在 `metadata.orgID` 时附带 `x-org-id` [E: packages/core/src/console-access.ts:18]。
+- `request()` 通过 `HttpClient.withScope(http)` 发送请求（`Uint8Array` 以 `application/octet-stream` 上传，对象以 JSON 发送），确保未读取 body 的响应随调用方 Scope 释放 [E: packages/core/src/console-access.ts:30]。
 
-token 通过 `az account get-access-token --scope <scope> --output json` 取得，缓存在 process 内 Map，过期前 60s 刷新。[E: packages/opencode/src/plugin/azure.ts:10][E: packages/opencode/src/plugin/azure.ts:33][E: packages/opencode/src/plugin/azure.ts:36] scope 默认 `https://cognitiveservices.azure.com/.default`；hostname 以 `.services.ai.azure.com` 结尾且 path 不以 `/models` 开头时改用 AI Foundry `https://ai.azure.com/.default`。[E: packages/opencode/src/plugin/azure.ts:8][E: packages/opencode/src/plugin/azure.ts:9][E: packages/opencode/src/plugin/azure.ts:118][E: packages/opencode/src/plugin/azure.ts:119]
+## 5. CLI `opencode auth` 处理器
 
-authorize 不打开 browser：instructions 是先 `az login`，callback 用 Cognitive Services scope 探活 token，成功后写入 dummy OAuth key，并把 Azure resource name 存进 `accountId`。resource name 来自 text prompt `resourceName` 或 `AZURE_RESOURCE_NAME`。[E: packages/opencode/src/plugin/azure.ts:86][E: packages/opencode/src/plugin/azure.ts:89][E: packages/opencode/src/plugin/azure.ts:92][E: packages/opencode/src/plugin/azure.ts:95][E: packages/opencode/src/plugin/azure.ts:98] V1 Azure custom loader 在 oauth 时读 `auth.accountId` 当 resource。[E: packages/opencode/src/provider/provider.ts:253]
+位于 `packages/cli/src/commands/handlers/auth/`，通过 `OpenCode.make` 连接本地或远程 server 调用 `integration` 与 `credential` HttpApi：
 
-### OpenAI ChatGPT / Codex OAuth
-
-`CodexAuthPlugin` 的 oauth loader 在 rewrite 到 Codex endpoint 时，从 access JWT 抽 `chatgpt_compute_residency`（含 `https://api.openai.com/auth` 嵌套），忽略 `no_constraint`，写成 header `x-openai-internal-codex-residency`。不读 `chatgpt_data_residency`。[E: packages/opencode/src/plugin/openai/codex.ts:80][E: packages/opencode/src/plugin/openai/codex.ts:83][E: packages/opencode/src/plugin/openai/codex.ts:84][E: packages/opencode/src/plugin/openai/codex.ts:422][E: packages/opencode/src/plugin/openai/codex.ts:426]
-
-ChatGPT 订阅模型过滤用 `/^gpt-(\d+)(?:\.(\d+))?/`，整数版本合法（缺省 minor=0）；比较 `major > 5 || (major === 5 && minor > 4)`。`gpt-5.6` 在 regex 前单独 DISALLOW。`ALLOWED_MODELS` 含 `gpt-5.4`、`gpt-5.3-codex-spark`、`gpt-6-sol`、`gpt-6-luna`。[E: packages/opencode/src/plugin/openai/codex.ts:15][E: packages/opencode/src/plugin/openai/codex.ts:299][E: packages/opencode/src/plugin/openai/codex.ts:300][E: packages/opencode/src/plugin/openai/codex.ts:304] 通过过滤后，id 含 `gpt-5.5` 或 `gpt-5.6` 的限额同为 context 400k / input 272k / output 128k。[E: packages/opencode/src/plugin/openai/codex.ts:316][E: packages/opencode/src/plugin/openai/codex.ts:318]
-
-oversized websocket close 1009（`MESSAGE_TOO_BIG_CLOSE_CODE`）会立刻把该 session 标 `fallback`，不走 `recordStreamFailure` 计数。[E: packages/opencode/src/plugin/openai/ws.ts:12][E: packages/opencode/src/plugin/openai/ws-pool.ts:116][E: packages/opencode/src/plugin/openai/ws-pool.ts:117]
-
-DigitalOcean OAuth `authorize` 同样 `openUrl(url)`，不直接 import `open`。[E: packages/opencode/src/plugin/digitalocean.ts:6][E: packages/opencode/src/plugin/digitalocean.ts:282][E: packages/core/src/open.ts:5]
-
-## V2
-
-### Credential durable model
-
-V2 secret payload 是 `Credential.Value` union：OAuth value 包含 `methodID/refresh/access/expires/metadata`，Key value 包含 `key/metadata`。[E: packages/schema/src/credential.ts:16][E: packages/schema/src/credential.ts:18][E: packages/schema/src/credential.ts:19][E: packages/schema/src/credential.ts:20][E: packages/schema/src/credential.ts:21][E: packages/schema/src/credential.ts:22][E: packages/schema/src/credential.ts:26][E: packages/schema/src/credential.ts:28][E: packages/schema/src/credential.ts:29][E: packages/schema/src/credential.ts:32] Core `Credential.Info` 是 stored credential record，包含 `id/integrationID/label/value`。[E: packages/core/src/credential.ts:23][E: packages/core/src/credential.ts:24][E: packages/core/src/credential.ts:25][E: packages/core/src/credential.ts:26][E: packages/core/src/credential.ts:27]
-
-SQL `credential` 表的新读写字段是 `id`、`integration_id`、`label`、JSON `value` 和 timestamps；`connector_id`、`method_id`、`active` 仍作为 compatibility columns 留在 schema 中，但 current service 解码时要求 `integration_id` 并只投影 `id/integrationID/label/value`。[E: packages/core/src/credential/sql.ts:5][E: packages/core/src/credential/sql.ts:6][E: packages/core/src/credential/sql.ts:7][E: packages/core/src/credential/sql.ts:8][E: packages/core/src/credential/sql.ts:9][E: packages/core/src/credential/sql.ts:10][E: packages/core/src/credential/sql.ts:11][E: packages/core/src/credential/sql.ts:12][E: packages/core/src/credential/sql.ts:13][E: packages/core/src/credential.ts:56][E: packages/core/src/credential.ts:57][E: packages/core/src/credential.ts:58][E: packages/core/src/credential.ts:59][E: packages/core/src/credential.ts:60][E: packages/core/src/credential.ts:61][E: packages/core/src/credential.ts:62]
-
-`Credential.create()` 是 replacement-by-integration：生成新 `cred_` id，在 transaction 中删除同 `integration_id` 的旧 rows，再插入新 row；`Credential.remove()` 只按 credential id 删除，不再选择 replacement active row。[E: packages/schema/src/credential.ts:9][E: packages/schema/src/credential.ts:11][E: packages/core/src/credential.ts:94][E: packages/core/src/credential.ts:96][E: packages/core/src/credential.ts:101][E: packages/core/src/credential.ts:105][E: packages/core/src/credential.ts:106][E: packages/core/src/credential.ts:109][E: packages/core/src/credential.ts:111][E: packages/core/src/credential.ts:112][E: packages/core/src/credential.ts:113][E: packages/core/src/credential.ts:114][E: packages/core/src/credential.ts:131][E: packages/core/src/credential.ts:132]
-
-### Integration registry
-
-V2 `Integration` 是 local authentication/integration registry：method union 包含 OAuth/key/env，`Integration.Info` 暴露 id/name/methods/connections，connection union 是 credential connection 或 env connection。[E: packages/schema/src/integration.ts:51][E: packages/schema/src/integration.ts:52][E: packages/schema/src/integration.ts:59][E: packages/schema/src/integration.ts:60][E: packages/schema/src/integration.ts:65][E: packages/schema/src/integration.ts:66][E: packages/schema/src/integration.ts:71][E: packages/schema/src/integration.ts:95][E: packages/schema/src/integration.ts:96][E: packages/schema/src/integration.ts:97][E: packages/schema/src/integration.ts:98][E: packages/schema/src/integration.ts:99][E: packages/schema/src/connection.ts:7][E: packages/schema/src/connection.ts:14][E: packages/schema/src/connection.ts:19]
-
-`connection.key()` 只要求 integration 有 key method，然后把输入 secret 存成 `Credential.Key`；`connection.oauth()` 创建 stateful OAuth attempt，成功 settle 后通过 `Credential.create()` 写 credential。[E: packages/core/src/integration.ts:404][E: packages/core/src/integration.ts:408][E: packages/core/src/integration.ts:410][E: packages/core/src/integration.ts:413][E: packages/core/src/integration.ts:418][E: packages/core/src/integration.ts:428][E: packages/core/src/integration.ts:431][E: packages/core/src/integration.ts:450][E: packages/core/src/integration.ts:322][E: packages/core/src/integration.ts:335]
-
-## V1/V2 对照
-
-| 维度 | V1 | V2 |
+| 文件 | 职责 | 关键细节 |
 |---|---|---|
-| provider key storage | `data/auth.json`，schema 是 `oauth`/`api`/`wellknown`。[E: packages/opencode/src/auth/index.ts:10][E: packages/opencode/src/auth/index.ts:35] | SQLite `credential` table，stored value 是 `oauth`/`key`。[E: packages/core/src/credential/sql.ts:5][E: packages/core/src/credential/sql.ts:9][E: packages/schema/src/credential.ts:32] |
-| third-party auth surface | plugin `auth` hook 经 `ProviderAuth.authorize()` / `ProviderAuth.callback()` 间接写 `Auth`。[E: packages/opencode/src/provider/auth.ts:163][E: packages/opencode/src/provider/auth.ts:181][E: packages/opencode/src/provider/auth.ts:188][E: packages/opencode/src/provider/auth.ts:213] | `Integration` key/OAuth connection flow 经 `Credential.create()` 写 durable credential。[E: packages/core/src/integration.ts:410][E: packages/core/src/integration.ts:335] |
-| account login | `Account` 是 opencode Console device-code account，不是 provider API key；默认 URL 是 `https://opencode.ai/console`。[E: packages/opencode/src/account/account.ts:387][E: packages/opencode/src/account/account.ts:419][E: packages/opencode/src/cli/cmd/account.ts:18] | V2 `Credential` schema 不包含 Console account flow；它只存 integration credentials。V2 `defaultServer` 同样是 `https://opencode.ai/console`。[E: packages/core/src/credential.ts:23][E: packages/core/src/credential.ts:25][E: packages/core/src/plugin/provider/opencode.ts:16] |
-| naming trap | V1 没有 `Integration.Service`。 | HEAD 使用 `Integration.Service`，不是旧 `Connector.Service`；`Integration.list()` 和 `Integration.connection.active()` 会投影 credential/env connections。[E: packages/core/src/integration.ts:196][E: packages/core/src/integration.ts:374][E: packages/core/src/integration.ts:381][E: packages/core/src/integration.ts:288][E: packages/core/src/integration.ts:300] |
+| `shared.ts` | 客户端初始化、加载 integration、目标解析 | `loadIntegrations` 先等待 `waitForPlugins`，并把 `opencode-go` 置顶排序 [E: packages/cli/src/commands/handlers/auth/shared.ts:19] |
+| `login.ts` | 交互/非交互连接 integration | 支持传入 HTTP(S) URL 自动触发 `wellknown.add` 发现；交互菜单按 `opencode-go`、`opencode`、`google-ai-plan`、`openai`、`anthropic`、`claude-agent`、`github-copilot`、`google` 优先级排列（MCP 源优先）；`opencode-go` 仅对已保存 Go 密钥的用户展示 [E: packages/cli/src/commands/handlers/auth/login.ts:78] |
+| `logout.ts` | 登出并吊销凭证 | 在删除前等待 `Global.Path.config` Location 的插件就绪，以便 OAuth 实现能执行远端 `revoke` [E: packages/cli/src/commands/handlers/auth/logout.ts:35] |
+| `switch.ts` | 切换活跃账号 | 调用 `client.credential.activate` [E: packages/cli/src/commands/handlers/auth/switch.ts:34] |
+| `list.ts` | 列出已认证 integration 与环境来源 | 支持 `--format json`；文本输出区分 `stored` 与 `environment` [E: packages/cli/src/commands/handlers/auth/list.ts:22] |
+| `export.ts` | 导出凭证 JSON | 含敏感密钥，stdout 为 TTY 时向 stderr 输出警告；支持按目标筛选 [E: packages/cli/src/commands/handlers/auth/export.ts:18] |
+| `import.ts` | 从 stdin 批量导入凭证 | 使用 `CredentialLegacy` 兼容解码，跳过冲突项 |
+| `form.ts` | 渲染认证表单与 `--answer key=value` 解析 | 校验未知字段、未激活条件字段与值格式 [E: packages/cli/src/commands/handlers/auth/form.ts:18] |
+| `account.ts` | 交互式选择 integration 与凭证 | 仅列出包含 `type === "credential"` 的 integration |
 
 ## Sources
 
-- packages/opencode/src/auth/index.ts
-- packages/opencode/src/account/account.ts
-- packages/opencode/src/cli/cmd/account.ts
-- packages/core/src/open.ts
-- packages/opencode/src/provider/auth.ts
-- packages/opencode/src/provider/provider.ts
-- packages/opencode/src/plugin/azure.ts
-- packages/opencode/src/plugin/openai/codex.ts
-- packages/opencode/src/plugin/openai/ws.ts
-- packages/opencode/src/plugin/openai/ws-pool.ts
-- packages/opencode/src/plugin/digitalocean.ts
-- packages/plugin/src/index.ts
-- packages/core/src/plugin/provider/opencode.ts
-- packages/core/src/credential.ts
-- packages/core/src/credential/sql.ts
-- packages/core/src/integration.ts
-- packages/core/src/integration/connection.ts
-- packages/schema/src/credential.ts
-- packages/schema/src/integration.ts
-- packages/schema/src/connection.ts
+- `packages/core/src/credential.ts`
+- `packages/core/src/integration.ts`
+- `packages/core/src/identity.ts`
+- `packages/core/src/console-access.ts`
+- `packages/cli/src/commands/handlers/auth/account.ts`
+- `packages/cli/src/commands/handlers/auth/export.ts`
+- `packages/cli/src/commands/handlers/auth/form.ts`
+- `packages/cli/src/commands/handlers/auth/import.ts`
+- `packages/cli/src/commands/handlers/auth/list.ts`
+- `packages/cli/src/commands/handlers/auth/login.ts`
+- `packages/cli/src/commands/handlers/auth/logout.ts`
+- `packages/cli/src/commands/handlers/auth/shared.ts`
+- `packages/cli/src/commands/handlers/auth/switch.ts`
 
 ## 相关
 
-- [Auth subsystem](../../subsystems/model-layer/auth.md)
-- [V2 credential model](../../subsystems/model-layer/credential-v2.md)
-- [V2 integration subsystem](../../subsystems/integrations/integration-v2.md)
-- [Auth combinators](../../reference/auth-combinators.md)
+- [Provider 与模型解析管线](resolution.md) (`provider.resolution`)
+- [Credential V2 子系统](../../subsystems/model-layer/credential-v2.md) (`model-layer.credential-v2`)
+- [Integration V2 子系统](../../subsystems/integrations/integration-v2.md) (`integrations.integration-v2`)
+- [Auth 原语与流程](../../subsystems/model-layer/auth.md) (`model-layer.auth`)
+- [CLI 命令目录](../cli/commands.md) (`cli.commands`)

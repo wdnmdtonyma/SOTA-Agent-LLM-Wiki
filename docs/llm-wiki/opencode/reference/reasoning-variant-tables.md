@@ -1,126 +1,151 @@
 ---
 id: ref.reasoning-variant-tables
-title: Reasoning Variant Tables
-kind: reference
+title: 推理变体表与 Effort 更新机制
+kind: catalog
 tier: T3
-v: v1
+v: v2
 source:
-  - packages/opencode/src/provider/transform.ts
-  - packages/opencode/src/provider/provider.ts
-  - packages/core/src/models-dev.ts
-  - packages/opencode/test/provider/transform.test.ts
-status: verified
-updated: 7945de2089
-evidence: explicit
+  - packages/core/src/variant.ts
+  - packages/ai/src/effort-updates.ts
+  - packages/ai/src/protocols/anthropic-messages.ts
+  - packages/ai/src/protocols/openai-responses.ts
+  - packages/ai/src/protocols/open-responses.ts
+  - packages/ai/src/schema/options.ts
 symbols:
-  - ProviderTransform.variants
-  - ProviderTransform.reasoningVariants
-  - openaiReasoningEfforts
-  - googleThinkingVariants
-  - reasoningEffort
-  - options
-  - smallOptions
+  - Variant.supports
+  - Variant.resolve
+  - Variant.persistent
+  - effortUpdate
+  - stripEffortUpdates
+  - applyEffortUpdates
+  - resolveEffortUpdates
+  - ReasoningEfforts
 related:
-  - model-layer.provider-transforms
+  - session-v2.model-resolution
+  - model-layer.llm-protocols
+  - model-layer.model-catalog-v2
+  - ref.llm-protocol-catalog
+  - ref.llm-provider-facade-catalog
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-# Reasoning Variant Tables
+> OpenCode 2.x 在 `packages/core/src/variant.ts` 中依据模型的 `package`、`api`、`providerID` 与 models.dev v2 `capabilities.reasoning` 控件推导推理变体（effort/toggle/budget_tokens），并通过 `packages/ai/src/effort-updates.ts` 在支持原生轮次级 effort 更新的协议（Anthropic Messages、OpenAI Responses、Open Responses）上冻结顶层 effort 以保护提示词缓存。
 
-本节点只描述 V1 `packages/opencode/src/provider/transform.ts` 的 reasoning variants。Provider registry 从 models.dev 构建 model 时,Cloudflare AI Gateway 会先把 `openai/*` / `anthropic/*` 映成 native npm,再调用 `ProviderTransform.reasoningVariants(model, base)`;只有它返回 `undefined` 时才回退 `ProviderTransform.variants(base)`。[E: packages/opencode/src/provider/provider.ts:1309] [E: packages/opencode/src/provider/provider.ts:1311] [E: packages/opencode/src/provider/provider.ts:1365] config model variants 会 merge 并可通过 `disabled` 删除具体 variant。
+## 能回答的问题
 
-## Models.dev Reasoning Options
+- `Variant.supports()` 与 `Variant.resolve()` 如何将 `effort`/`toggle`/`budget_tokens` 三类声明合成为去重变体列表？
+- 10 条默认 `API_PROTOCOLS`、26 条 `PROVIDER_API_PROTOCOLS` 覆写、2 条 `PACKAGE_OVERRIDES` 和 AI SDK 协议映射各输出什么 `settings`/`body`？
+- `Variant.persistent()` 变体对应什么参数？
+- `effort-updates.ts` 如何决定保留或剥离 `Message.effort(...)` 系统标记，哪些模型默认启用 `supportsEffortUpdates`？
 
-`reasoning_options` 是 optional array:可声明 `effort` 与可用 string/null values、`toggle`,或带 optional min/max 的 `budget_tokens`。[E: packages/core/src/models-dev.ts:52] [E: packages/core/src/models-dev.ts:54] [E: packages/core/src/models-dev.ts:55] [E: packages/core/src/models-dev.ts:58] [E: packages/core/src/models-dev.ts:61] [E: packages/core/src/models-dev.ts:62] [E: packages/core/src/models-dev.ts:63] [E: packages/core/src/models-dev.ts:76]
+## 1. 通用变体解析与常量（`packages/core/src/variant.ts`）
 
-| Catalog option | Variant 翻译 |
-| --- | --- |
-| `effort` | 每个 string 值成为同名 variant;`null` 成为 `none`。`reasoningEffort()` 再按 npm package 输出 `reasoning.effort`、`thinkingConfig`、`reasoningConfig`、`reasoningEffort` 或 provider 特有 shape;不支持的组合被丢弃。`@ai-sdk/openai-compatible`、`@ai-sdk/xai`、`@ai-sdk/mistral`、`@ai-sdk/groq`、`@ai-sdk/cerebras`、`@ai-sdk/deepinfra`、`@ai-sdk/togetherai`、`venice-ai-sdk-provider`、`ai-gateway-provider` 与 `merge-gateway-ai-sdk-provider` 都属于 `{ reasoningEffort: effort }` pass-through 组。[E: packages/opencode/src/provider/transform.ts:1717] [E: packages/opencode/src/provider/transform.ts:1722] [E: packages/opencode/src/provider/transform.ts:1743] [E: packages/opencode/src/provider/transform.ts:1829] [E: packages/opencode/src/provider/transform.ts:1839] `gitlab-ai-provider` 另按 `model.family` 分流:以 `gpt` 开头写成 `{ reasoningEffort }`,以 `claude` 开头写成 `{ thinking: { type: "adaptive", effort } }`,其它 family 丢弃。[E: packages/opencode/src/provider/transform.ts:1840] [E: packages/opencode/src/provider/transform.ts:1841] [E: packages/opencode/src/provider/transform.ts:1842] [E: packages/opencode/src/provider/transform.ts:1843] |
-| `toggle` | Alibaba 生成 `none/high` 的 `enableThinking`;Cohere 生成 disabled/enabled `thinking`;其他 npm package 得到空 mapping,由 `nonEmptyVariants()` 转成 `undefined` 并让 registry 回退 heuristic。[E: packages/opencode/src/provider/transform.ts:1717] [E: packages/opencode/src/provider/transform.ts:1725] [E: packages/opencode/src/provider/transform.ts:1764] [E: packages/opencode/src/provider/transform.ts:1768] [E: packages/opencode/src/provider/transform.ts:1769] [E: packages/opencode/src/provider/transform.ts:1771] [E: packages/opencode/src/provider/transform.ts:1774] [E: packages/opencode/src/provider/transform.ts:1776] |
-| `budget_tokens` | 生成 `high/max`;最大值同时被 catalog max、model output limit - 1 与 31999 限制,`high` 默认约为上限一半且不低于 min。之后 `reasoningBudget()` 按 provider 翻译 budget shape;若两个 budget 都无可用映射且同批也没有可用 toggle mapping,`nonEmptyVariants()` 才会返回 `undefined` 并回退 heuristic。[E: packages/opencode/src/provider/transform.ts:1726] [E: packages/opencode/src/provider/transform.ts:1729] [E: packages/opencode/src/provider/transform.ts:1749] [E: packages/opencode/src/provider/transform.ts:1750] [E: packages/opencode/src/provider/transform.ts:1752] [E: packages/opencode/src/provider/transform.ts:1758] [E: packages/opencode/src/provider/transform.ts:1764] |
+- `ReasoningEfforts` 枚举：`["none", "minimal", "low", "medium", "high", "xhigh", "max"]` [E: packages/ai/src/schema/options.ts:321]。
+- `Variant.supports(reasoning)` 将 models.dev v2 的 `ConfigProvider.Reasoning` 拆成 `toggle`、`effort`（过滤 `"default"`）和 `budget_tokens` [E: packages/core/src/variant.ts:15]。
+- `Variant.resolve(model, supports)` 按 `effort > budget_tokens > toggle` 选择主变体，并把 `toggle` 产出的 `id: "none"` 前置合并再按 `id` 去重 [E: packages/core/src/variant.ts:31]。
+- 常用常量 [E: packages/core/src/variant.ts:44]：
+  - `EFFORTS = ["low", "medium", "high"]`
+  - `ENCRYPTED_REASONING = ["reasoning.encrypted_content"]`
+  - `ADAPTIVE_THINKING = { type: "adaptive", display: "summarized" }`
+  - `ANTHROPIC_OUTPUT_TOKEN_MAX = 32_000`
+  - `ALIBABA_THINKING_BUDGET_MAX = 64_000`
+- `budgets()` 规则：`maximum = min(support.max ?? ceiling - 1, model.limit.output - 1, ceiling - 1)`，`high = clamp(floor((maximum + 1) / 2), support.min ?? 0, maximum)`，产出 `high` 与 `max` 两个变体 [E: packages/core/src/variant.ts:71]。
+- `Variant.persistent()`：`{ id: "persistent", settings: { reasoningEffort: "disabled", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } }` [E: packages/core/src/variant.ts:123]。
+- `protocolFor(specifier)` 查表优先级：`PACKAGE_OVERRIDES` → `PROVIDER_API_PROTOCOLS["${provider}:${api}"]` → `API_PROTOCOLS[api]` → `AISDK_PROTOCOLS` [E: packages/core/src/variant.ts:656]。
 
-`reasoning_options` 字段缺失返回 `undefined`,让 registry 使用 heuristic;显式空数组则返回 `{}` 并抑制 heuristic。[E: packages/opencode/src/provider/transform.ts:1717] [E: packages/opencode/src/provider/transform.ts:1718] [E: packages/opencode/src/provider/transform.ts:1719]
+## 2. 默认 `API_PROTOCOLS`（10 项）
 
-## Base Effort Sets
+定义位于 [E: packages/core/src/variant.ts:594]：
 
-| Symbol | Values | 语义 |
-| --- | --- | --- |
-| `WIDELY_SUPPORTED_EFFORTS` | `low`, `medium`, `high` | 多数 provider 分支的基础 effort set。[E: packages/opencode/src/provider/transform.ts:576] |
-| `OPENAI_EFFORTS` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` | OpenAI-compatible fallback effort set。[E: packages/opencode/src/provider/transform.ts:577] |
-| `OPENAI_GPT5_1_EFFORTS` | `none`, `low`, `medium`, `high` | versioned gpt-5.1 effort set。[E: packages/opencode/src/provider/transform.ts:578] |
-| `OPENAI_GPT5_2_PLUS_EFFORTS` | gpt-5.1 set plus `xhigh` | versioned gpt-5.2+ effort set。[E: packages/opencode/src/provider/transform.ts:579] |
-| `OPENAI_GPT5_PRO_EFFORTS` | `high` | unversioned/pro GPT-5 pro default。[E: packages/opencode/src/provider/transform.ts:580] |
-| `OPENAI_GPT5_PRO_2_PLUS_EFFORTS` | `medium`, `high`, `xhigh` | versioned GPT-5 pro 2+ effort set。[E: packages/opencode/src/provider/transform.ts:581] |
-| `OPENAI_GPT5_CHAT_EFFORTS` | `medium` | versioned gpt-5 chat effort set。[E: packages/opencode/src/provider/transform.ts:582] |
-| `OPENAI_GPT5_CODEX_XHIGH_EFFORTS` | `low`, `medium`, `high`, `xhigh` | Codex max/version 2+ effort set。[E: packages/opencode/src/provider/transform.ts:583] |
-| `OPENAI_GPT5_CODEX_3_PLUS_EFFORTS` | `none`, `low`, `medium`, `high`, `xhigh` | Codex version 3+ effort set。[E: packages/opencode/src/provider/transform.ts:584] |
+| API 名称 | 实现函数 | `effort` 默认 / 映射 | `toggle` 映射 | `budget_tokens` 映射 |
+|---|---|---|---|---|
+| `chat-completions` | `openaiChat` | `["low","medium","high"]` → `settings.reasoningEffort` | — | — |
+| `responses` | `openaiResponses` | `["none","minimal","low","medium","high","xhigh"]` → `reasoningEffort` + `reasoningSummary: "auto"` + `include: ["reasoning.encrypted_content"]`（`"disabled"` → `persistent()`） | — | — |
+| `messages` | `anthropicMessages` | Claude 3.7 / 4.0–4.5（不含 Opus 4.5）退回 `budget_tokens(min: 1024)`；Opus 4.5 用 `manualThinking`（≤16k）；其余默认 4.6 用 `[low,medium,high,max]`、其他用 `[low,medium,high,xhigh,max]` + `ADAPTIVE_THINKING`；`fable`/`mythos` 过滤 `"none"` | `thinking.type: "disabled"` / `ADAPTIVE_THINKING`（或 `manualThinking`） | ceiling `32_000` |
+| `generate-content` | `gemini` | `settings.thinkingConfig: { includeThoughts: true, thinkingLevel }` | `off`: `{ includeThoughts: false, thinkingBudget: 0 }`; `on`: `{ includeThoughts: true, thinkingBudget: -1 }` | `thinkingBudget: tokens` |
+| `google-images` | `gemini` | 同 `generate-content` | 同 `generate-content` | 同 `generate-content` |
+| `interactions` | `googleInteractions` | `settings: { thinkingLevel, thinkingSummaries: "auto" }` | 仅纯 toggle 时：`minimal` / `high` + `thinkingSummaries: "auto"` | — |
+| `interactions-images` | `googleInteractionsImages` | `settings.generation_config.thinking_level` | 仅纯 toggle 时：`minimal` / `high` | — |
+| `mistral-chat` | `openaiChat` | 同 `chat-completions` | — | — |
+| `converse` | `bedrockConverse` | 写 `body.additionalModelRequestFields`：Claude 用 `output_config.effort`（非 manual 加 `ADAPTIVE_THINKING`）；`openai.gpt-oss` 用 `reasoning_effort`；`openai.`/`xai.` 用 `reasoning.effort`；其余用 `reasoningConfig: { type: "enabled", maxReasoningEffort }` | Claude: `thinking`; 其余: `reasoningConfig` | Claude ceiling `32_000`（typed `settings.thinking`）；其余 `reasoningConfig.budgetTokens` |
+| `cohere-chat` | `cohere` | — | `thinking.type: "disabled" / "enabled"` | `thinking: { type: "enabled", tokenBudget }` |
 
-For the generic release-date fallback inside `openaiReasoningEfforts`, OpenAI `none` effort is added when release date is at least `2025-11-13`, and `xhigh` is added when release date is at least `2025-12-04`; family-specific helpers such as versioned GPT-5 and Codex run before that fallback and may expose `none` or `xhigh` independently。[E: packages/opencode/src/provider/transform.ts:584] [E: packages/opencode/src/provider/transform.ts:589] [E: packages/opencode/src/provider/transform.ts:635] [E: packages/opencode/src/provider/transform.ts:641] [E: packages/opencode/src/provider/transform.ts:642]
+## 3. `PROVIDER_API_PROTOCOLS` 覆写（26 项）
 
-## OpenAI Family Helpers
+定义位于 [E: packages/core/src/variant.ts:608]：
 
-| Helper | Match | Result |
-| --- | --- | --- |
-| `GPT5_FAMILY_RE` | gpt-5 family anchored at string start or `/`。[E: packages/opencode/src/provider/transform.ts:592] | 以行首或 `/` 锚定 `gpt-5`，其后必须是 `.`、`-` 或结尾，从而排除 `gpt-50` / `gpt-5o`。`/` 是前缀分隔，不是 `gpt-5` 的后缀。[E: packages/opencode/src/provider/transform.ts:592] |
-| `versionedGpt5ReasoningEfforts` | versioned GPT-5 model IDs; versioned pro first。[E: packages/opencode/src/provider/transform.ts:603] [E: packages/opencode/src/provider/transform.ts:603] | pro 2+ gets pro 2+ set; version 1 gets gpt-5.1 set; version >=2 gets gpt-5.2+ set。 |
-| `gpt5CodexReasoningEfforts` | gpt-5 family plus `codex`。[E: packages/opencode/src/provider/transform.ts:611] [E: packages/opencode/src/provider/transform.ts:611] | version >=3 gets none+xhigh set; codex-max/version >=2 gets xhigh set; older codex gets low/medium/high。 |
-| `gpt5ChatReasoningEfforts` | gpt-5 family plus `-chat`。[E: packages/opencode/src/provider/transform.ts:619] [E: packages/opencode/src/provider/transform.ts:619] | unversioned chat returns empty variants; versioned chat returns `medium`。 |
-| `openaiReasoningEfforts` | OpenAI native release-date-aware helper。[E: packages/opencode/src/provider/transform.ts:630] [E: packages/opencode/src/provider/transform.ts:641] | deep-research fixed medium; chat/pro/codex/versioned rules precede release-date additions。 |
-| `openaiCompatibleReasoningEfforts` | OpenAI-compatible ID helper。[E: packages/opencode/src/provider/transform.ts:646] [E: packages/opencode/src/provider/transform.ts:651] | chat/pro/codex/versioned rules, else full `OPENAI_EFFORTS`。 |
+| `${provider}:${api}` | 协议函数 | 与默认方言的关键差异 |
+|---|---|---|
+| `alibaba:chat-completions` | `alibabaChat` | `-thinking`/`qwq`/`deepseek-r1`/`minimax-m2` 默认空；`glm`/`deepseek` 默认 `["high","max"]`，其余 `["low","medium","xhigh"]`；写 `settings.enableThinking` + `reasoningEffort`；budget 上限 `64_000` |
+| `alibaba:messages` | `alibabaMessages` | `none` → `thinking.disabled`；否则 `thinking.enabled` + `effort`；budget 上限 `64_000` |
+| `baseten:chat-completions` | `basetenChat` | `reasoningEffort` + `glm-5.2` 附 `chat_template_args.enable_thinking` + `deepseek-v4-pro-0813` 附 `body.thinking.type: "enabled"` |
+| `cloudflare-ai-gateway:chat-completions` | `cloudflareAIGateway` | `openai/` 转 `openaiResponses`；`anthropic/` 转 `anthropicMessages`；其余 `openaiChat` |
+| `cloudflare-workers-ai:chat-completions` | `workersAIChat` | `none` 与 toggle 同时写 `chat_template_kwargs: { enable_thinking, thinking }` |
+| `deepinfra:chat-completions` | `deepinfraChat` | `kimi-k2.7-code` 返回空；toggle 写 `body.reasoning.enabled` |
+| `deepseek:chat-completions` | `deepseekChat` | 默认 `["low","high","max"]`，`none` → `body.thinking.type: "disabled"`，其余带 `reasoningEffort` + `body.thinking.type: "enabled"` |
+| `digitalocean:responses` | `openResponses` | 默认仅 `["low","medium","high"]` |
+| `google-vertex:chat-completions` | `vertexChat` | toggle 通过 `chat_template_kwargs`：DeepSeek 用 `thinking`，GLM/Gemma 用 `enable_thinking` |
+| `google-vertex:responses` | `openResponses` | 默认 `["low","medium","high"]` |
+| `minimax:messages` | `minimaxMessages` | `minimax-m2` 返回空；其余仅 toggle `thinking: disabled / adaptive` |
+| `moonshotai:chat-completions` | `moonshotChat` | `k2-thinking`/`k2.7-code` 空；`k2.5`/`k2.6` 仅 toggle `thinking`；其余 `["low","high","max"]` |
+| `moonshotai:messages` | `moonshotMessages` | `kimi-k2` 空；其余 `["low","high","max"]` → `settings.effort` |
+| `openai-compatible:chat-completions` | `openaiCompatible` | `providerID === "nvidia"` 转 `nvidiaChat`（覆盖 DeepSeek-v4、Kimi-k2.6/k3、MiniMax-m3、GLM、Qwen/Gemma/Nemotron），否则 `openaiChat` |
+| `openai-compatible:responses` | `openResponses` | 默认 `["low","medium","high"]` |
+| `openrouter:chat-completions` | `openrouter` | `settings.reasoning: { effort }` / `{ enabled }` / `{ max_tokens }` |
+| `openrouter:responses` | `openrouter` | 同 `openrouter` |
+| `venice:chat-completions` | `veniceChat` | effort 写 `reasoningEffort`；toggle 写 `settings.reasoning.enabled` |
+| `venice:responses` | `openResponses` | 默认 `["low","medium","high"]` |
+| `vercel-ai-gateway:chat-completions` | `vercelChat` | toggle 为 `disabled`/`adaptive`；`alibaba/` budget 上限 `64_000` |
+| `vercel-ai-gateway:messages` | `vercelMessages` | `anthropic/` 转 `anthropicMessages`，其余 `vercelChat` |
+| `vercel-ai-gateway:responses` | `vercelResponses` | `openai/gpt-` 转 `openaiResponses`，其余 `openResponses` |
+| `xai:responses` | `openResponses` | 默认 `["low","medium","high"]` |
+| `zai:chat-completions` | `zaiChat` | GLM ≥5.3 默认 `["low","high","max"]`；5.2 用 `["high","max"]`；更早版本 toggle `clear_thinking: false` |
+| `zai-coding-plan:chat-completions` | `zaiChat` | 强制 `latest` 分支（默认 `["low","high","max"]`） |
+| `zai-coding-plan:messages` | `zaiMessages` | GLM 5.3 强制开启（无 toggle），默认 `["low","high","max"]`；其余 `["high","max"]` |
 
-## Pre-Switch Exclusions And Special Cases
+## 4. `PACKAGE_OVERRIDES` 与 `AISDK_PROTOCOLS`
 
-`variants(model)` immediately returns `{}` if `model.capabilities.reasoning` is false。[E: packages/opencode/src/provider/transform.ts:790] [E: packages/opencode/src/provider/transform.ts:791] MiniMax M3 在 Anthropic/OpenAI-compatible API 下生成两档 variants：精确 provider ID `nvidia`/`lilac` 使用 `chat_template_kwargs.thinking_mode=disabled|enabled`，其余 provider 使用 disabled/adaptive thinking shape。[E: packages/opencode/src/provider/transform.ts:798] [E: packages/opencode/src/provider/transform.ts:801] [E: packages/opencode/src/provider/transform.ts:808]
+- `PACKAGE_OVERRIDES` [E: packages/core/src/variant.ts:638]：
+  - `@opencode/ai/providers/vercel-ai-gateway` → `vercelGateway`（`openai/gpt-` 走 `openaiResponses`，`spacexai/grok-` 走 `openResponses`，其余走 `vercelMessages`）
+  - `@opencode/ai/providers/opencode` → `undefined`（变体由目录下发而非硬编码推导）
+- `AISDK_PROTOCOLS` [E: packages/core/src/variant.ts:644]：
+  - `venice-ai-sdk-provider` → `veniceChat`
+  - `@ai-sdk/gateway` → `vercelGateway`
+  - `AISDKNative.SAP_AI_CORE_PACKAGES` → `sapAICore`（写入 `settings.modelParams`）
+  - `gitlab-ai-provider` → `gitlab`（`duo-workflow` 空；Claude 转 `gitlabAnthropic`；`gpt`/`codex` 转 `openaiChat`）
 
-Before switching on `model.api.npm`, GLM 5.2 (`glm-5.2`/`glm-5-2`/`glm-5p2` in model or API ID) emits npm-specific variants and returns: OpenRouter `{ reasoning: { effort: "high"|"xhigh" } }`，openai-compatible `{ reasoningEffort: "high"|"max" }`，Anthropic `{ effort: "high"|"max" }`。[E: packages/opencode/src/provider/transform.ts:814] [E: packages/opencode/src/provider/transform.ts:821] [E: packages/opencode/src/provider/transform.ts:827] `isKimiFamily()` 可由 provider/API ID 中的 `kimi`/`moonshot` 或已知 Kimi/Moonshot base URL 命中；该 family 若走 Anthropic/Vertex-Anthropic 会先生成 low/medium/high/xhigh/max adaptive+summarized variants。[E: packages/opencode/src/provider/transform.ts:834] 随后的 suppress 条件却只检查 model ID 是否含 `kimi`，所以仅由 `moonshot`/URL 识别且 model ID 不含 `kimi` 的非 Anthropic path 仍会继续进入 npm-specific switch。[E: packages/opencode/src/provider/transform.ts:849] DeepSeek、MiniMax、other GLM、K2P、Qwen、big-pickle 等匹配仍会在此提前返回空 variants；Qwen 没有 0.55/1 effort 档。[E: packages/opencode/src/provider/transform.ts:842] [E: packages/opencode/src/provider/transform.ts:854] Grok 3 mini has low/high variants, with OpenRouter using `{ reasoning: { effort } }` and non-OpenRouter using `{ reasoningEffort }`;其他 Grok 模型不再被提前排除,会继续落入 npm provider branch。[E: packages/opencode/src/provider/transform.ts:857] [E: packages/opencode/src/provider/transform.ts:858] [E: packages/opencode/src/provider/transform.ts:865]
+## 5. 缓存友好 Effort 更新（`packages/ai/src/effort-updates.ts`）
 
-Claude adaptive 的版本判断只读 API ID：4.7+、major >4，以及无法解析版本但含 `claude-` 的 future alias 都返回五档 adaptive variants 并显式请求 summarized display；4.6 仍是四档、不显式请求 display，dated Claude 4 ID 不会把发布日期误当 minor version。[E: packages/opencode/src/provider/transform.ts:654] [E: packages/opencode/src/provider/transform.ts:658] [E: packages/opencode/src/provider/transform.ts:658] [E: packages/opencode/src/provider/transform.ts:662] [E: packages/opencode/src/provider/transform.ts:669] [E: packages/opencode/src/provider/transform.ts:678] [E: packages/opencode/src/provider/transform.ts:683] [E: packages/opencode/test/provider/transform.test.ts:5317] [E: packages/opencode/test/provider/transform.test.ts:5331] [E: packages/opencode/test/provider/transform.test.ts:5339]
+直接修改请求顶层 `reasoningEffort` 会使供应商 prompt cache 失效。支持轮次级更新的协议保留顶层字段不变，改用单 part 的 system `Message.effort(...)` 标记下发 [E: packages/ai/src/effort-updates.ts:6]：
 
-## Provider/NPM Variant Table
+- `effortUpdate(message)`：仅识别 `role === "system"` 且 `content.length === 1` 且 `content[0].type === "effort"` [E: packages/ai/src/effort-updates.ts:6]。
+- `stripEffortUpdates(request)`：移除全部 effort 标记 [E: packages/ai/src/effort-updates.ts:12]。
+- `applyEffortUpdates(request)`：检查 `httpApi(request.model)?.protocol.supportsEffortUpdates?.(request)`；不支持时自动剥离标记 [E: packages/ai/src/effort-updates.ts:17]。
+- `resolveEffortUpdates(request, current)`：若历史因 revert/fork 导致末尾标记与 `current` 不一致，剥离标记并回退到 `current`；一致时返回 `{ request, effort: updates[0]?.previous }` 作为冻结的初始顶层值 [E: packages/ai/src/effort-updates.ts:21]。
 
-| Branch | Variants emitted |
-| --- | --- |
-| `@openrouter/ai-sdk-provider` | If api ID starts `openai/` or model ID contains `gpt`, uses `openaiCompatibleReasoningEfforts` and emits `{ reasoning: { effort } }`; otherwise emits low/medium/high in the same OpenRouter shape。[E: packages/opencode/src/provider/transform.ts:871] [E: packages/opencode/src/provider/transform.ts:873] [E: packages/opencode/src/provider/transform.ts:876] |
-| `ai-gateway-provider` | For upstream `openai/`, uses release-date-aware `openaiReasoningEfforts` and emits `{ reasoningEffort }`; otherwise emits low/medium/high `{ reasoningEffort }` because Cloudflare compatible endpoint is OAI-shaped。[E: packages/opencode/src/provider/transform.ts:879] [E: packages/opencode/src/provider/transform.ts:886] [E: packages/opencode/src/provider/transform.ts:890] |
-| `merge-gateway-ai-sdk-provider` | heuristic `variants()` 没有独立 case，落到最终 `{}`。catalog `reasoning_options` effort 经 `reasoningEffort()` 写成 `{ reasoningEffort }`。 |
-| `gitlab-ai-provider` | heuristic `variants()` 没有独立 case，落到最终 `{}`。[E: packages/opencode/src/provider/transform.ts:1217] catalog `reasoning_options` effort 看 `model.family`：`gpt*` → `{ reasoningEffort }`；`claude*` → `{ thinking: { type: "adaptive", effort } }`；其它 family 丢弃。[E: packages/opencode/src/provider/transform.ts:1840] [E: packages/opencode/src/provider/transform.ts:1841] [E: packages/opencode/src/provider/transform.ts:1842] [E: packages/opencode/src/provider/transform.ts:1843] |
-| `@ai-sdk/gateway` with Anthropic model | 分类看 `model.api.id`。Adaptive Anthropic efforts emit `{ thinking: { type:"adaptive", display? }, effort }`;older non-adaptive Anthropic emits `high/max` thinking budgets 16000/31999。[E: packages/opencode/src/provider/transform.ts:894] [E: packages/opencode/src/provider/transform.ts:912] |
-| `@ai-sdk/gateway` with Google model | 分类与 2.5 判定都看 `model.api.id` 与 `isGemini25`（`GEMINI_2_5_RE`，不是 `includes("2.5")`）。Gemini 2.5 emits `high/max` thinking budgets；其它 Google 在 **gateway 分支** 固定 `low/high` `includeThoughts` + `thinkingLevel`（不走 `googleThinkingLevelEfforts` 的 Gemma/flash 细分）。[E: packages/opencode/src/provider/transform.ts:927] [E: packages/opencode/src/provider/transform.ts:928] [E: packages/opencode/src/provider/transform.ts:944] [E: packages/opencode/src/provider/transform.ts:745] |
-| `@ai-sdk/gateway` other | Uses `openaiCompatibleReasoningEfforts` and emits `{ reasoningEffort }`。[E: packages/opencode/src/provider/transform.ts:954] [E: packages/opencode/src/provider/transform.ts:955] |
-| `@ai-sdk/github-copilot` | Gemini models get no variants; Claude models get low/medium/high `{ reasoningEffort }`; GPT models get low/medium/high plus conditional xhigh and include encrypted reasoning/summary auto。[E: packages/opencode/src/provider/transform.ts:958] [E: packages/opencode/src/provider/transform.ts:959] [E: packages/opencode/src/provider/transform.ts:963] [E: packages/opencode/src/provider/transform.ts:966] |
-| `@ai-sdk/cerebras`, `@ai-sdk/togetherai`, `@ai-sdk/xai`, `@ai-sdk/deepinfra`, `venice-ai-sdk-provider`, `@ai-sdk/openai-compatible` | North mini code emits `none/high`; deepseek-v4 adds `max`; otherwise low/medium/high `{ reasoningEffort }`。[E: packages/opencode/src/provider/transform.ts:995] [E: packages/opencode/src/provider/transform.ts:999] [E: packages/opencode/src/provider/transform.ts:1002] |
-| `@ai-sdk/azure` | `o1-mini` emits no variants; otherwise `openaiReasoningEfforts` with `{ reasoningEffort, reasoningSummary:"auto", include:["reasoning.encrypted_content"] }`。[E: packages/opencode/src/provider/transform.ts:1004] [E: packages/opencode/src/provider/transform.ts:1006] [E: packages/opencode/src/provider/transform.ts:1008] |
-| `@ai-sdk/amazon-bedrock/mantle`, `@ai-sdk/openai` | Meta provider 固定暴露全部 `OPENAI_EFFORTS`;其他 provider 走 release/model-aware `openaiReasoningEfforts`。两者都带 reasoning summary auto 和 encrypted reasoning include。[E: packages/opencode/src/provider/transform.ts:1017] [E: packages/opencode/src/provider/transform.ts:1019] [E: packages/opencode/src/provider/transform.ts:1032] |
-| `@ai-sdk/anthropic`, `@ai-sdk/google-vertex/anthropic` | Adaptive efforts emit `{ thinking:{ type:"adaptive", display? }, effort }`; GitHub Copilot provider filters max/xhigh and opus-4.7 to medium。只匹配字面 `opus-4-5`/`opus-4.5` 的 4.5 helper 会生成 low/medium/high；older models emit high/max thinking budgets derived from output limit。[E: packages/opencode/src/provider/transform.ts:1045] [E: packages/opencode/src/provider/transform.ts:1049] [E: packages/opencode/src/provider/transform.ts:1072] |
-| `@ai-sdk/amazon-bedrock` | Adaptive efforts emit `reasoningConfig { type:"adaptive", maxReasoningEffort, display? }`; Anthropic-on-Bedrock emits high/max budgetTokens; Amazon Nova emits low/medium/high maxReasoningEffort。[E: packages/opencode/src/provider/transform.ts:1093] [E: packages/opencode/src/provider/transform.ts:1095] [E: packages/opencode/src/provider/transform.ts:1110] [E: packages/opencode/src/provider/transform.ts:1128] |
-| `@ai-sdk/google-vertex`, `@ai-sdk/google` | Delegates to `googleThinkingVariants(model)`。[E: packages/opencode/src/provider/transform.ts:1140] [E: packages/opencode/src/provider/transform.ts:1144] |
-| `@ai-sdk/mistral` | Only model IDs containing Mistral Small 4 or Medium 3.5 identifiers emit `high: { reasoningEffort:"high" }`; other Mistral reasoning-capable models still emit none under this branch。[E: packages/opencode/src/provider/transform.ts:1146] [E: packages/opencode/src/provider/transform.ts:1151] [E: packages/opencode/src/provider/transform.ts:1158] |
-| `@ai-sdk/cohere`, `@ai-sdk/perplexity` | Always `{}`。[E: packages/opencode/src/provider/transform.ts:1163] [E: packages/opencode/src/provider/transform.ts:1179] |
-| `@ai-sdk/groq` | Emits `none/low/medium/high` `{ reasoningEffort }`。[E: packages/opencode/src/provider/transform.ts:1167] [E: packages/opencode/src/provider/transform.ts:1169] |
-| `@jerome-benoit/sap-ai-provider-v2` | Wraps variants inside `modelParams`; Anthropic adaptive uses `thinking` plus `output_config.effort`, Anthropic old uses `budget_tokens`, Gemini 2.5 uses `isGemini25` + `googleThinkingVariants`, GPT/o-series use `reasoning_effort`, fallback low/medium/high `reasoning_effort`。[E: packages/opencode/src/provider/transform.ts:1183] [E: packages/opencode/src/provider/transform.ts:1205] [E: packages/opencode/src/provider/transform.ts:1208] [E: packages/opencode/src/provider/transform.ts:1212] |
+### 3 个实现 `supportsEffortUpdates` 的协议
 
-## Google Thinking Variants
-
-`isGemini25` / `isLegacyGemini` 分别测 `GEMINI_2_5_RE`（`/gemini-2[.-]5(?:[.-]|$)/i`）与 `GEMINI_LEGACY_RE`（`/gemini-(?:(?:flash|pro)-)?[12](?:[.-]|$)/i`）。[E: packages/opencode/src/provider/transform.ts:520] [E: packages/opencode/src/provider/transform.ts:521] [E: packages/opencode/src/provider/transform.ts:741] [E: packages/opencode/src/provider/transform.ts:745]
-
-`googleThinkingVariants`：`isGemini25` 发出 `high/max` thinkingBudget variants；否则把 `googleThinkingLevelEfforts(id)` 映成 `{ thinkingConfig: { includeThoughts: true, thinkingLevel } }`。[E: packages/opencode/src/provider/transform.ts:772] [E: packages/opencode/src/provider/transform.ts:774] [E: packages/opencode/src/provider/transform.ts:782] `googleThinkingLevelEfforts` 顺序：含 `gemma` → `["minimal","high"]`（Gemma 4：minimal 关 thinking、high 开）；`isLegacyGemini` → `["low","high"]`；`flash-image` → `["minimal","high"]`；`pro-image` → `["high"]`；其它 `flash` → `["minimal","low","medium","high"]`；其余 → `["low","medium","high"]`。[E: packages/opencode/src/provider/transform.ts:749] [E: packages/opencode/src/provider/transform.ts:752] [E: packages/opencode/src/provider/transform.ts:753] [E: packages/opencode/src/provider/transform.ts:754] [E: packages/opencode/src/provider/transform.ts:755] [E: packages/opencode/src/provider/transform.ts:756] [E: packages/opencode/src/provider/transform.ts:757] Gemini 2.5 pro 非 flash 的 max budget 是 32768；否则 24576。[E: packages/opencode/src/provider/transform.ts:760] [E: packages/opencode/src/provider/transform.ts:762] [E: packages/opencode/src/provider/transform.ts:763]
-
-## Default Options Related To Reasoning
-
-`options(input)` sets `toolStreaming=false` for Google Vertex Anthropic or non-Claude Anthropic npm models。[E: packages/opencode/src/provider/transform.ts:1227] [E: packages/opencode/src/provider/transform.ts:1228] OpenAI, `@ai-sdk/openai`, GitHub Copilot, Bedrock Mantle, and xAI set `store=false`; Azure also sets store false。[E: packages/opencode/src/provider/transform.ts:1236] [E: packages/opencode/src/provider/transform.ts:1242] [E: packages/opencode/src/provider/transform.ts:1245] DeepInfra/Cerebras use `prompt_cache_key`; OpenAI/Azure/xAI/Mistral/Venice use `promptCacheKey`，assignment 在 `result["promptCacheKey"] = input.sessionID`。[E: packages/opencode/src/provider/transform.ts:1325] [E: packages/opencode/src/provider/transform.ts:1334] OpenRouter/llmgateway request usage include true，并对含 `gemini` 且 `!isLegacyGemini` 的 ID 写 `reasoning.effort = "high"`（不是 `includes("gemini-3")`）。[E: packages/opencode/src/provider/transform.ts:1249] [E: packages/opencode/src/provider/transform.ts:1253] [E: packages/opencode/src/provider/transform.ts:1254]
-
-Google/Vertex reasoning-capable models get `thinkingConfig.includeThoughts=true`，并对 `!isLegacyGemini` 写 `thinkingLevel:"high"`。[E: packages/opencode/src/provider/transform.ts:1280] [E: packages/opencode/src/provider/transform.ts:1282] [E: packages/opencode/src/provider/transform.ts:1285] [E: packages/opencode/src/provider/transform.ts:1286] API ID 含 `gpt-5` 且不含 `gpt-5-chat` / `gpt-5-pro` 时默认 `reasoningEffort:"medium"`；选中的 OpenAI/Azure/Copilot/Mantle 模型再写 `reasoningSummary:"auto"`。`textVerbosity:"low"` **只**在 `model.api.npm` 为 `@ai-sdk/openai` 或 `@ai-sdk/amazon-bedrock/mantle`，且 API ID 含 `gpt-5.`、不含 `codex`、不含 `-chat` 时写入。[E: packages/opencode/src/provider/transform.ts:1353] [E: packages/opencode/src/provider/transform.ts:1355] [E: packages/opencode/src/provider/transform.ts:1362] [E: packages/opencode/src/provider/transform.ts:1371] Azure Completions 提前返回只在 `@ai-sdk/azure` 且 `useCompletionUrls` 时触发：`gpt-(\d+)\.(\d+)` 判定为 5.5+ 则不写 `reasoningEffort`，更旧带小数点 GPT 仍写 `medium`，随后直接 `return result`。[E: packages/opencode/src/provider/transform.ts:1346] [E: packages/opencode/src/provider/transform.ts:1347] [E: packages/opencode/src/provider/transform.ts:1350]
-
-`providerOptions()` 在 OpenAI/Azure/Mantle 且具备 reasoning capability 或已设 effort/summary 时加 `forceReasoning: true`；其余路径走 `anthropicBlockBinding`。Claude 5.1+（Mythos 5.1 除外）在 thinking/reasoningConfig type 为 `adaptive`/`enabled` 且用户未显式设 `blockBinding` 时注入 `{ prefixMismatchBehavior: "drop_block" }`；`blockBinding: false` 是 OpenCode-only 哨兵，会被剥掉。[E: packages/opencode/src/provider/transform.ts:1421] [E: packages/opencode/src/provider/transform.ts:1429] [E: packages/opencode/src/provider/transform.ts:699] [E: packages/opencode/src/provider/transform.ts:715] [E: packages/opencode/src/provider/transform.ts:729]
-
-`smallOptions(model)` merges the first variant into `{ store:false }` for OpenAI/openai npm/GitHub Copilot/xAI,disables Google reasoning for empty OpenRouter/llmgateway small variants,and disables Venice thinking when no small variant exists。[E: packages/opencode/src/provider/transform.ts:1377] [E: packages/opencode/src/provider/transform.ts:1387] [E: packages/opencode/src/provider/transform.ts:1387] [E: packages/opencode/src/provider/transform.ts:1390] [E: packages/opencode/src/provider/transform.ts:1390] [E: packages/opencode/src/provider/transform.ts:1394] [E: packages/opencode/src/provider/transform.ts:1396]
+| 协议 | 默认开启条件 | 强制关闭条件 / 覆写 | 源码 |
+|---|---|---|---|
+| `anthropic-messages.ts` | Claude Opus 5+，或任意家族 `major > 5` / `major === 5 && minor >= 1` | `thinking` 关闭时 `false`；尊重 `model.capabilities.reasoning.updates` | [E: packages/ai/src/protocols/anthropic-messages.ts:904] |
+| `openai-responses.ts` | 模型 ID 匹配 `gpt-<n>` 且 `n >= 6` | `contextManagement`、`persistentReasoning`、`reasoningMode === "pro"` 或 `body.reasoning.mode === "pro"` 时 `false`；尊重 `capabilities.reasoning.updates` | [E: packages/ai/src/protocols/openai-responses.ts:191] |
+| `open-responses.ts` | 仅显式配置 | `request.model.capabilities?.reasoning?.updates === true` | [E: packages/ai/src/protocols/open-responses.ts:1718] |
 
 ## Sources
 
-- packages/opencode/src/provider/transform.ts
-- packages/opencode/src/provider/provider.ts
-- packages/core/src/models-dev.ts
-- packages/opencode/test/provider/transform.test.ts
+- `packages/core/src/variant.ts`
+- `packages/ai/src/effort-updates.ts`
+- `packages/ai/src/protocols/anthropic-messages.ts`
+- `packages/ai/src/protocols/openai-responses.ts`
+- `packages/ai/src/protocols/open-responses.ts`
+- `packages/ai/src/schema/options.ts`
 
 ## 相关
 
-- model-layer.provider-transforms
+- [Session V2 模型解析](../subsystems/session-v2/model-resolution.md)
+- [LLM 协议适配层](../subsystems/model-layer/llm-protocols.md)
+- [模型目录 V2](../subsystems/model-layer/model-catalog-v2.md)
+- [`@opencode/ai` 协议模块目录](./llm-protocol-catalog.md)
+- [Provider Facade 与生成包清单目录](./llm-provider-facade-catalog.md)

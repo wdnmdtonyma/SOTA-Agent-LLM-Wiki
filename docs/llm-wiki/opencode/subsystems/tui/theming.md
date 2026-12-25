@@ -1,84 +1,136 @@
 ---
 id: tui.theming
-title: TUI 主题系统
+title: 语义主题令牌引擎（Theme Tokens）
 kind: subsystem
 tier: T2
 v: na
-source: [packages/tui/src/theme/index.ts, packages/tui/src/context/theme.tsx]
-symbols: [ThemeJson, DEFAULT_THEMES, resolveTheme, generateSystem, ThemeProvider, useTheme]
-related: [ref.themes, tui.runtime-hosting, tui.feature-plugins]
+source:
+  - packages/theme/package.json
+  - packages/theme/src/tui/index.ts
+  - packages/theme/src/tui/schema.ts
+  - packages/theme/src/tui/resolve.ts
+  - packages/tui/src/theme/index.ts
+  - packages/tui/src/theme/component.ts
+  - packages/tui/src/theme/v1.ts
+  - packages/tui/src/theme/resolve.ts
+  - packages/tui/src/theme/system.ts
+  - packages/tui/src/theme/discovery.ts
+  - packages/tui/src/context/theme.tsx
+  - AGENTS.md
+symbols: [HueStep, ActionVariant, ActionState, SurfaceName, FeedbackKind, ThemeDocument, parseThemeDocument, resolveThemeDocument, createComponentTheme, getOpenCodeTheme, getOpenCodeClassicTheme, DEFAULT_THEMES, discoverThemes, generateSystem, terminalMode, ThemeProvider, useTheme]
+related: [tui.architecture, tui.dialog-kit, tui.session-screen, config.tui, ref.themes, tui.cli-rs]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> TUI theming 是 ThemeJson 解析 + 默认/插件/自定义/system 主题合成 + OpenTUI terminal palette 监听；完整主题字段表归档在 `ref.themes`，本页解释当前源码里的解析与运行时控制流。
+> OpenCode `2.6.7` 把语义主题令牌引擎独立为 `@opencode/theme`（`packages/theme/`），以 `HueStep`（`100`–`900`）、`accent`/`interactive`/`neutral` 三大语义色阶与状态化的 `text`/`background`/`action`/`formfield`/`feedback`/`diff`/`find`/`syntax`/`markdown` 令牌取代旧版扁平颜色表；`packages/tui/src/theme/` 负责内置资产（2 套 v2 主题 + 33 个 `assets/*.json` 旧版 JSON，其中 32 套注册在 `DEFAULT_THEMES`）、V1 迁移、`system` 终端调色板派生与 SolidJS 上下文 [E: packages/theme/src/tui/schema.ts:3] [E: packages/tui/src/theme/index.ts:29] [E: packages/tui/src/theme/v1.ts:37]。
 
 ## 能回答的问题
 
-- `ThemeJson` schema 支持哪些值类型和 fallback？
-- 33 个内建 theme 如何注册，优先级如何覆盖？
-- `system` theme 如何从 terminal palette 合成？
-- ThemeProvider 如何发现 `.opencode/themes/*.json`、监听 SIGUSR2 与 terminal mode？
-- Plugin theme install 和 custom themes 如何与 active theme 交互？
+- `@opencode/theme` 定义了哪些语义令牌角色、状态修饰符与 `@footer` 子表面（surface）？
+- `AGENTS.md` 中的 `TUI Theme Tokens` 规范对组件取色有哪些强制约束？
+- TUI 如何合并内置 v2 主题、`DEFAULT_THEMES`（V1 JSON 自动迁移）、自定义文件与 `system` 动态主题？
+- 终端调色板（OSC palette）查询与明暗模式锁定（`lock`/`unlock`）如何避免首帧闪烁？
+- `useTheme().surface("dialog")` 如何实现对话框局部令牌覆盖而不泄漏到外层？
 
-## ThemeJson 与 Theme
+## 职责边界
 
-`Theme` 是运行时解析后的 RGBA 字段集合，包含 primary/status/text/background/border/diff/markdown/syntax 颜色、`thinkingOpacity` 和 `_hasSelectedListItemText` marker。[E: packages/tui/src/theme/index.ts:36] [E: packages/tui/src/theme/index.ts:89] [E: packages/tui/src/theme/index.ts:90] `ThemeJson` 则是配置文件 shape：可选 `$schema`、`defs`，以及 `theme` 对象；颜色值可以是 hex、引用名、dark/light variant 或 RGBA，`selectedListItemText`、`backgroundMenu`、`thinkingOpacity` 是可选字段。[E: packages/tui/src/theme/index.ts:113] [E: packages/tui/src/theme/index.ts:119] [E: packages/tui/src/theme/index.ts:120] [E: packages/tui/src/theme/index.ts:121] [E: packages/tui/src/theme/index.ts:122] [E: packages/tui/src/theme/index.ts:123] [E: packages/tui/src/theme/index.ts:124] [E: packages/tui/src/theme/index.ts:125] [E: packages/tui/src/theme/index.ts:126]
+- **所属层**：视觉令牌 Schema 与运行时解析层（`v: na`）。完整内置主题清单见 [ref.themes](../../reference/themes.md)，用户配置项见 [config.tui](../../surface/config/tui.md)。
+- **跨包结构**：
+  - `packages/theme/`（发布为 `@opencode/theme`，导出 `./tui` 与 `./tui/v1`）只依赖 `@opentui/core` 与 `effect`，负责 Effect Schema、色彩空间转换（`rgbToOklch` / `contrast`）、令牌展开/解析、语法高亮生成与 V1 迁移器 [E: packages/theme/package.json:18] [E: packages/theme/src/tui/index.ts:44]。
+  - `packages/tui/src/theme/` 负责打包 JSON 资产、发现用户目录自定义主题、从终端 16 色调色板合成 `system` 主题以及暴露 `ComponentTheme` [E: packages/tui/src/theme/index.ts:1] [E: packages/tui/src/theme/component.ts:5]。
+  - `packages/tui/src/context/theme.tsx` 负责 SolidJS 响应式 `store`、缓存终端调色板、监听 `SIGUSR2` 热刷新与抛出 `ThemeError` 事件 [E: packages/tui/src/context/theme.tsx:76]。
 
-`resolveTheme(theme, mode)` 会递归解析 `defs` 和 theme field 引用，检测 circular reference，并在 reference 缺失时抛错。[E: packages/tui/src/theme/index.ts:241] [E: packages/tui/src/theme/index.ts:250] [E: packages/tui/src/theme/index.ts:254] [E: packages/tui/src/theme/index.ts:256] [E: packages/tui/src/theme/index.ts:258] [E: packages/tui/src/theme/index.ts:263] optional fallback 规则是：`selectedListItemText` 缺失时使用 background，`backgroundMenu` 缺失时使用 backgroundElement，`thinkingOpacity` 缺省为 0.6。[E: packages/tui/src/theme/index.ts:275] [E: packages/tui/src/theme/index.ts:281] [E: packages/tui/src/theme/index.ts:285] [E: packages/tui/src/theme/index.ts:288] [E: packages/tui/src/theme/index.ts:292]
+## 关键文件
 
-## 内建主题与优先级
+| 文件 | 角色 |
+| --- | --- |
+| `packages/theme/src/tui/schema.ts` | 332 行语义令牌 Effect Schema：`HueStep`、`ActionVariant`、`ActionState`、`SurfaceName`、`FeedbackKind`、`SyntaxToken`、`MarkdownToken`、`DiffDefinition`、`FindDefinition`、`DialogTokensDefinition` [E: packages/theme/src/tui/schema.ts:3] |
+| `packages/theme/src/tui/resolve.ts` | `parseThemeDocument()`、`resolveThemeDocument()`、`resolveTheme()` [E: packages/theme/src/tui/resolve.ts:45] |
+| `packages/tui/src/theme/index.ts` | 汇总 `opencode`、`opencode-classic`、`DEFAULT_THEMES`、`customThemes`、`system` 优先级与 `parseTheme()` `WeakMap` 缓存 [E: packages/tui/src/theme/index.ts:29] |
+| `packages/tui/src/theme/assets/v2/opencode.json` | 默认 v2 语义主题（使用 `base` 与 `$hue.neutral.100` 等引用）[E: packages/tui/src/theme/assets/v2/opencode.json:2] |
+| `packages/tui/src/theme/assets/v2/opencode-classic.json` | 原默认主题的 v2 保留版 `"opencode-classic"` [E: packages/tui/src/theme/index.ts:35] |
+| `packages/tui/src/theme/v1.ts` | 注册 32 个旧版 `assets/*.json` 到 `DEFAULT_THEMES`（`assets/opencode.json` 未加入 `DEFAULT_THEMES`）[E: packages/tui/src/theme/v1.ts:37] |
+| `packages/tui/src/theme/component.ts` | `createComponentTheme()`：惰性 getter 代理与共享 `Map<SurfaceName, ComponentTheme>` 缓存 [E: packages/tui/src/theme/component.ts:5] |
+| `packages/tui/src/theme/system.ts` | `terminalMode()` 与 `generateSystem()` 终端调色板派生 [E: packages/tui/src/theme/system.ts:4] |
+| `packages/tui/src/theme/discovery.ts` | `discoverThemes()` 扫描配置目录加载自定义主题 JSON [E: packages/tui/src/theme/discovery.ts:4] |
+| `packages/tui/src/context/theme.tsx` | 448 行 `ThemeProvider`、`useTheme()`、`useThemes()`、`createThemeSource()` [E: packages/tui/src/context/theme.tsx:76] |
 
-源码 import 了 33 个 JSON asset，并将它们放入 `DEFAULT_THEMES`：aura、ayu、catppuccin、catppuccin-frappe、catppuccin-macchiato、cobalt2、cursor、dracula、everforest、flexoki、github、gruvbox、kanagawa、material、matrix、mercury、monokai、nightowl、nord、one-dark、osaka-jade、opencode、orng、lucent-orng、palenight、rosepine、solarized、synthwave84、tokyonight、vesper、vercel、zenburn、carbonfox。[E: packages/tui/src/theme/index.ts:2] [E: packages/tui/src/theme/index.ts:34] [E: packages/tui/src/theme/index.ts:130] [E: packages/tui/src/theme/index.ts:163]
+## 数据模型
 
-`listThemes()` 的实现先 spread `DEFAULT_THEMES`、`pluginThemes`、`customThemes`，最后在存在 `systemTheme` 时追加 `system`；由 spread 顺序可推断覆盖优先级是 defaults < plugin installs < custom files < generated system。[E: packages/tui/src/theme/index.ts:173] [E: packages/tui/src/theme/index.ts:174] [E: packages/tui/src/theme/index.ts:175] [E: packages/tui/src/theme/index.ts:176] [E: packages/tui/src/theme/index.ts:181] [I] 因此 custom file 可以覆盖同名 default/plugin theme，`system` 是单独的动态 key。[I]
+### 语义令牌表
 
-## Runtime discovery
+| 域 | Schema 定义 | 说明 |
+| --- | --- | --- |
+| **色阶 `hue`** | `HueStep`（`100`–`900`）+ 必填语义色 `accent` / `interactive` / `neutral` | 禁止组件直接读取 `theme.hue`，仅用于主题内部引用（`$hue.<name>.<step>`）[E: packages/theme/src/tui/schema.ts:3] [E: packages/theme/src/tui/schema.ts:51] [E: AGENTS.md:31] |
+| **分类色 `categorical`** | 非空 `HueName[]` | 图表/多标签分类色板 [E: packages/theme/src/tui/schema.ts:38] |
+| **状态修饰符** | `ActionState` / `FormfieldState`: `disabled`、`pressed`、`focused`、`selected`、`hovered` | 在文档中以 `$<state>` 键名声明 [E: packages/theme/src/tui/schema.ts:10] |
+| **动作 `action`** | `ActionVariant`: `primary`、`secondary`、`destructive` | 挂在 `text.action` 与 `background.action` 下 [E: packages/theme/src/tui/schema.ts:7] [E: packages/theme/src/tui/schema.ts:79] |
+| **反馈 `feedback`** | `FeedbackKind`: `error`、`warning`、`success`、`info` | 专用于结果/状态反馈（`text.feedback`、`background.feedback`）[E: packages/theme/src/tui/schema.ts:21] [E: AGENTS.md:32] |
+| **表面 `surface`** | `SurfaceName`: `"dialog"`、`"dialog.footer"` | `DialogTokensDefinition` 支持嵌套 `@footer` 覆盖 [E: packages/theme/src/tui/schema.ts:14] [E: packages/theme/src/tui/schema.ts:214] |
+| **文本与背景** | `text.{base,muted,faint,selection}`、`background.{base,selection,raised.{base,high,max}}`、`border.base`、`scrollbar.base` | 基础层级与抬升表面 [E: packages/theme/src/tui/schema.ts:90] [E: packages/theme/src/tui/schema.ts:201] |
+| **领域专用** | `diff`（added/removed/context/hunkHeader/highlight/lineNumber）、`find`（match/current）、`syntax`（9 令牌）、`markdown`（14 令牌） | `find` 可选，缺省回退至 raised 与 focused 令牌 [E: packages/theme/src/tui/schema.ts:170] |
 
-默认 `themeSource.discover()` 会扫描 `Global.Path.config`，再从 `process.cwd()` 向父目录逐层加入 `.opencode`，最后调用 `discoverThemes(directories)`。[E: packages/tui/src/context/theme.tsx:37] [E: packages/tui/src/context/theme.tsx:39] [E: packages/tui/src/context/theme.tsx:41] [E: packages/tui/src/context/theme.tsx:44] `discoverThemes` 对每个 directory 扫 `themes/*.json`，以 basename 作为 theme name，JSON.parse 文件内容。[E: packages/tui/src/context/theme.tsx:52] [E: packages/tui/src/context/theme.tsx:55] [E: packages/tui/src/context/theme.tsx:57]
+### `AGENTS.md` 强制主题规范
 
-`ThemeProvider` 初始 state 包含 `themes: allThemes()`、`mode: "dark"`、`active: "opencode"`、`ready: false`。[E: packages/tui/src/context/theme.tsx:93] [E: packages/tui/src/context/theme.tsx:94] [E: packages/tui/src/context/theme.tsx:96] [E: packages/tui/src/context/theme.tsx:97] init 时从 KV `theme_mode_lock`、renderer.themeMode 或 props.mode 选择 mode，从 config.theme 或 KV `theme` 选择 active theme。[E: packages/tui/src/context/theme.tsx:116] [E: packages/tui/src/context/theme.tsx:117] [E: packages/tui/src/context/theme.tsx:121] [E: packages/tui/src/context/theme.tsx:122] `onMount` 并行 resolve system theme 与 sync custom themes，完成后设 `ready: true`。[E: packages/tui/src/context/theme.tsx:146] [E: packages/tui/src/context/theme.tsx:147] [E: packages/tui/src/context/theme.tsx:148]
+仓内 `AGENTS.md` 的 `TUI Theme Tokens` 小节规定 [E: AGENTS.md:29]：
 
-## System theme
-
-`resolveSystemTheme(mode)` 通过 `renderer.getPalette({ size: 16 })` 读取 terminal palette；如果 palette 缺失，且当前 active 是 `system`，会退回 `opencode`。[E: packages/tui/src/context/theme.tsx:155] [E: packages/tui/src/context/theme.tsx:157] [E: packages/tui/src/context/theme.tsx:159] [E: packages/tui/src/context/theme.tsx:162] mode 优先取 lock，其次 `terminalMode(colors)`，最后传入 mode；terminalMode 使用 default background luminance 判定 light/dark。[E: packages/tui/src/context/theme.tsx:165] [E: packages/tui/src/theme/index.ts:354] [E: packages/tui/src/theme/index.ts:357]
-
-`generateSystem(colors, mode)` 用 default background/foreground、ANSI palette、灰阶、muted text、diff alpha 合成完整 `ThemeJson`，并把 background 设为透明以尊重 terminal transparency。[E: packages/tui/src/theme/index.ts:360] [E: packages/tui/src/theme/index.ts:361] [E: packages/tui/src/theme/index.ts:362] [E: packages/tui/src/theme/index.ts:373] [E: packages/tui/src/theme/index.ts:374] [E: packages/tui/src/theme/index.ts:377] [E: packages/tui/src/theme/index.ts:390] [E: packages/tui/src/theme/index.ts:398] [E: packages/tui/src/theme/index.ts:417]
+- 按语义角色而非当前颜色选取令牌；禁止直接使用 `theme.hue` 或借用无关语义令牌凑外观。
+- `text.feedback` / `background.feedback` 仅用于错误、警告、成功与提示信息；表单控件文字/序号/选中标记使用 `formfield` 状态，按钮与操作使用 `action` 状态。
+- 缺少所需语义角色时必须先扩展 Schema、默认值、解析与类型定义，并验证内置明暗主题及自定义主题回退路径。
 
 ## 控制流
 
-1. `subscribeThemes()` 让全局 theme registry 变化直接写入 ThemeProvider store。[E: packages/tui/src/theme/index.ts:200] [E: packages/tui/src/theme/index.ts:201] [E: packages/tui/src/context/theme.tsx:100] [E: packages/tui/src/theme/index.ts:207] [E: packages/tui/src/theme/index.ts:212] [E: packages/tui/src/theme/index.ts:237]
-2. config.theme 变化时，ThemeProvider 直接把 active 设成 config value。[E: packages/tui/src/context/theme.tsx:127] [E: packages/tui/src/context/theme.tsx:129]
-3. `refreshSystemTheme()` 有 running/queued guard；如果 palette detection 仍在 detecting，会在当前 resolve 后再次刷新。[E: packages/tui/src/context/theme.tsx:181] [E: packages/tui/src/context/theme.tsx:186] [E: packages/tui/src/context/theme.tsx:192] [E: packages/tui/src/context/theme.tsx:198]
-4. `pin(mode)` 持久化 KV `theme_mode_lock`，`free()` 清除 lock 和旧 `theme_mode`，再按 renderer.themeMode 刷新 system theme。[E: packages/tui/src/context/theme.tsx:209] [E: packages/tui/src/context/theme.tsx:211] [E: packages/tui/src/context/theme.tsx:215] [E: packages/tui/src/context/theme.tsx:219]
-5. renderer `CliRenderEvents.THEME_MODE`、terminal `\x1b[?997;1n/2n` notification、SIGUSR2 refresh source 都会触发 mode/theme refresh。[E: packages/tui/src/context/theme.tsx:226] [E: packages/tui/src/context/theme.tsx:229] [E: packages/tui/src/context/theme.tsx:230] [E: packages/tui/src/context/theme.tsx:46] [E: packages/tui/src/context/theme.tsx:47] [E: packages/tui/src/context/theme.tsx:246]
-6. 当前 theme 值 memo 先用 active，失败则尝试 KV saved theme，最后 fallback 到 `opencode`。[E: packages/tui/src/context/theme.tsx:256] [E: packages/tui/src/context/theme.tsx:258] [E: packages/tui/src/context/theme.tsx:260] [E: packages/tui/src/context/theme.tsx:262] [E: packages/tui/src/context/theme.tsx:263] [E: packages/tui/src/context/theme.tsx:266]
-7. 每次 theme 解析后，renderer background 被设为 `values().background`；syntax/subtleSyntax 由 `generateSyntax`、`generateSubtleSyntax` 创建并延迟 destroy 旧 `SyntaxStyle`。[E: packages/tui/src/context/theme.tsx:269] [E: packages/tui/src/context/theme.tsx:271] [E: packages/tui/src/context/theme.tsx:272] [E: packages/tui/src/context/theme.tsx:313] [E: packages/tui/src/context/theme.tsx:318]
+### 1. 主题注册优先级与 V1 迁移
 
-## Plugin 与 theme install
+`listThemes()` 按从低到高优先级合并：`DEFAULT_THEMES`（32 个 V1 JSON）→ `opencode`（`assets/v2/opencode.json`）→ `opencode-classic`（`assets/v2/opencode-classic.json`）→ `customThemes`（用户配置目录发现）→ `system`（终端调色板实时派生，缺失时回退已有 `themes.system` 或 `themes.opencode`）[E: packages/tui/src/theme/index.ts:40]。`parseTheme()` 检测源对象含 `"theme"` 键时调用 `@opencode/theme/tui` 的 `migrateV1` 或 `migrateV1NewDesigns` 自动迁为 `ThemeDocument`，否则走 `parseThemeDocument()`；结果按 `current` 与 `newDesigns` 两个 `WeakMap` 缓存 [E: packages/tui/src/theme/index.ts:20] [E: packages/tui/src/theme/index.ts:68]。
 
-TUI-side adapter 暴露 `theme.current`、`theme.selected`、`theme.has`、`theme.set`、`theme.mode`、`theme.ready`，但 base adapter 的 `theme.install` 会抛错，提示只在 plugin context 可用。[E: packages/tui/src/plugin/adapters.tsx:332] [E: packages/tui/src/plugin/adapters.tsx:335] [E: packages/tui/src/plugin/adapters.tsx:338] [E: packages/tui/src/plugin/adapters.tsx:341] [E: packages/tui/src/plugin/adapters.tsx:344] [E: packages/tui/src/plugin/adapters.tsx:347] [E: packages/tui/src/plugin/adapters.tsx:350] V1 legacy plugin runtime 会在 plugin-scoped API 上覆盖 `theme.install`，实际调用 `createThemeInstaller()` 将 theme 文件复制到 local/global themes 目录并 `upsertTheme(name, data)`。[E: packages/opencode/src/plugin/tui/runtime.ts:589] [E: packages/opencode/src/plugin/tui/runtime.ts:590] [E: packages/opencode/src/plugin/tui/runtime.ts:251] [E: packages/opencode/src/plugin/tui/runtime.ts:259] [E: packages/opencode/src/plugin/tui/runtime.ts:302] [E: packages/opencode/src/plugin/tui/runtime.ts:303] [E: packages/opencode/src/plugin/tui/runtime.ts:306]
+### 2. 首帧不阻塞与终端调色板探测
+
+1. 初始化时先读 `Storage` 键 `"system-theme"` 中缓存的 `TerminalColors`；若可用则立即调用 `setSystemTheme(generateSystem(palette, store.mode))` 完成首屏绘制 [E: packages/tui/src/context/theme.tsx:135] [E: packages/tui/src/context/theme.tsx:183]。
+2. `onMount()` 异步执行 `discoverThemes(configDirectories(config, process.cwd()))`；完成后把 `store.ready` 置 `true` [E: packages/tui/src/context/theme.tsx:76] [E: packages/tui/src/context/theme.tsx:174]。
+3. 首帧输出并等待 `50ms` 后，`App()` 调用 `themes.afterPaint()` 开启 `canProbe = true`；仅当激活主题为 `"system"` 时才会触发 `renderer.getPalette({ size: 16 })` 并把新调色板写回缓存 [E: packages/tui/src/app.tsx:536] [E: packages/tui/src/context/theme.tsx:207]。
+4. `SIGUSR2` 信号订阅通过 `createThemeSource()` 触发主题重扫描 [E: packages/tui/src/context/theme.tsx:81]。
+
+### 3. `surface()` 局部覆盖
+
+`createComponentTheme()` 返回使用 `get` 访问器代理的 `ComponentTheme`，并共享同一个 `Map<SurfaceName, ComponentTheme>` 缓存。因此即便在已调用 `useTheme().surface("dialog")` 的子树内再次调用 `surface("dialog.footer")`，路径仍保持绝对语义名而非相对嵌套拼接 [E: packages/tui/src/theme/component.ts:5]。
 
 ## 设计动机与权衡
 
-Theme system 把解析/运行时 registry 放在 `packages/tui`，把插件发现和安装文件写入留给 host plugin runtime。[I] 这与 `specs/tui-package.md` 的 Section 7 边界一致：plugin slots/routes/API/presentation state 在 `@opencode-ai/tui`，discovery/installation/manifest/config mutation 留在 legacy host。[E: specs/tui-package.md:395] [E: specs/tui-package.md:397] [E: specs/tui-package.md:398] [E: specs/tui-package.md:409]
+- **独立 `@opencode/theme` 包**：让桌面端、CLI、TUI 与外部分发包共享同一套 Schema 与 JSON Schema 发布能力（注释注明正则仅带 `u` 标志以兼容 JSON Schema 生成）[E: packages/theme/src/tui/schema.ts:28] [E: packages/theme/package.json:2]。
+- **首帧与 OSC 探测解耦**：终端调色板查询会与帧输出串行化，若在首帧前发起会造成可见黑屏；缓存 `system-theme` + `afterPaint()` 兼顾冷启动速度与颜色准确度 [E: packages/tui/src/context/theme.tsx:175] [E: packages/tui/src/context/theme.tsx:202]。
+- **兼容期双轨并存**：`packages/tui/src/theme/resolve.ts` 与 `v1.ts` 保留 V1 颜色解析器以服务旧版自定义主题与尚未迁完的兼容路径 [E: packages/tui/src/theme/resolve.ts:5]。
 
 ## Gotcha
 
-- `addTheme()` 不允许覆盖已有主题；`upsertTheme()` 若同名 custom theme 存在则写 customThemes，否则写 pluginThemes。[E: packages/tui/src/theme/index.ts:220] [E: packages/tui/src/theme/index.ts:223] [E: packages/tui/src/theme/index.ts:229] [E: packages/tui/src/theme/index.ts:232] [E: packages/tui/src/theme/index.ts:235]
-- OpenTUI palette detection 的内部算法不在 opencode 源码内；本 wiki 只能核到 TUI 调用 `renderer.getPalette()`、监听 THEME_MODE/terminal color-scheme notification 并合成 ThemeJson 的行为。[E: packages/tui/src/context/theme.tsx:157] [E: packages/tui/src/context/theme.tsx:226] [E: packages/tui/src/context/theme.tsx:229] [E: packages/tui/src/theme/index.ts:360] [U]
+- `packages/tui/src/theme/assets/` 下共有 `33` 个顶层 `.json` 文件（含旧版 `opencode.json`）及 `2` 个 `v2/*.json` 文件；`DEFAULT_THEMES` 只收录了除顶层 `opencode.json` 外的 `32` 个旧版主题，`opencode` 与 `opencode-classic` 均由 `assets/v2/` 供应 [E: packages/tui/src/theme/v1.ts:37] [E: packages/tui/src/theme/index.ts:10]。
+- `refreshPalette()` 在 `renderer.paletteDetectionStatus === "detecting"` 时不会取消进行中的探测，而是共享它并设置 `retry = true`，待完成后自动补发一次新鲜探测 [E: packages/tui/src/context/theme.tsx:215]。
+- `store` 与 `themeSources` 在 `context/theme.tsx` 模块顶层创建，因此 `ThemeError` 通过独立 `createThemeErrors()` 队列缓冲，在 `ThemeErrorToast` 挂载前发射的错误也能被补收 [E: packages/tui/src/context/theme.tsx:41] [E: packages/tui/src/context/theme.tsx:117]。
 
 ## Sources
 
+- `AGENTS.md`
+- `packages/theme/package.json`
+- `packages/theme/src/tui/index.ts`
+- `packages/theme/src/tui/schema.ts`
+- `packages/theme/src/tui/resolve.ts`
 - `packages/tui/src/theme/index.ts`
+- `packages/tui/src/theme/component.ts`
+- `packages/tui/src/theme/v1.ts`
+- `packages/tui/src/theme/resolve.ts`
+- `packages/tui/src/theme/system.ts`
+- `packages/tui/src/theme/discovery.ts`
 - `packages/tui/src/context/theme.tsx`
-- `packages/tui/src/plugin/adapters.tsx`
-- `packages/opencode/src/plugin/tui/runtime.ts`
-- `specs/tui-package.md`
+- `packages/tui/src/theme/assets/v2/opencode.json`
+- `packages/tui/src/app.tsx`
 
 ## 相关
 
-- `ref.themes`：完整内建 theme 名称与字段表。
-- `tui.runtime-hosting`：legacy host 如何注入插件 runtime。
-- `tui.feature-plugins`：插件如何通过 theme API 和 slots 改变 presentation。
+- [tui.architecture](./architecture.md)
+- [tui.dialog-kit](./dialog-kit.md)
+- [tui.session-screen](./session-screen.md)
+- [config.tui](../../surface/config/tui.md)
+- [ref.themes](../../reference/themes.md)
+- [tui.cli-rs](./cli-rs.md)

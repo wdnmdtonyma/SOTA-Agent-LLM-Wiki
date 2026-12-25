@@ -14,10 +14,10 @@ id: tool.bash                 # 全局唯一;点分命名空间,且与路径对�
 title: Bash/Shell 工具
 kind: tool                    # flow | tool | surface | subsystem | reference | catalog
 tier: T1                      # T0 | T1 | T2 | T3
-v: shared                     # v1 | v2 | shared | na ——本节点描述的代码属哪一代(opencode 专属字段)
-source: [packages/opencode/src/tool/shell.ts, packages/core/src/tool/bash.ts]  # 相对 Best/opencode/;纯导览可空
-symbols: [ShellTool, BashTool]   # 本节点权威覆盖的导出符号(T3 覆盖率据此计)
-related: [execution.shell-v1, execution.shell-v2, ref.bash-arity]  # 其它节点 id,构成图
+v: v2                         # v2 | shared | na ——OpenCode 2.x 主线为 v2；迁移/legacy 为 shared；客户端/Rust 孪生/infra/services 为 na
+source: [packages/core/src/tool/plugin/shell.ts, packages/core/src/shell.ts]  # 相对 opencode/;纯导览可空
+symbols: [ShellTool, Shell]   # 本节点权威覆盖的导出符号(T3 覆盖率据此计)
+related: [execution.shell-v2, execution.core-shell-v2, ref.tool-catalog]  # 其它节点 id,构成图
 evidence: explicit            # 页级主导级:explicit | inferred | unknown(未写完可省略)
 status: planned               # planned | draft | verified
 updated: <opencode HEAD 短 SHA>   # fill 时跑 git -C ../../../opencode rev-parse --short HEAD
@@ -31,7 +31,7 @@ updated: <opencode HEAD 短 SHA>   # fill 时跑 git -C ../../../opencode rev-pa
 1. 开头一句话定义(blockquote)。
 2. `## 能回答的问题` —— 3–6 个该节点应命中的检索问句。
 3. 主体 H2/H3:一个概念一段,**显式实体名**,禁止"见上文 / 见某 Part / 如前所述"。
-4. **V1/V2 处理**:`v: shared` 的节点用显式 `## V1` / `## V2`(或表格的 V1/V2 两列)区分两代实现,别混成一锅;`v: v1`/`v2` 的节点聚焦那一代,并在开头一句点明它与对应另一代节点的关系(给出对方节点 id)。
+4. **架构世代处理**：OpenCode 2.x 已完成 V1→V2 切换并删除 `packages/opencode/`；`v: v2` 与 `v: na` 节点直接描述当前 2.x 实现，仅 `v: shared` 的迁移/兼容节点保留 V1 与 V2 对比小节。
 5. 行内证据标:非显然且 load-bearing 的论断后缀 `[E: path:line]` / `[I]` / `[U]`。
 6. `## Sources` —— 本节点引用的源文件路径(lint 据此核对 frontmatter.source)。
 7. `## 相关` —— 指向 `related` 节点的显式链接。
@@ -75,14 +75,14 @@ updated: <opencode HEAD 短 SHA>   # fill 时跑 git -C ../../../opencode rev-pa
 
 1. 每个节点有 frontmatter,必填键齐全;`kind`/`tier`/`v`/`evidence`/`status` 取值合法。
 2. `id` 全局唯一,且与相对路径一致(`tool.bash` ↔ `surface/tools/bash.md`)。
-3. `source:` 与正文 `## Sources` 里每个路径都存在于 `Best/opencode/`。
-4. `related:` 及正文所有节点链接的目标 id 都存在于 index.json。
+3. `source:` 与正文 `## Sources` 里每个路径都存在于 `opencode/`（支持 `packages/`、`services/`、`specs/` 等根路径）。
+4. `related:` 及正文所有节点链接的目标 id 都存在于 index.json（含 frontmatter `related:` 校验）。
 5. index.json ↔ 文件树:`status≠planned` 的条目必有文件;每个节点文件必在 index.json。
 6. `llms.txt` 每个链接都解析到 index.json 中的节点 / 文件。
 7. 自包含:grep 正文,命中 `见上文|如前所述|见 Part|见上节|前面提到|as mentioned|above` 即告警。
 8. 证据:`status=verified` 的节点,load-bearing 段须含 `[E]`,且 `[E: path]` 路径存在。
 9. 行号:`[E: path:line]` 的 line 不得超出文件实际行数;且须指向**被断言的代码行本身**——落在**空行/注释行**即 **error**,落在**纯括号行**(`}`/`)`/`},` 等)告警(可能是多行构造的合法锚点);更深的语义精度仍由 L2 把关。
-10. `updated:` 是合法的 opencode 短 SHA(`git -C ../../../opencode cat-file -e <sha>` 可解析)。
+10. `updated:` 是合法的 opencode 短 SHA(`git -C ../../../opencode cat-file -e <sha>` 可解析)，且 verified 节点须与 `index.json.updated` 一致。
 
 > L1 = 机械可刷的下限;真正把关是 L2(独立 subagent 逐 claim 证伪)→ L3(≤2 轮修复)。别把 L1 当验收门。
 

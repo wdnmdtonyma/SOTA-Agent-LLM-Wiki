@@ -1,102 +1,149 @@
 ---
 id: tool.execute
-title: Execute / Code Mode 工具(V1 experimental)
+title: Execute / Code Mode 工具（含 agent() / llm() / structured_output）
 kind: tool
 tier: T1
-v: v1
+v: v2
 source:
-  - packages/opencode/src/tool/code-mode.ts
-  - packages/opencode/src/tool/registry.ts
-  - packages/opencode/src/session/tools.ts
-  - packages/opencode/src/effect/runtime-flags.ts
-  - packages/opencode/src/permission/index.ts
-  - packages/codemode/src/codemode.ts
-  - packages/codemode/src/interpreter/runtime.ts
-  - packages/codemode/src/tool-runtime.ts
-symbols: [CodeModeTool, CODE_MODE_TOOL, describeCatalog]
-related: [subsys.tools.codemode, subsys.tools.v1, integrations.mcp-client, ref.tool-catalog]
+  - packages/core/src/codemode/tool.ts
+  - packages/core/src/tool/plugin/codemode-agents.ts
+  - packages/core/src/tool/plugin/codemode-worker.ts
+  - packages/core/src/codemode/agents.ts
+  - packages/core/src/tool.ts
+  - packages/core/src/tool/runtime.ts
+  - packages/core/src/tool/model-policy.ts
+  - packages/schema/src/config/flag.ts
+symbols: [CodeModeTool, CodeModeAgentsPlugin, CodeModeWorker, CodeModeAgents, FullInput, Parent, DirectOffers, suspend, suspendAll, discard, check, codeModeIdempotent, qualifiedName, catalog, inventoryTools]
+related: [subsys.tools.v2, subsys.tools.codemode, subsys.tools.output-bounding, execution.background, execution.permissions-v2, session-v2.subagents-background, tool.subagent, tool.session-control, ref.tool-catalog, ref.permission-actions]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Execute 是 V1 的 experimental Code Mode 工具：模型提交一段受限 JavaScript orchestration code，运行时只把当前 permission 可见的 MCP tools 暴露给程序。
+> `execute` 是 OpenCode 2.x 在启用 Code Mode 时由 `Tool.snapshot` 动态合成的唯一沙箱脚本入口，负责在受限 JavaScript 运行时内编排 `tools.*`、`fetch`、可选 `path`/`Bun`（`full_codemode`）以及可选 `agent()`/`agent.start()`/`llm()`（`codemode_agents`），并配套注册仅对带 schema 的 `agent()` 子会话可见的 `structured_output` 工具。
 
 ## 能回答的问题
 
-- `execute` 由哪个 env flag 开启，何时不会出现在模型工具列表中？
-- Code Mode 程序能调用哪些工具，为什么不是任意 opencode builtin？
-- child MCP call 如何继续经过 permission 与 plugin hooks？
-- `execute` 的输入、输出、attachments 与取消语义是什么？
-- 打开 Code Mode 后，直接 MCP tool injection 会发生什么变化？
+- `execute` 工具在什么条件下暴露给模型？与 `full_codemode`、`codemode_repl`、`codemode_agents`、`opencode_api` 四个 flag 的关系是什么？
+- `execute` 的输入、freeform 模式、输出 schema 以及后台超时/挂起恢复（handoff snapshot）机制如何工作？
+- `CodeModeTool` 如何把注册表工具映射到 `tools.<namespace>.<tool>`、处理 `durable` 与 `idempotent` 工具调用，并向 UI 上报节流进度行？
+- `codemode_agents` 插件提供了哪些扩展原语？`structured_output` 工具如何做门控与 schema 校验？
+- `CodeModeWorker` 如何串行化长生命周期 worker 的 `ask` / `stop` / `close` 操作？
 
-## 1 Identity
+## 1. Identity
 
-V1 adapter 把 wire id 固定为 `execute`，description 是“Run a confined orchestration script with access to connected MCP tools.”，并用 `Tool.define(CODE_MODE_TOOL, ...)` 构造 `CodeModeTool`。[E: packages/opencode/src/tool/code-mode.ts:12][E: packages/opencode/src/tool/code-mode.ts:14][E: packages/opencode/src/tool/code-mode.ts:188][E: packages/opencode/src/tool/code-mode.ts:189]
+| 属性 | `execute` | `structured_output` |
+|---|---|---|
+| Wire name | `execute` [E: packages/core/src/codemode/tool.ts:1093] | `structured_output` [E: packages/core/src/codemode/agents.ts:26] |
+| Namespace | 无（顶层保留名；非 Code Mode 工具禁止使用 `execute`）[E: packages/core/src/tool.ts:958] | 无（顶层）[E: packages/core/src/tool/plugin/codemode-agents.ts:98] |
+| Code Mode 位置 | 宿主入口本身（不在 `tools.*` 目录内） | `options.codemode: false`（直连，且禁在 `execute` 内调用）[E: packages/core/src/tool/plugin/codemode-agents.ts:99] |
+| 注册来源 | `Tool.snapshot` 调用 `CodeModeTool.create` 动态合成 [E: packages/core/src/tool.ts:662] | `CodeModeAgentsPlugin`（id: `opencode.tool.codemode-agents`）[E: packages/core/src/tool/plugin/codemode-agents.ts:61] |
+| 门控条件 | `codeModeAvailable(policy)` 即权限策略未 deny action `"execute"` [E: packages/core/src/tool.ts:934] | `Flag.enabled("codemode_agents")` 为真 [E: packages/core/src/tool/plugin/codemode-agents.ts:63]；且仅在会话 metadata 携带有效未关闭、`structured: true` 且 `schema` 非空的 marker 时留在 `event.tools` 中 [E: packages/core/src/tool/plugin/codemode-agents.ts:129] |
+| Freeform 支持 | `{ type: "text", field: "code" }` [E: packages/core/src/codemode/tool.ts:1096] | 无 |
 
-`ToolRegistry` 只有在 `RuntimeFlags.experimentalCodeMode` 为 true 时才动态 import adapter；flag 为 false 时连 module 与工具实例都不创建。[E: packages/opencode/src/tool/registry.ts:118][E: packages/opencode/src/tool/registry.ts:119] `experimentalCodeMode` 由 `enabledByExperimental("OPENCODE_EXPERIMENTAL_CODE_MODE")` 解析，所以专用 env 未设置时可继承 `OPENCODE_EXPERIMENTAL`，显式设置专用 env 时由专用值决定。[E: packages/opencode/src/effect/runtime-flags.ts:10][E: packages/opencode/src/effect/runtime-flags.ts:11][E: packages/opencode/src/effect/runtime-flags.ts:13][E: packages/opencode/src/effect/runtime-flags.ts:48]
+**关联 Feature Flags**（均定义于 `packages/schema/src/config/flag.ts` [E: packages/schema/src/config/flag.ts:10]）：
 
-## 2 用途定位
+- `full_codemode`：开启完整 Code Mode；增加 `path`/`Bun` 扩展、`timeout`/`background` 输入字段、`@input:` 多行输入块说明以及 durable/job 化运行与 handoff 挂起恢复 [E: packages/core/src/codemode/tool.ts:211]、[E: packages/core/src/codemode/tool.ts:286]、[E: packages/core/src/tool.ts:327]。开启时 `modelTools` 还会隐藏 `glob` 与 `grep` [E: packages/core/src/tool/model-policy.ts:3]、[E: packages/core/src/tool/model-policy.ts:18]。
+- `codemode_repl`：依赖 `full_codemode`，使会话内顶层变量/函数/类跨 `execute` 调用持久化到 SQLite [E: packages/schema/src/config/flag.ts:23]、[E: packages/core/src/codemode/tool.ts:1058]。
+- `codemode_agents`：加载 `CodeModeAgentsPlugin`，向脚本注入 `agent()`、`agent.start()`、`llm()` 扩展，注册 `structured_output` 工具及 `codemode-agents` skill [E: packages/core/src/tool/plugin/codemode-agents.ts:63]、[E: packages/core/src/tool/plugin/codemode-agents.ts:802]、[E: packages/core/src/tool/plugin/codemode-agents.ts:812]。
+- `opencode_api`：`localOnly` flag，仅在 local/dev 构建允许通过 `fetch("opencode:///api/...")` 调用进程内 OpenCode HTTP API [E: packages/schema/src/config/flag.ts:32]、[E: packages/schema/src/config/flag.ts:57]。
 
-Execute 用一段程序在单次 model tool call 内编排多个 MCP 调用、分支、循环、转换与并行调用；它不是通用 Node/Bun `eval`。adapter 把 `MCP.Service.tools()` 转成 schema-described `SandboxTool` tree，工具路径按 MCP server 分 namespace。[E: packages/opencode/src/tool/code-mode.ts:39][E: packages/opencode/src/tool/code-mode.ts:42][E: packages/opencode/src/tool/code-mode.ts:47][E: packages/opencode/src/tool/code-mode.ts:120][E: packages/opencode/src/tool/code-mode.ts:124]
+## 2. 用途定位
 
-## 3 输入 schema 表
+- 模型通过 `execute` 提交纯 JavaScript（禁止 markdown 代码围栏或 JSON 包装），将多步工具调用、HTTP `fetch`、数据过滤与并发扇出合并为一次往返 [E: packages/core/src/codemode/tool.ts:255]。
+- 注册表工具默认进入 Code Mode（`defaultCodeMode` 为 `tool.options?.codemode !== false`）[E: packages/core/src/tool/runtime.ts:414]；在脚本内按点分路径 `tools.<namespace>.<tool>` 调用（由 `qualifiedName` 生成）[E: packages/core/src/codemode/tool.ts:1496]。若工具名与命名空间重叠，`inventoryTools` 会同时挂接扁平路径键与嵌套命名空间 [E: packages/core/src/codemode/tool.ts:1400]。
+- `structured_output` 专门用于 `agent()` / `worker.ask()` 传入输出 schema 的子会话把结构化结果直接交回宿主脚本，调用被接受后子会话 turn 立即结束 [E: packages/core/src/tool/plugin/codemode-agents.ts:98]。
+
+## 3. 输入 Schema
+
+### 3.1 `execute` 输入
+
+普通模式使用 `CodeMode.Input`（只含 `code`）；`mode.full`（`full_codemode`）启用时切换为 `FullInput` [E: packages/core/src/codemode/tool.ts:286]、[E: packages/core/src/codemode/tool.ts:1095]：
 
 | 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
-|---|---|---:|---|---|---|
-| `code` | `string` | 是 | 无 | `Schema.String`；package runtime 还会拒绝 trim 后为空的程序 | 在 confined interpreter 中执行的 script body。[E: packages/opencode/src/tool/code-mode.ts:16][E: packages/opencode/src/tool/code-mode.ts:17][E: packages/opencode/src/tool/code-mode.ts:18][E: packages/codemode/src/interpreter/runtime.ts:3358][E: packages/codemode/src/interpreter/runtime.ts:3361] |
+|---|---|---|---|---|---|
+| `code` | `string` | 是 | — | 纯 JS 源码（支持 `// @input: <name> <<'TAG'` 块，经 `CodeModeInputBlocks.parse` 提取） | freeform 模式下可直接以文本传入 [E: packages/core/src/codemode/tool.ts:1096] |
+| `timeout` | `PositiveInt` | 否 | `120000`（2 分钟） | 仅 `full_codemode` | 转为后台 job 前等待的毫秒数；超时后脚本继续在后台运行不会被中止 [E: packages/core/src/codemode/tool.ts:286] |
+| `background` | `boolean` | 否 | `false` | 仅 `full_codemode` | 为 `true` 时立即在后台启动并返回 job ID |
 
-模型看到的 tool description 不只是一句静态文本：registry 会从 permission 可见的 MCP tools 构造 budgeted Code Mode catalog；没有任何可见 MCP tool 时，`execute` 会从本回合的 `visible` tools 中移除。[E: packages/opencode/src/tool/registry.ts:280][E: packages/opencode/src/tool/registry.ts:285][E: packages/opencode/src/tool/registry.ts:286][E: packages/opencode/src/tool/registry.ts:287][E: packages/opencode/src/tool/registry.ts:305][E: packages/opencode/src/tool/registry.ts:308]
+### 3.2 `structured_output` 输入
 
-## 4 输出 & 大小/截断限制
+注册时声明为占位 `{ type: "object" }`；`context` / `compaction` / `generate` hook 会动态将 `tool.input` 替换为该子会话 `codemodeAgent` metadata 中持久化的 JSON Schema [E: packages/core/src/tool/plugin/codemode-agents.ts:103]、[E: packages/core/src/tool/plugin/codemode-agents.ts:129]、[E: packages/core/src/codemode/agents.ts:23]。
 
-成功时 string result 原样作为 text；其它 JSON-safe result 用两空格 JSON stringify。runtime logs 若存在会附加到 `Logs:` 段，metadata 记录每个 child tool 的 `running/completed/error` 状态；MCP image/audio/blob resource 会转换成 V1 attachments。[E: packages/opencode/src/tool/code-mode.ts:75][E: packages/opencode/src/tool/code-mode.ts:84][E: packages/opencode/src/tool/code-mode.ts:89][E: packages/opencode/src/tool/code-mode.ts:93][E: packages/opencode/src/tool/code-mode.ts:109][E: packages/opencode/src/tool/code-mode.ts:274][E: packages/opencode/src/tool/code-mode.ts:295][E: packages/opencode/src/tool/code-mode.ts:300][E: packages/opencode/src/tool/code-mode.ts:304]
+## 4. 输出 & 大小/截断限制
 
-Code Mode adapter 没有给 package runtime 配 `ExecutionLimits`，因此 package 自身的 timeout/tool-call/output limit 在这个 host adapter 中保持 unset。[E: packages/opencode/src/tool/code-mode.ts:239][E: packages/opencode/src/tool/code-mode.ts:240][E: packages/opencode/src/tool/code-mode.ts:241][E: packages/opencode/src/tool/code-mode.ts:254][E: packages/codemode/src/codemode.ts:10][E: packages/codemode/src/codemode.ts:16][I] `Tool.define` 的 V1 通用 wrapper 仍会对最终 string output 走常规 truncation；child MCP attachments 不作为 string 拼入 output。[I]
+`execute` 的 `ExecuteOutput` 结构如下 [E: packages/core/src/codemode/tool.ts:67]：
 
-## 5 权限
-
-Code Mode 不把全部 MCP tools 交给模型。生成 catalog 与实际 execute 都先合并 agent permission 与 session permission，再用 `Permission.visibleTools()` 删除顶层 deny 的 MCP tools。[E: packages/opencode/src/tool/registry.ts:285][E: packages/opencode/src/tool/registry.ts:286][E: packages/opencode/src/tool/code-mode.ts:207][E: packages/opencode/src/tool/code-mode.ts:209][E: packages/opencode/src/tool/code-mode.ts:210][E: packages/opencode/src/permission/index.ts:204][E: packages/opencode/src/permission/index.ts:216]
-
-每个 child MCP call 仍会触发 `tool.execute.before`，随后以真实 MCP key 调 `ctx.ask({ permission: key, patterns: ["*"] })`，transport 完成后再触发 `tool.execute.after`；Code Mode 不是绕过 MCP permission/plugin lifecycle 的旁路。[E: packages/opencode/src/tool/code-mode.ts:141][E: packages/opencode/src/tool/code-mode.ts:147][E: packages/opencode/src/tool/code-mode.ts:149][E: packages/opencode/src/tool/code-mode.ts:180][E: packages/opencode/src/tool/code-mode.ts:185]
-
-## 6 execute() 走读
-
-1. `CodeModeTool` 读取 MCP、Agent、Session、Plugin services；调用开始时若 abort signal 已触发，直接返回 cancelled result。[E: packages/opencode/src/tool/code-mode.ts:190][E: packages/opencode/src/tool/code-mode.ts:194][E: packages/opencode/src/tool/code-mode.ts:199][E: packages/opencode/src/tool/code-mode.ts:200]
-2. adapter 合并 agent/session permission，取当前可见 MCP tools，并按已连接 MCP clients 的 sanitized server names 建 catalog。[E: packages/opencode/src/tool/code-mode.ts:207][E: packages/opencode/src/tool/code-mode.ts:212]
-3. 每个 catalog entry 被包装成 `SandboxTool.make`；调用时走 `invokeChildTool`，把 MCP result 投影为 plain data 或 attachments。[E: packages/opencode/src/tool/code-mode.ts:120][E: packages/opencode/src/tool/code-mode.ts:124][E: packages/opencode/src/tool/code-mode.ts:223][E: packages/opencode/src/tool/code-mode.ts:230]
-4. `CodeMode.make` 创建 confined runtime，并用 start/end hooks 持续更新 parent tool metadata。[E: packages/opencode/src/tool/code-mode.ts:239][E: packages/opencode/src/tool/code-mode.ts:241][E: packages/opencode/src/tool/code-mode.ts:254]
-5. adapter 用 `Effect.raceFirst` 在 runtime execution 与 abort callback 之间竞速；abort 不会变成未处理 Effect error，而是稳定的 cancelled result。[E: packages/opencode/src/tool/code-mode.ts:262][E: packages/opencode/src/tool/code-mode.ts:268][E: packages/opencode/src/tool/code-mode.ts:274]
-6. program diagnostic 会转成 tool failure text；成功 result 转成 output，附带 logs、child-call metadata 与 attachments。[E: packages/opencode/src/tool/code-mode.ts:281][E: packages/opencode/src/tool/code-mode.ts:289][E: packages/opencode/src/tool/code-mode.ts:295][E: packages/opencode/src/tool/code-mode.ts:300]
-
-## 7 V1 vs V2 差异
-
-| 维度 | V1 | V2 |
+| 字段 | 类型 | 说明 |
 |---|---|---|
-| product wiring | `ToolRegistry` 在 experimental flag 下注册 `execute`。[E: packages/opencode/src/tool/registry.ts:118][E: packages/opencode/src/tool/registry.ts:226][E: packages/opencode/src/tool/registry.ts:246] | V2 `BuiltInTools` 当前没有 Code Mode leaf；该结论来自 V2 builtin 静态列表未注册 codemode。[I] |
-| tool source | 只把 permission 可见的 MCP tools 放进 confined tree。[E: packages/opencode/src/tool/code-mode.ts:209][E: packages/opencode/src/tool/code-mode.ts:239] | 无对应 product adapter。[I] |
-| direct MCP tools | flag 开启时 `SessionTools.resolve` 在 resource tools 后提前返回，不再逐个把 MCP callable tools 注入 AI SDK tools；MCP resource list/read tools仍已在 return 前装配。[E: packages/opencode/src/session/tools.ts:136][E: packages/opencode/src/session/tools.ts:388][E: packages/opencode/src/session/tools.ts:390] | 无对应 V2 分支。[I] |
+| `output` | `string` | 成功时为紧凑 JSON 或字符串值，附加可选 `Warnings:` 与 `Logs:`；失败时含诊断消息、建议、单个失败调用摘要（`Failed call:`，仅 `error.kind === "ToolFailure"`、总调用数 ≥ 2 且失败数 = 1）以及已执行调用清单（`The following tool calls already ran`） |
+| `toolCalls` | `ExecuteCall[]` | `{ tool, status: "running" \| "completed" \| "error" \| "interrupted", input?, metadata? }`；模型输出侧剥离 `metadata`，完整 `metadata` 留在 tool result 的 `metadata.toolCalls` 供 UI 展示 MCP App 等视图 [E: packages/core/src/codemode/tool.ts:57] |
+| `error` | `true`（可选） | 脚本执行失败时置位 |
+| `files` | `ExecuteFile[]` | 嵌套调用返回的 `data:` URI 文件部件 `{ data, mime, name? }`，按调用顺序收集并同时作为模型 `content` 的 `file` 部件透出 |
 
-## 8 设计动机·edge
+**展示与截断预算**：
 
-- Code Mode 的 authority 是 explicit tool tree，不是 ambient filesystem/process/network。解释器只 seed `tools` 与选定标准库 globals；generated instructions 还明确声明 modules/imports、timers、fetch、eval、prototype access 不可用。[E: packages/codemode/src/interpreter/runtime.ts:622][E: packages/codemode/src/interpreter/runtime.ts:629][E: packages/codemode/src/interpreter/runtime.ts:651][E: packages/codemode/src/tool-runtime.ts:604][E: packages/codemode/src/tool-runtime.ts:609]
-- MCP `resource_link` 被当作普通 text reference，不会由 adapter 自动 fetch；image/audio/blob resource 才进入 attachment channel。[E: packages/opencode/src/tool/code-mode.ts:84][E: packages/opencode/src/tool/code-mode.ts:104]
-- failed MCP result 的 host error 会转成 model-safe `ToolError`；interrupt-only Cause 保持 interrupt，不伪装成普通 tool failure。[E: packages/opencode/src/tool/code-mode.ts:231][E: packages/opencode/src/tool/code-mode.ts:233][E: packages/opencode/src/tool/code-mode.ts:235]
+- UI 进度行节流：每 100 ms 最多推送一次，末尾通过 trailing timer 补发最新状态 [E: packages/core/src/codemode/tool.ts:746]。
+- 进度行输入字符串上限：`ROW_STRING_CHARS = 16_000`；整段脚本所有行的累计预算 `ROW_BUDGET_CHARS = 1_000_000`，超预算后字符串缩减为 `ROW_PREVIEW_CHARS = 200` 且不再挂载行级 `metadata` [E: packages/core/src/codemode/tool.ts:1520]、[E: packages/core/src/codemode/tool.ts:1521]、[E: packages/core/src/codemode/tool.ts:1522]。
+- 失败时最多列出最近 `RAN_CALLS_SHOWN = 10` 条已完成或被中断的调用 [E: packages/core/src/codemode/tool.ts:1568]。
+- `execute` 本身不做通用截断，由 Session runner 统一施加输出边界控制。
+
+## 5. 权限
+
+- **Whole-tool 门控**：`Tool.snapshot` 与 `Tool.check` 均用 `PermissionPolicy.isActionDenied(policy, "execute")` 决定是否暴露/允许 Code Mode [E: packages/core/src/tool.ts:817]、[E: packages/core/src/tool.ts:934]。
+- **嵌套工具与权限归属**：脚本每次调用子工具都会分配独立 `call_<ascending>` ID 并调用 `permission.nested(id, context.id)`，使子工具的权限询问挂到外层 `execute` 调用行上，同时通过 `Parent` Context Reference 记录外层 callID [E: packages/core/src/codemode/tool.ts:142]、[E: packages/core/src/codemode/tool.ts:790]。
+- **`agent()` / `agent.start()`**：在 `prepareChild` 中先校验 `SubagentDepth.reached`，再断言 `action: "subagent"`、`resources: [info.id]`、`save: [info.id]` [E: packages/core/src/tool/plugin/codemode-agents.ts:395]。创建带输出 schema 的子会话时，会额外附带 `{ action: "structured_output", resource: "*", effect: "allow" }` 规则，确保如 `explore` 这类默认 deny 的子 agent 也能回传结果 [E: packages/core/src/tool/plugin/codemode-agents.ts:439]。
+- **`fetch` / `Bun` / `path`**：各自的权限校验由对应扩展在执行前向 `Permission.Service` 断言，本文件通过 `executionServices` 注入会话的 `Permission.Service`、`Location.Service`、`FileAccess/Mutation/Write` 及可选 `Environment.Service` [E: packages/core/src/codemode/tool.ts:193]。
+
+## 6. `execute()` 走读
+
+### 6.1 `execute` 生命周期（`phases` durable 协议）
+
+1. **启动与拒绝检查**：`full_codemode` 开启且 `handoff.active() === true` 时立即以 `ServerHandoff.REFUSED` 拒绝启动新脚本 [E: packages/core/src/tool.ts:736]、[E: packages/core/src/codemode/tool.ts:1046]。
+2. **输入块与编译**：解析 `runID`（在 Code Mode job 内复用 job ID，否则生成 `cmr_<ascending>`）；`CodeModeInputBlocks.parse(code)` 提取 `// @input:` 块；REPL 模式交给 `options.repl.program(...)`，否则 `prepareSource` 编译脚本。解析/编译失败时直接返回 `{ runID, failed }`，不创建后台 fiber [E: packages/core/src/codemode/tool.ts:170]、[E: packages/core/src/codemode/tool.ts:1058]。
+3. **预热与启动**：首次运行执行 `CodeMode.warmup`；`launch` 创建独立 Scope 并 `Effect.forkDetach` 后台 fiber，把 `{ status: "live", ... }` 存入进程级 `runs` Map [E: packages/core/src/codemode/tool.ts:707]、[E: packages/core/src/codemode/tool.ts:950]。
+4. **嵌套工具桥接**：`adaptTool` 将每个注册表工具包装为 `Tool.durable`（若有 `durablePhases`）、`Tool.idempotent`（若 `isIdempotent` 或 `options.codemode.idempotent === true`）或普通函数 [E: packages/core/src/codemode/tool.ts:1359]。对于 `idempotent` 调用，若 `tool.execute.before` 的输出可无损 JSON 序列化，则记录到 `beforeCalls`，挂起恢复重跑时复用该结果而不重复触发 before hook [E: packages/core/src/codemode/tool.ts:810]。
+5. **等待与挂起恢复**：`runDurable` 在 `start` 成功后发布 `SessionEvent.Tool.Durable` 把 `runID` 落盘到运行中的 tool part [E: packages/core/src/tool.ts:338]。planned handoff 调用 `suspendAll`（总预算 `SUSPEND_BUDGET = 1_500ms`），通过 `program.suspend()` 序列化 VM 状态与 `RUN_STATE_FORMAT = "run-state/1"` 的 `RunState` 写入快照存储 [E: packages/core/src/codemode/tool.ts:388]、[E: packages/core/src/codemode/tool.ts:528]、[E: packages/core/src/codemode/tool.ts:612]、[E: packages/core/src/codemode/tool.ts:619]。新进程通过 `waitSaved` 校验 `runID`、`sessionID`、`fingerprint` 后恢复执行并删除已消费快照 [E: packages/core/src/codemode/tool.ts:975]、[E: packages/core/src/codemode/tool.ts:1025]。
+6. **取消与清理**：普通中断或失败触发 `discard`，停止 live fiber、清理 REPL 恢复状态、调用 `cancelWork` 取消所有已启动的嵌套 durable 调用并删除快照 [E: packages/core/src/codemode/tool.ts:471]。若因 handoff 挂起导致 waiter 分离（写入 `detached` WeakSet），取消 waiter 会保留快照供后续进程恢复 [E: packages/core/src/codemode/tool.ts:345]。若 handoff 失败，`discardSaved` 取消已保存 run 并释放 `parkSaved` [E: packages/core/src/codemode/tool.ts:632]、[E: packages/core/src/codemode/tool.ts:640]。
+7. **无模型校验入口**：`CodeModeTool.check` 暴露给自动化等场景，在指定工具子集与 `limits` 下直接执行一次脚本并回收资源 [E: packages/core/src/codemode/tool.ts:1309]。
+
+### 6.2 `CodeModeAgentsPlugin` 与 `CodeModeWorker`
+
+1. **`agent()`（durable）**：`startAgent` 默认使用 `"general"` agent（拒绝 `mode === "primary"`），在子会话 metadata 写入 `codemodeAgent` marker（`kind: "agent"`、`runID`、可选 `schema`/`wrapped`）并发送带 framing 的任务提示 [E: packages/core/src/tool/plugin/codemode-agents.ts:44]、[E: packages/core/src/tool/plugin/codemode-agents.ts:406]。`waitAgent` 恢复执行并等待 `awaitQuiescence`（所有非持久化后台 job、pending inbox 与活跃后代收敛）；若要求 schema 且未调用 `structured_output`，追加一次 `REMINDER_PROMPT` 重试；失败（非限流、非 `aborted`）在 `retries` 预算内于同一子会话重发任务，终态时 `closeAgent` 标记关闭并 `stopTree` [E: packages/core/src/tool/plugin/codemode-agents.ts:46]、[E: packages/core/src/tool/plugin/codemode-agents.ts:342]、[E: packages/core/src/tool/plugin/codemode-agents.ts:449]。
+2. **`agent.start()`（worker 句柄）**：创建 `kind: "worker"` 的子会话并交给 `CodeModeWorker.make`。`CodeModeWorker` 用单 fiber + `Queue.unbounded` 将 `ask`、`stop`、`close` 按 JS 调用顺序严格串行化，用 `epoch` 与 `Effect.raceFirst` 取消陈旧或被 `stop`/`close` 抢占的轮次，并在关闭时通过 `markStopping` / `unmarkStopping` 协调子会话停机 [E: packages/core/src/tool/plugin/codemode-worker.ts:44]、[E: packages/core/src/tool/plugin/codemode-worker.ts:45]、[E: packages/core/src/tool/plugin/codemode-worker.ts:98]、[E: packages/core/src/tool/plugin/codemode-worker.ts:173]、[E: packages/core/src/tool/plugin/codemode-worker.ts:187]。
+3. **`llm()`**：在未显式指定 `#variant` 时，通过 `lowVariant` 自动倾向选择 `low` / `minimal` / `none` 变体以降低推理开销，调用 `Generate.text` 并在最多 `LLM_ATTEMPTS = 3` 次尝试内附带 schema 校验错误信息重试，同时发布 `SessionEvent.UsageRecorded` [E: packages/core/src/tool/plugin/codemode-agents.ts:45]、[E: packages/core/src/tool/plugin/codemode-agents.ts:745]、[E: packages/core/src/tool/plugin/codemode-agents.ts:827]。
+4. **Skills 注册**：插件同时向 `Skill.Service` 注册 `codemode-agents` 指南（内容来自 `packages/core/src/tool/plugin/codemode-agents.md`）[E: packages/core/src/tool/plugin/codemode-agents.ts:57]、[E: packages/core/src/tool/plugin/codemode-agents.ts:812]。
+
+## 7. 设计动机、边缘情况与陷阱
+
+- **顶层工具误调用兜底**：如果模型在启用了 Code Mode 的请求里直接把某个 Code Mode 内工具当顶层工具调用（或被插件重定向），`Tool.snapshot.execute` 会通过 `CodeModeTool.find` 在 inventory 中找回它并按 `codemode: true` 执行（仅当 `execute` 本身被提供时）[E: packages/core/src/tool.ts:730]、[E: packages/core/src/codemode/tool.ts:1486]。
+- **目录与 `DirectOffers` 隔离**：`unlisted` 允许调用注册表中未进入当前 inventory 的工具，但其 `offered` 谓词受 `DirectOffers` 覆盖（例如 session context hook 移除某直连工具后，脚本也不能绕过它调用）[E: packages/core/src/codemode/tool.ts:147]、[E: packages/core/src/codemode/tool.ts:1272]、[E: packages/core/src/codemode/tool.ts:1285]。
+- **REPL 组挂起原子性**：多个活跃 run 共享同一 REPL 会话时，`suspend` 会把所有 sibling run 标记为同一 `saving` Deferred；若任一快照写入失败，会回滚已写入的快照文件并返回 `false` [E: packages/core/src/codemode/tool.ts:538]、[E: packages/core/src/codemode/tool.ts:583]。
+- **中断隔离**：`waitAgent` 与 `awaitQuiescence` 通过 `resumeSession` 等待子会话时把外部 interrupt 转为单个 `CallError`（`worker.drainTurn` 则直接调用 `sessions.resume` 并在 `onInterrupt` 中停止子会话），避免单个子会话被 `opencode.session.interrupt` 打断时掀翻整个脚本和兄弟 `agent()` [E: packages/core/src/tool/plugin/codemode-agents.ts:205]。
+- **Diff 归属**：仅当脚本调用的工具名本身匹配 `edit`/`write` 等时 `CodeModeDiffs.around` 才记录 diff，避免命名空间下同名工具污染 `files` 列表 [E: packages/core/src/codemode/tool.ts:816]。
+- **格式升级契约**：修改 `RunState`、`AgentData` 或任意 durable tool 的 start 数据格式时必须递增 `RUN_STATE_FORMAT`；`cancel` 仍需尽量兼容上一格式以便丢弃旧快照的在途任务 [E: packages/core/src/codemode/tool.ts:388]。
 
 ## Sources
 
-- packages/opencode/src/tool/code-mode.ts
-- packages/opencode/src/tool/registry.ts
-- packages/opencode/src/session/tools.ts
-- packages/opencode/src/effect/runtime-flags.ts
-- packages/opencode/src/permission/index.ts
-- packages/codemode/src/codemode.ts
-- packages/codemode/src/interpreter/runtime.ts
-- packages/codemode/src/tool-runtime.ts
+- `packages/core/src/codemode/tool.ts`
+- `packages/core/src/tool/plugin/codemode-agents.ts`
+- `packages/core/src/tool/plugin/codemode-agents.md`
+- `packages/core/src/tool/plugin/codemode-worker.ts`
+- `packages/core/src/codemode/agents.ts`
+- `packages/core/src/tool.ts`
+- `packages/core/src/tool/runtime.ts`
+- `packages/core/src/tool/model-policy.ts`
+- `packages/schema/src/config/flag.ts`
 
 ## 相关
 
+- [工具子系统 V2](../../subsystems/tools/v2.md)
 - [Code Mode 子系统](../../subsystems/tools/codemode.md)
-- [V1 工具系统](../../subsystems/tools/v1.md)
-- [MCP 客户端](../../subsystems/integrations/mcp-client.md)
-- [全工具字段 catalog](../../reference/tool-catalog.md)
+- [工具输出边界控制](../../subsystems/tools/output-bounding.md)
+- [后台任务执行](../../subsystems/execution/background.md)
+- [权限子系统 V2](../../subsystems/execution/permissions-v2.md)
+- [Subagent 与后台协同](../../subsystems/session-v2/subagents-background.md)
+- [Subagent 工具](./subagent.md)
+- [会话控制工具](./session-control.md)
+- [工具目录](../../reference/tool-catalog.md)
+- [权限动作参考](../../reference/permission-actions.md)

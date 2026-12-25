@@ -1,102 +1,98 @@
 ---
 id: config.tui
-title: TUI Config
-status: verified
-owner: surface-config-cli
-v: shared
+title: CLI 与 TUI 本地配置（cli.json / TUI Config / V1 tui.json 迁移）
 kind: surface
 tier: T1
-schema: grouped-catalog
+v: na
 source:
-  - packages/opencode/src/config/tui.ts
-  - packages/opencode/src/config/tui-migrate.ts
-  - packages/tui/src/config/
-updated: 7945de2089
+  - packages/cli/src/config/config.ts
+  - packages/cli/src/config/schema.ts
+  - packages/cli/src/config/migrate.ts
+  - packages/cli/src/config/index.ts
+  - packages/tui/src/config/index.tsx
+  - packages/tui/src/config/flag.ts
+  - packages/tui/src/config/new-session-location.ts
+  - packages/tui/src/config/keybind.ts
+  - packages/tui/src/config/v1/index.tsx
+  - packages/tui/src/config/v1/keybind.ts
+symbols: [Config.layer, Config.Service, SchemaURL, ConfigMigration.run, ConfigMigration.migrateV1, normalizeLegacyTabs, Config.Info, Config.resolve, ConfigProvider, copyMode, flagEnabled, flagState, useRichMedia, useTranscriptMedia, newSessionLocation, TuiConfigV1.Info]
+related: [tui.architecture, tui.keybindings, ref.keybinds, ref.themes, plugin-api.tui, config.v2-schema]
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> `config.tui` 描述 terminal UI 的独立配置 surface。TUI config schema 和 pure resolution 属于 `@opencode-ai/tui/config`；V1 legacy host 仍负责文件发现、JSONC 解析、变量替换、迁移、插件来源和依赖安装。V2 preview CLI 目前通过 package 默认 config 运行 TUI。
+> CLI/TUI 本地配置独立于服务端 `opencode.json`，持久化在 `<global.config>/cli.json`（Schema URL `https://opencode.ai/v2/cli.json`），支持 `OPENCODE_CLI_CONFIG_CONTENT` 覆盖、基于 `Flock` 的并发读写锁、热重载监听，以及从 V1 `tui.json` + `state/kv.json` 自动迁移。
 
 ## 能回答的问题
 
-- `tui.json` 支持哪些 key 和默认值。
-- legacy `opencode.json` 中的 `theme`、`keybinds`、`tui` 如何迁移到 `tui.json`。
-- TUI config 文件加载优先级是什么。
-- 新旧 CLI host 对 `@opencode-ai/tui` 的职责边界是什么。
+- `cli.json` 存放在哪里，并发更新如何加锁并保留 JSONC 注释？
+- `packages/tui/src/config/index.tsx` 包含哪些顶层分组与默认值？
+- 旧版 `tui.json`、`state/kv.json`、`terminal.copy_on_select`、`tabs.enabled` 和 V1 keybind 名称如何自动迁移？
+- 为什么 TUI 的 feature flag（`flag.ts`）可能与服务端配置不一致？
 
-## V1 Host Boundary
+## CLI 配置持久化层（`packages/cli/src/config/`）
 
-V1 host service 名称是 `@opencode/TuiConfig`，接口暴露 `get`、`pluginOrigins`、`waitForDependencies`。[E: packages/opencode/src/config/tui.ts:47] [E: packages/opencode/src/config/tui.ts:41] Host loader 会先展开 config variables，再用 JSONC parser 解析。[E: packages/opencode/src/config/tui.ts:101] [E: packages/opencode/src/config/tui.ts:104] 它会 flatten nested `tui` key，兼容用户在 `tui.json` 中写 `{ "tui": { ... } }` 的旧形状。[E: packages/opencode/src/config/tui.ts:55] [E: packages/opencode/src/config/tui.ts:65] unknown keybind keys 会被过滤掉而不是让整个 config 失败。[E: packages/opencode/src/config/tui.ts:71] [E: packages/opencode/src/config/tui.ts:74] [E: packages/opencode/src/config/tui.ts:79]
+- **路径与覆盖**：配置文件为 `path.join(global.config, "cli.json")`，Schema URL 为 `https://opencode.ai/v2/cli.json`；环境变量 `OPENCODE_CLI_CONFIG_CONTENT` 经深度合并覆盖文件值 [E: packages/cli/src/config/config.ts:31] [E: packages/cli/src/config/config.ts:32] [E: packages/cli/src/config/schema.ts:4]。
+- **文件锁与原子写**：`get()` 与 `update()` 均通过 `Flock.acquire(file, { dir: path.join(global.state, "locks") })` 串行化；`update()` 使用 `immer` 计算草稿差异并经 `jsonc-parser` 定点修改以保留注释，写回前先写入 `.tmp`（权限 `0o600`）再 `rename` [E: packages/cli/src/config/config.ts:41] [E: packages/cli/src/config/config.ts:55] [E: packages/cli/src/config/config.ts:95]。
+- **Legacy tab 归一化**：`normalizeLegacyTabs` 在合并前将旧字段 `tabs.enabled` 转为 `tabs.mode`（`true → "on"`，`false → "off"`）并删除 `enabled` [E: packages/cli/src/config/schema.ts:12]。
 
-V1 host 解析 `attention.sounds` 后，会把 sound paths 按 config file 所在目录解析成 host-local path。[E: packages/opencode/src/config/tui.ts:115] plugin spec 也由 host 按 config file path resolve，并记录 plugin origin scope。[E: packages/opencode/src/config/tui.ts:87] [E: packages/opencode/src/config/tui.ts:94] plugin origins 会 deduplicate 后重新写入 merged result。[E: packages/opencode/src/config/tui.ts:159] [E: packages/opencode/src/config/tui.ts:160] [E: packages/opencode/src/config/tui.ts:166]
+## 自动迁移（`packages/cli/src/config/migrate.ts`）
 
-加载优先级为：global `tui.json` 最低，循环读取 `Global.Path.config` 下的 `tui` 文件。[E: packages/opencode/src/config/tui.ts:184] [E: packages/opencode/src/config/tui.ts:185] `OPENCODE_TUI_CONFIG` 是显式 config file，应用顺序在 global 之后、project 和 `.opencode` config 之前。[E: packages/opencode/src/config/tui.ts:189] [E: packages/opencode/src/config/tui.ts:191] project `tui` files 由 `ConfigPaths.files` 反转成 root-first 后应用。[E: packages/opencode/src/config/paths.ts:16] [E: packages/opencode/src/config/paths.ts:20] [E: packages/opencode/src/config/tui.ts:196] [E: packages/opencode/src/config/tui.ts:197] `.opencode` directories 和 `OPENCODE_CONFIG_DIR` 过滤成 `dirs` 后再应用。[E: packages/opencode/src/config/tui.ts:203] [E: packages/opencode/src/config/tui.ts:205] 最终 host 调用 `TuiConfig.resolve(..., { terminalSuspend: process.platform !== "win32" })`。[E: packages/opencode/src/config/tui.ts:212] [E: packages/opencode/src/config/tui.ts:217]
+`ConfigMigration.run` 覆盖两条迁移路径：
 
-## V2 / Package Boundary
+1. **存量 `cli.json` 原地升级**：
+   - 将 `terminal.copy_on_select`（boolean）转为 `terminal.copy`（`true → "select"`，`false → "manual"`）并移除旧键 [E: packages/cli/src/config/migrate.ts:45]。
+   - 将 `keybinds` 中所有 V1 命令名（经 `TuiKeybind.CommandMap` 映射）重命名为 V2 ID，移除重复/废弃项并合并重复的 `keybinds` 对象 [E: packages/cli/src/config/migrate.ts:62] [E: packages/cli/src/config/migrate.ts:74]。
+2. **首次从 V1 迁入**：若 `cli.json` 不存在，读取 `<config>/tui.json`（按 `TuiConfigV1.Info` 解码）与 `<state>/kv.json`，由 `migrateV1` 迁移：`plugin`/`plugin_enabled` → `plugins`（`false` 转为 `"-id"`）、`leader_timeout` → `leader.timeout`、`scroll_speed`/`scroll_acceleration.enabled` → `scroll`、`diff_style` + `kv.diff_*` → `diffs`、`kv.thinking_*`/`sidebar`/`scrollbar_visible`/`exploration_grouping` → `session`、`kv.file_context_enabled`/`paste_summary_enabled` → `prompt`、`kv.terminal_title_enabled` → `terminal.title`、`kv.animations_enabled` → `animations`、`mouse`/`cursor`/`attention` 保留并合入 `kv.attention_sound_pack` [E: packages/cli/src/config/migrate.ts:100] [E: packages/cli/src/config/migrate.ts:154] [E: packages/cli/src/config/migrate.ts:184]。
 
-`specs/tui-package.md` 的目标 dependency graph 是 `packages/opencode` 和 `packages/cli` 都消费 `@opencode-ai/tui`。[E: specs/tui-package.md:19] 同一规范要求 CLI hosts 继续拥有 command definitions、server lifecycle、authentication、config discovery、precedence、migration、environment substitution、plugin discovery/installation。[E: specs/tui-package.md:74] `@opencode-ai/tui/config` 拥有 schema、defaults、keybind resolution 和 resolved config type。[E: specs/tui-package.md:300]
+## TUI Config Schema（`packages/tui/src/config/index.tsx`）
 
-V2 preview CLI 的 `runTui` 直接调用 `@opencode-ai/tui` 的 `run`，传入默认 `TuiConfig.resolve({}, { terminalSuspend: false })` 结果和 `gracefulFetch`。[E: packages/cli/src/tui.ts:8] [E: packages/cli/src/tui.ts:9] [E: packages/cli/src/tui.ts:13] 因此当前 `packages/cli` host 没有复用 V1 `packages/opencode/src/config/tui.ts` 的文件发现流程。[I]
+`Config.Info` 共包含 18 个顶层字段（外加 `cli.json` 包装的 `$schema`）：
 
-## TUI Config Catalog
+| 分组 | 子字段与说明 | `resolve()` 默认值 / 平台行为 |
+|---|---|---|
+| `theme` | `{ name?, mode?: "system" \| "dark" \| "light" }` [E: packages/tui/src/config/index.tsx:82] | 按主题系统默认解析 |
+| `keybinds` | `TuiKeybind.KeybindOverrides`（完整定义见 `keybind.ts`，共 373 行；V1 映射见 `v1/keybind.ts`，共 464 行） [E: packages/tui/src/config/index.tsx:90] | 不支持 terminal suspend 的平台把 `terminal.suspend` 置 `"none"` 并将 `ctrl+z` 补入 `input.undo` [E: packages/tui/src/config/index.tsx:313] |
+| `plugins` | `(string \| { package, options? })[]` [E: packages/tui/src/config/index.tsx:89] | TUI 插件启停与包声明 |
+| `leader` | `{ timeout?: number }` [E: packages/tui/src/config/index.tsx:94] | `timeout: 2000` [E: packages/tui/src/config/index.tsx:335] |
+| `scroll` | `{ speed?: number (>=0.001), acceleration?: boolean }` [E: packages/tui/src/config/index.tsx:99] | 滚动速度与加速 |
+| `attention` | `{ notifications?, sound?, volume? (0..1), sound_pack?, sounds? }` [E: packages/tui/src/config/index.tsx:108] | `notifications: false`、`sound: false`、`volume: 0.4`、`sound_pack: "opencode.default"`、`sounds: {}` [E: packages/tui/src/config/index.tsx:324] |
+| `diffs` | `{ source? ("turn"\|Vcs.Mode), wrap? ("word"\|"none"), tree?, single?, fullscreen?, view? ("auto"\|"split"\|"unified") }` [E: packages/tui/src/config/index.tsx:121] | 初始 diff 默认 `'branch'` |
+| `terminal` | `{ title?, copy?: "manual" \| "select" \| "primary" \| "both" }` [E: packages/tui/src/config/index.tsx:140] | `copyMode()`：Windows 默认 `"manual"`，Linux 默认 `"both"`，macOS 等默认 `"select"` [E: packages/tui/src/config/index.tsx:64] |
+| `prompt` | `{ editor?, paste? ("compact"\|"full"), image_preview?, hints? }` [E: packages/tui/src/config/index.tsx:150] | 输入区行为 |
+| `session` | `{ sidebar?, scrollbar?, submit_scroll?, thinking?, grouping?, verbosity?, image_preview?, tps?, markdown?, new_location?, permissions? }` [E: packages/tui/src/config/index.tsx:165] | `new_location: "launch"`、`permissions: "prompt"`、`tps: true` [E: packages/tui/src/config/index.tsx:341] |
+| `tabs` | `{ mode? ("auto"\|"on"\|"off"), enabled? (legacy), scope? ("global"\|"cwd"), layout? ("horizontal"\|"vertical"), indicators? ("status"\|"numbers") }` [E: packages/tui/src/config/index.tsx:202] | `mode: "auto"`（`HERDR_ENV === "1"` 或存在 `HC_TERMINAL_ID` 时自动禁用）、`scope: "cwd"`、`layout: "horizontal"`、`indicators: "status"` [E: packages/tui/src/config/index.tsx:347] |
+| `mini` | `{ thinking?, tools?, shell_output?, turn_summary?, footer?, splash?, work_spinner?, mono?, replay?, replay_limit? }` [E: packages/tui/src/config/index.tsx:221] | `work_spinner` 含 14 种枚举（默认 `block-soft-slide`） [E: packages/tui/src/config/index.tsx:30] [E: packages/tui/src/config/index.tsx:241] |
+| `debug` | `{ devtools?, timing?, turn_tokens?: boolean \| "verbose" }` [E: packages/tui/src/config/index.tsx:257] | 调试面板与 token 统计 |
+| `experimental` | `Record<string, boolean>` [E: packages/tui/src/config/index.tsx:264] | 含 `new-designs`（默认开）、`session-find`、`compaction_fold`、`client-mcp` 等临时 UI 开关 [E: packages/tui/src/config/index.tsx:444] |
+| `animations` / `highlights` / `mouse` / `cursor` | 布尔值与 `{ style?: "block"\|"underline"\|"line"\|"default", blinking?: boolean }` [E: packages/tui/src/config/index.tsx:269] | `mouse: true`、`cursor: { style: "block", blinking: true }` [E: packages/tui/src/config/index.tsx:336] [E: packages/tui/src/config/index.tsx:337] |
 
-| key | type/default | 含义 | V1/V2 关系 |
-| --- | --- | --- | --- |
-| `$schema` | optional string；schema default omitted | TUI schema reference。[E: packages/tui/src/config/index.tsx:62] | V1 host 读写；V2 package schema owner。 |
-| `theme` | optional string | selected theme id。[E: packages/tui/src/config/index.tsx:63] | legacy `opencode.json` top-level `theme` 可迁移到 `tui.json`。[E: packages/opencode/src/config/tui-migrate.ts:38] |
-| `keybinds` | optional keybind overrides | per-command keybinding overrides。[E: packages/tui/src/config/index.tsx:64] | V1 host drops unknown keybind names before schema parse。[E: packages/opencode/src/config/tui.ts:74] [E: packages/opencode/src/config/tui.ts:79] |
-| `plugin` | optional array of plugin specs | TUI plugin packages。[E: packages/tui/src/config/index.tsx:65] | V1 host resolves package spec by source file and tracks origins。[E: packages/opencode/src/config/tui.ts:93] [E: packages/opencode/src/config/tui.ts:94] |
-| `plugin_enabled` | optional record boolean | enable/disable TUI plugin by id/name。[E: packages/tui/src/config/index.tsx:66] | package schema field；host just loads and merges it。[I] |
-| `leader_timeout` | optional positive int；resolved default `2000` | leader key timeout in ms。[E: packages/tui/src/config/index.tsx:21] | `resolve` uses `LeaderTimeoutDefault` when omitted。[E: packages/tui/src/config/index.tsx:127] |
-| `attention` | optional object | notifications and sound settings。[E: packages/tui/src/config/index.tsx:44] | V1 host resolves sound paths; package owns defaults。 |
-| `attention.enabled` | optional boolean；resolved default false | attention feature enabled flag。[E: packages/tui/src/config/index.tsx:116] | package default。 |
-| `attention.notifications` | optional boolean；resolved default true | OS/terminal notification flag。[E: packages/tui/src/config/index.tsx:117] | package default。 |
-| `attention.sound` | optional boolean；resolved default true | sound playback flag。[E: packages/tui/src/config/index.tsx:118] | package default。 |
-| `attention.volume` | optional number 0..1；resolved default 0.4 | sound volume。[E: packages/tui/src/config/index.tsx:48] | package enforces range and default。[E: packages/tui/src/config/index.tsx:119] |
-| `attention.sound_pack` | optional string；resolved default `opencode.default` | sound pack id。[E: packages/tui/src/config/index.tsx:49] | package default。[E: packages/tui/src/config/index.tsx:120] |
-| `attention.sounds.default` | optional string | custom sound path for default event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:9] [E: packages/tui/src/config/index.tsx:42] | V1 host resolves relative path。[E: packages/opencode/src/config/tui.ts:115] |
-| `attention.sounds.question` | optional string | custom sound path for question event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:10] [E: packages/tui/src/config/index.tsx:42] | same `AttentionSoundName` union。 |
-| `attention.sounds.permission` | optional string | custom sound path for permission event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:11] [E: packages/tui/src/config/index.tsx:42] | same `AttentionSoundName` union。 |
-| `attention.sounds.error` | optional string | custom sound path for error event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:12] [E: packages/tui/src/config/index.tsx:42] | same `AttentionSoundName` union。 |
-| `attention.sounds.done` | optional string | custom sound path for done event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:13] [E: packages/tui/src/config/index.tsx:42] | same `AttentionSoundName` union。 |
-| `attention.sounds.subagent_done` | optional string | custom sound path for subagent completion event；`sounds` is a record from `AttentionSoundName` to optional string。[E: packages/tui/src/config/index.tsx:14] [E: packages/tui/src/config/index.tsx:42] | same `AttentionSoundName` union。 |
-| `prompt.max_height` | optional positive int | prompt textarea max height。[E: packages/tui/src/config/index.tsx:55] | package schema field。 |
-| `prompt.max_width` | optional positive int or `"auto"` | home prompt width cap。[E: packages/tui/src/config/index.tsx:56] | package schema field。 |
-| `scroll_speed` | optional number >= 0.001 | TUI scroll speed。[E: packages/tui/src/config/index.tsx:70] | legacy nested `tui.scroll_speed` migrates to top-level `scroll_speed`。[E: packages/opencode/src/config/tui-migrate.ts:77] |
-| `scroll_acceleration.enabled` | boolean | scroll acceleration flag。[E: packages/tui/src/config/index.tsx:27] | legacy nested `tui.scroll_acceleration` migrates to top-level object。[E: packages/opencode/src/config/tui-migrate.ts:79] |
-| `diff_style` | optional `auto`/`stacked` | diff rendering style。[E: packages/tui/src/config/index.tsx:30] | legacy nested `tui.diff_style` migrates to top-level `diff_style`。[E: packages/opencode/src/config/tui-migrate.ts:80] |
-| `cursor` | optional object | terminal cursor settings。[E: packages/tui/src/config/index.tsx:33] [E: packages/tui/src/config/index.tsx:73] | omitted means TUI does not override the terminal cursor。[E: packages/tui/src/config/index.tsx:129] [E: packages/tui/src/config/index.tsx:134] |
-| `cursor.style` | optional `block`/`underline`/`line`/`default`；resolved default `block` when `cursor` is set | cursor shape。`default` 保留 terminal 自己的 cursor。[E: packages/tui/src/config/index.tsx:34] | package resolve only。[E: packages/tui/src/config/index.tsx:131] |
-| `cursor.blinking` | optional boolean；resolved default true when `cursor` is set | whether the cursor blinks。`style: "default"` 时无效。[E: packages/tui/src/config/index.tsx:37] | package resolve only。[E: packages/tui/src/config/index.tsx:132] |
-| `mouse` | optional boolean；resolved default true | enable/disable mouse capture。[E: packages/tui/src/config/index.tsx:74] | `resolve` defaults to true。[E: packages/tui/src/config/index.tsx:128] |
+`ConfigProvider` 通过序列化 Promise 队列执行写入，仅应用最新一次 save/reload 结果以避免界面回跳，并监听配置文件及其符号链接目标目录实现外部修改热重载 [E: packages/tui/src/config/index.tsx:374] [E: packages/tui/src/config/index.tsx:419]。
 
-## Keybind Semantics
+## 辅助模块：`flag.ts` 与 `new-session-location.ts`
 
-Keybind override values can be `false`、`"none"`、one binding item or array of binding items。[E: packages/tui/src/config/keybind.ts:27] [E: packages/tui/src/config/keybind.ts:28] 默认 leader key 是 `ctrl+x`。[E: packages/tui/src/config/keybind.ts:41] `resolve` converts parsed overrides into a binding lookup using `CommandMap` and binding defaults。[E: packages/tui/src/config/index.tsx:123] [E: packages/tui/src/config/index.tsx:124] [E: packages/tui/src/config/index.tsx:125]
-
-When `terminalSuspend` is false, `resolve` disables `terminal_suspend` and adds `ctrl+z` to `input_undo` if the user did not configure it。[E: packages/tui/src/config/index.tsx:103] [E: packages/tui/src/config/index.tsx:104] [E: packages/tui/src/config/index.tsx:105] [E: packages/tui/src/config/index.tsx:107] This is why the V2 preview CLI can pass `terminalSuspend: false` and still keep `ctrl+z` useful inside the TUI instead of suspending the process。[I]
-
-## Legacy Migration
-
-`migrateTuiConfig` extracts `theme`、`keybinds`、`tui` from legacy opencode config data。[E: packages/opencode/src/config/tui-migrate.ts:38] [E: packages/opencode/src/config/tui-migrate.ts:39] [E: packages/opencode/src/config/tui-migrate.ts:40] It skips a directory if the target `tui.json` already exists。[E: packages/opencode/src/config/tui-migrate.ts:49] [E: packages/opencode/src/config/tui-migrate.ts:51] It parses JSONC with trailing commas。[E: packages/opencode/src/config/tui-migrate.ts:34] [E: packages/opencode/src/config/tui-migrate.ts:35] The generated payload includes `$schema` and whichever migrated keys are present。[E: packages/opencode/src/config/tui-migrate.ts:53] [E: packages/opencode/src/config/tui-migrate.ts:54] [E: packages/opencode/src/config/tui-migrate.ts:56] [E: packages/opencode/src/config/tui-migrate.ts:57] [E: packages/opencode/src/config/tui-migrate.ts:58]
-
-After writing `tui.json`, migration backs up the original file to `.tui-migration.bak` if needed。[E: packages/opencode/src/config/tui-migrate.ts:89] [E: packages/opencode/src/config/tui-migrate.ts:90] [E: packages/opencode/src/config/tui-migrate.ts:94] It then removes `theme`、`keybinds`、`tui` from the original `opencode.json` using JSONC edits。[E: packages/opencode/src/config/tui-migrate.ts:99] [E: packages/opencode/src/config/tui-migrate.ts:100] [E: packages/opencode/src/config/tui-migrate.ts:107] Migration scans global `opencode` config, root-first project `opencode.json/jsonc`, config directories, and explicit `OPENCODE_CONFIG` if set。[E: packages/opencode/src/config/tui-migrate.ts:115] [E: packages/opencode/src/config/tui-migrate.ts:117] [E: packages/opencode/src/config/tui-migrate.ts:118] [E: packages/opencode/src/config/tui-migrate.ts:120] [E: packages/opencode/src/config/tui-migrate.ts:123]
+- **`packages/tui/src/config/flag.ts`**：为避免 `mini` 打包整个 Core，flag 读取单独拆出，调用 `FlagResolve.resolve` 时仅传入 **`cli.json` 自己的 `experimental`** 与 `OPENCODE_FLAGS`（不读服务端 `opencode.json`），因此 TUI 与服务端的 flag 状态可以不同 [E: packages/tui/src/config/flag.ts:16]。基于此派生 `useRichMedia()` 与 `useTranscriptMedia()` [E: packages/tui/src/config/flag.ts:25] [E: packages/tui/src/config/flag.ts:35]。
+- **`packages/tui/src/config/new-session-location.ts`**：根据 `session.new_location`（`"launch"` 或 `"inherit"`）决定新建会话目录，若目标等于 `unavailable` 则退回 `launchDirectory` [E: packages/tui/src/config/new-session-location.ts:3]。
 
 ## Sources
 
-- `packages/opencode/src/config/tui.ts`
-- `packages/opencode/src/config/tui-migrate.ts`
-- `packages/opencode/src/config/tui-host-attention.ts`
-- `packages/opencode/src/config/paths.ts`
+- `packages/cli/src/config/config.ts`
+- `packages/cli/src/config/schema.ts`
+- `packages/cli/src/config/migrate.ts`
+- `packages/cli/src/config/index.ts`
 - `packages/tui/src/config/index.tsx`
+- `packages/tui/src/config/flag.ts`
+- `packages/tui/src/config/new-session-location.ts`
 - `packages/tui/src/config/keybind.ts`
-- `packages/cli/src/tui.ts`
-- `specs/tui-package.md`
+- `packages/tui/src/config/v1/index.tsx`
+- `packages/tui/src/config/v1/keybind.ts`
 
 ## 相关
 
-- `tui.theming`
-- `tui.keybindings`
-- `ref.keybinds`
-- `ref.themes`
-- `cli.lildax-framework`
+- [tui.architecture](../../subsystems/tui/architecture.md) — TUI 运行架构与上下文 Provider
+- [tui.keybindings](../../subsystems/tui/keybindings.md) — 键位解析与 leader 机制
+- [ref.keybinds](../../reference/keybinds.md) — 默认键位完整目录
+- [ref.themes](../../reference/themes.md) — 内置主题目录
+- [plugin-api.tui](../plugin-api/tui.md) — TUI 插件配置入口
+- [config.v2-schema](./v2-schema.md) — 服务端 `opencode.json` Schema 对比

@@ -1,87 +1,117 @@
 ---
 id: ref.tui-dialogs
 title: TUI Dialog Catalog
-kind: reference
+kind: catalog
 tier: T3
 v: na
 source:
   - packages/tui/src/component/
+  - packages/tui/src/routes/session/
   - packages/tui/src/ui/
-  - packages/core/src/open.ts
 symbols:
   - Dialog
-  - DialogSelect
+  - DialogProvider
   - useDialog
+  - DialogSelect
+  - DialogPrompt
+  - DialogConfirm
+  - DialogAlert
+  - DialogUsage
+  - DialogUsageModel
 related:
   - tui.dialog-kit
+  - ref.tui-api
+  - ref.keybinds
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> TUI dialog system 由 `ui/dialog.tsx` 的 modal stack、`ui/dialog-*.tsx` helper 和 `component/dialog-*.tsx` domain dialogs 组成；当前源码还把 command palette 实现为一个 `DialogSelect` wrapper。
+> OpenCode TUI 的弹窗体系由 `packages/tui/src/ui/dialog.tsx` 基座（`DialogProvider` / `useDialog` / `DialogLayout`）承载，包含 **26 个** `component/dialog-*.tsx`、**4 个** `routes/session/dialog-*.tsx`、**7 个** `ui/dialog-*.tsx` 通用原语，外加 `component/usage.tsx` 中的 **2 个**导出弹窗（`DialogUsage`、`DialogUsageModel`），合计 **39** 个弹窗组件（不含 `dialog.tsx` 基座自身）。
 
 ## 能回答的问题
 
-- TUI dialog primitive 的 stack、mode 和 close 行为是什么？
-- `DialogAlert`、`DialogConfirm`、`DialogPrompt`、`DialogSelect` 分别返回什么？
-- 当前有哪些 domain dialog，它们面向哪个数据域？
+- TUI 所有弹窗组件分布在哪 3 个目录，各自导出的函数与默认宽度规格是什么？
+- `ui/dialog.tsx` 提供哪些布局原语与尺寸档位？
+- 哪些弹窗不在 `dialog-*.tsx` 文件命名规则内（如 `DialogUsage` / `DialogUsageModel`）？
 
-## UI 原语
+## 弹窗基座（`packages/tui/src/ui/dialog.tsx`）
 
-`Dialog` overlay 占满 terminal，zIndex 为 3000；backdrop mouseup 会调用 `props.onClose`，但如果 mousedown 时已有 terminal selection，则会清掉 dismiss flag 并跳过关闭 [E: packages/tui/src/ui/dialog.tsx:28] [E: packages/tui/src/ui/dialog.tsx:30] [E: packages/tui/src/ui/dialog.tsx:34] [E: packages/tui/src/ui/dialog.tsx:38] [E: packages/tui/src/ui/dialog.tsx:40] [E: packages/tui/src/ui/dialog.tsx:41] [E: packages/tui/src/ui/dialog.tsx:44]。`Dialog.init()` 持有 dialog stack 和 size store；stack 非空时会 push `modal` mode，Escape 或 Ctrl+C 会关闭最上层 dialog [E: packages/tui/src/ui/dialog.tsx:69] [E: packages/tui/src/ui/dialog.tsx:83] [E: packages/tui/src/ui/dialog.tsx:109] [E: packages/tui/src/ui/dialog.tsx:130] [E: packages/tui/src/ui/dialog.tsx:131] [E: packages/tui/src/ui/dialog.tsx:132]。`replace()` 只在原 stack 为空时 blur 当前 focus；随后会对已有 stack 调用 onClose、重置 size，并把 stack 替换成新 element [E: packages/tui/src/ui/dialog.tsx:150] [E: packages/tui/src/ui/dialog.tsx:151] [E: packages/tui/src/ui/dialog.tsx:153] [E: packages/tui/src/ui/dialog.tsx:156] [E: packages/tui/src/ui/dialog.tsx:158] [E: packages/tui/src/ui/dialog.tsx:159]。`DialogProvider` 只渲染 stack top，`useDialog()` 在 provider 外调用会抛错 [E: packages/tui/src/ui/dialog.tsx:199] [E: packages/tui/src/ui/dialog.tsx:215] [E: packages/tui/src/ui/dialog.tsx:217] [E: packages/tui/src/ui/dialog.tsx:225] [E: packages/tui/src/ui/dialog.tsx:228]。
+- 核心导出：`dialogWidth`、`dialogTopGap`、`Dialog`、`DialogHeader`、`DialogLayout`、`DialogButtons`、`DialogBleed`、`DialogFooter`、`DialogProvider`、`useDialog` [E: packages/tui/src/ui/dialog.tsx:31]。
+- 尺寸档位 `DialogSize` 为 `"medium" | "large" | "xlarge"` [E: packages/plugin/src/tui/context.ts:332]。
 
-## Helper Dialogs
+## 通用原语（`packages/tui/src/ui/dialog-*.tsx`，7 个）
 
-| Helper | 输入/输出 | 行为 |
-| --- | --- | --- |
-| `DialogAlert` | `show()` resolve on confirm/close [E: packages/tui/src/ui/dialog-alert.tsx:59] [E: packages/tui/src/ui/dialog-alert.tsx:62] [E: packages/tui/src/ui/dialog-alert.tsx:63] | 单按钮确认，confirm 后 clear dialog [E: packages/tui/src/ui/dialog-alert.tsx:16] [E: packages/tui/src/ui/dialog-alert.tsx:23] [E: packages/tui/src/ui/dialog-alert.tsx:24]。 |
-| `DialogConfirm` | `show()` resolve `true`、`false` 或 `undefined` [E: packages/tui/src/ui/dialog-confirm.tsx:93] [E: packages/tui/src/ui/dialog-confirm.tsx:100] [E: packages/tui/src/ui/dialog-confirm.tsx:101] [E: packages/tui/src/ui/dialog-confirm.tsx:105] | 左右键切换 confirm/cancel，返回后 clear dialog [E: packages/tui/src/ui/dialog-confirm.tsx:22] [E: packages/tui/src/ui/dialog-confirm.tsx:43] [E: packages/tui/src/ui/dialog-confirm.tsx:51] [E: packages/tui/src/ui/dialog-confirm.tsx:35]。 |
-| `DialogPrompt` | `show()` resolve string 或 null [E: packages/tui/src/ui/dialog-prompt.tsx:118] [E: packages/tui/src/ui/dialog-prompt.tsx:122] [E: packages/tui/src/ui/dialog-prompt.tsx:124] | Textarea prompt，submit 命令读取 value；busy 时给 textarea 加 `BUSY` trait 并 blur [E: packages/tui/src/ui/dialog-prompt.tsx:33] [E: packages/tui/src/ui/dialog-prompt.tsx:64] [E: packages/tui/src/ui/dialog-prompt.tsx:69]。 |
-| `DialogSelect` | option 可带 title、description、details、footer、category、disabled、gutter、margin、onSelect 等字段 [E: packages/tui/src/ui/dialog-select.tsx:56] [E: packages/tui/src/ui/dialog-select.tsx:60] [E: packages/tui/src/ui/dialog-select.tsx:61] [E: packages/tui/src/ui/dialog-select.tsx:62] [E: packages/tui/src/ui/dialog-select.tsx:65] [E: packages/tui/src/ui/dialog-select.tsx:67] [E: packages/tui/src/ui/dialog-select.tsx:69] [E: packages/tui/src/ui/dialog-select.tsx:70] [E: packages/tui/src/ui/dialog-select.tsx:71] | 使用 fuzzysort 对 title 和 category 加权过滤，按 category 分组，并按 terminal 高度限制列表高度 [E: packages/tui/src/ui/dialog-select.tsx:154] [E: packages/tui/src/ui/dialog-select.tsx:165] [E: packages/tui/src/ui/dialog-select.tsx:167] [E: packages/tui/src/ui/dialog-select.tsx:168] [E: packages/tui/src/ui/dialog-select.tsx:186] [E: packages/tui/src/ui/dialog-select.tsx:190] [E: packages/tui/src/ui/dialog-select.tsx:213]。 |
-| `DialogExportOptions` | `show()` 返回 filename 和 export options [E: packages/tui/src/ui/dialog-export-options.tsx:190] [E: packages/tui/src/ui/dialog-export-options.tsx:198] [E: packages/tui/src/ui/dialog-export-options.tsx:203] [E: packages/tui/src/ui/dialog-export-options.tsx:213] [E: packages/tui/src/ui/dialog-export-options.tsx:217] | Tab 循环选项，Space toggle boolean，filename textarea submit 后返回 options [E: packages/tui/src/ui/dialog-export-options.tsx:38] [E: packages/tui/src/ui/dialog-export-options.tsx:102] [E: packages/tui/src/ui/dialog-export-options.tsx:107]。 |
-| `DialogHelp` | help dialog component [E: packages/tui/src/ui/dialog-help.tsx:6] | 显示 command shortcut，Return/Escape 关闭 [E: packages/tui/src/ui/dialog-help.tsx:9] [E: packages/tui/src/ui/dialog-help.tsx:13] [E: packages/tui/src/ui/dialog-help.tsx:14] [E: packages/tui/src/ui/dialog-help.tsx:30]。 |
+| # | 文件 | 导出组件 / 函数 | 行数 | 用途 |
+|---|---|---|---|---|
+| 1 | `packages/tui/src/ui/dialog-alert.tsx` | `DialogAlert` | 51 | 单按钮信息提示框（含插件 API `dialog.alert()` 复用）[E: packages/tui/src/ui/dialog-alert.tsx:11] |
+| 2 | `packages/tui/src/ui/dialog-confirm.tsx` | `DialogConfirm` | 62 | 确认/取消对话框（含 `dialog.confirm()` 复用）[E: packages/tui/src/ui/dialog-confirm.tsx:21] |
+| 3 | `packages/tui/src/ui/dialog-export-options.tsx` | `DialogExportOptions` | 316 | 会话导出格式与目标选项弹窗 [E: packages/tui/src/ui/dialog-export-options.tsx:27] |
+| 4 | `packages/tui/src/ui/dialog-export-result.tsx` | `DialogExportResult` | 84 | 会话导出结果与路径复制弹窗 [E: packages/tui/src/ui/dialog-export-result.tsx:9] |
+| 5 | `packages/tui/src/ui/dialog-help.tsx` | `DialogHelp` | 40 | 帮助说明弹窗 [E: packages/tui/src/ui/dialog-help.tsx:5] |
+| 6 | `packages/tui/src/ui/dialog-prompt.tsx` | `DialogPrompt` | 180 | 单行文本输入弹窗（含 `dialog.prompt()` 复用）[E: packages/tui/src/ui/dialog-prompt.tsx:34] |
+| 7 | `packages/tui/src/ui/dialog-select.tsx` | `DialogSelect`, `DialogSelectChoice`, `dialogSelectContentWidth` | 1068 | 通用可搜索分组选择器（含 `dialog.select()` 复用）[E: packages/tui/src/ui/dialog-select.tsx:151] |
 
-## Domain Dialogs
+## 全局功能弹窗（`packages/tui/src/component/dialog-*.tsx`，26 个）
 
-| Dialog | 文件 | 领域 / 主要行为 |
-| --- | --- | --- |
-| `DialogAgent` | `component/dialog-agent.tsx` | 用 `DialogSelect` 展示 agent 选项，title 为 `Select agent` [E: packages/tui/src/component/dialog-agent.tsx:6] [E: packages/tui/src/component/dialog-agent.tsx:22]。 |
-| `CommandPalette` | `component/command-palette.tsx` | 从 keymap 读取 reachable commands，过滤 hidden 和自身命令，选中后 dispatch command [E: packages/tui/src/component/command-palette.tsx:26] [E: packages/tui/src/component/command-palette.tsx:33] [E: packages/tui/src/component/command-palette.tsx:36] [E: packages/tui/src/component/command-palette.tsx:58]。 |
-| `DialogDebug` | `component/dialog-debug.tsx` | Debug info dialog，展示 version/channel、OS、terminal、session ID 和 model，Return 复制到剪贴板 [E: packages/tui/src/component/dialog-debug.tsx:13] [E: packages/tui/src/component/dialog-debug.tsx:27] [E: packages/tui/src/component/dialog-debug.tsx:50]。 |
-| `DialogConsoleOrg` | `component/dialog-console-org.tsx` | Console org switcher，处理 loading/no orgs 状态并以 `Switch org` 为标题 [E: packages/tui/src/component/dialog-console-org.tsx:24] [E: packages/tui/src/component/dialog-console-org.tsx:51] [E: packages/tui/src/component/dialog-console-org.tsx:61] [E: packages/tui/src/component/dialog-console-org.tsx:118]。 |
-| `DialogMcp` | `component/dialog-mcp.tsx` | MCP server selector/toggler，action title 为 toggle MCP，并以 `MCPs` 为标题 [E: packages/tui/src/component/dialog-mcp.tsx:21] [E: packages/tui/src/component/dialog-mcp.tsx:50] [E: packages/tui/src/component/dialog-mcp.tsx:77]。 |
-| `DialogModel` | `component/dialog-model.tsx` | Model selector，提供 connect/view all providers 和 favorite action，调用 `sortModelOptions` 排序 [E: packages/tui/src/component/dialog-model.tsx:12] [E: packages/tui/src/component/dialog-model.tsx:103] [E: packages/tui/src/component/dialog-model.tsx:162] [E: packages/tui/src/component/dialog-model.tsx:163] [E: packages/tui/src/component/dialog-model.tsx:169] [E: packages/tui/src/component/dialog-model.tsx:173] [E: packages/tui/src/component/dialog-model.tsx:186]。 |
-| `DialogMoveSession` | `component/dialog-move-session.tsx` | Move session flow，支持 reload、delete、new project copy、file changes confirm 和 refresh action [E: packages/tui/src/component/dialog-move-session.tsx:22] [E: packages/tui/src/component/dialog-move-session.tsx:77] [E: packages/tui/src/component/dialog-move-session.tsx:224] [E: packages/tui/src/component/dialog-move-session.tsx:237] [E: packages/tui/src/component/dialog-move-session.tsx:323] [E: packages/tui/src/component/dialog-move-session.tsx:338]。 |
-| `DialogProvider` | `component/dialog-provider.tsx` | Provider connect flow，提供 provider options、custom provider prompt、auth method selection、API key/code/auto flows [E: packages/tui/src/component/dialog-provider.tsx:47] [E: packages/tui/src/component/dialog-provider.tsx:160] [E: packages/tui/src/component/dialog-provider.tsx:198] [E: packages/tui/src/component/dialog-provider.tsx:203] [E: packages/tui/src/component/dialog-provider.tsx:324] [E: packages/tui/src/component/dialog-provider.tsx:368] [E: packages/tui/src/component/dialog-provider.tsx:400] [E: packages/tui/src/component/dialog-provider.tsx:460]。 |
-| `DialogRetryAction` | `component/dialog-retry-action.tsx` | Retry/action error dialog，link action 走 `openUrl(props.link)`（http/https only），另有 dismiss 和 `dontShowAgain` return [E: packages/tui/src/component/dialog-retry-action.tsx:2] [E: packages/tui/src/component/dialog-retry-action.tsx:24] [E: packages/tui/src/component/dialog-retry-action.tsx:15] [E: packages/core/src/open.ts:5] [E: packages/tui/src/component/dialog-retry-action.tsx:156] [E: packages/tui/src/component/dialog-retry-action.tsx:157]。 |
-| `DialogSessionDeleteFailed` | `component/dialog-session-delete-failed.tsx` | Session delete failure recovery，提供 delete workspace 或 restore to new workspace 选项 [E: packages/tui/src/component/dialog-session-delete-failed.tsx:8] [E: packages/tui/src/component/dialog-session-delete-failed.tsx:24] [E: packages/tui/src/component/dialog-session-delete-failed.tsx:30]。 |
-| `DialogSessionList` | `component/dialog-session-list.tsx` | Session list dialog，支持 workspace recovery、quick switch footer、delete/pin/rename actions [E: packages/tui/src/component/dialog-session-list.tsx:45] [E: packages/tui/src/component/dialog-session-list.tsx:101] [E: packages/tui/src/component/dialog-session-list.tsx:292] [E: packages/tui/src/component/dialog-session-list.tsx:299] [E: packages/tui/src/component/dialog-session-list.tsx:348] [E: packages/tui/src/component/dialog-session-list.tsx:355]。 |
-| `DialogSessionRename` | `component/dialog-session-rename.tsx` | 使用 `DialogPrompt` 重命名 session，title 为 `Rename Session` [E: packages/tui/src/component/dialog-session-rename.tsx:11] [E: packages/tui/src/component/dialog-session-rename.tsx:19]。 |
-| `DialogSkill` | `component/dialog-skill.tsx` | Skill selector，使用 padded skill name 和 `Search skills` placeholder [E: packages/tui/src/component/dialog-skill.tsx:13] [E: packages/tui/src/component/dialog-skill.tsx:40] [E: packages/tui/src/component/dialog-skill.tsx:54]。 |
-| `DialogStash` | `component/dialog-stash.tsx` | Prompt stash list，带 delete action，title 为 `Stash` [E: packages/tui/src/component/dialog-stash.tsx:29] [E: packages/tui/src/component/dialog-stash.tsx:57] [E: packages/tui/src/component/dialog-stash.tsx:74]。 |
-| `DialogStatus` | `component/dialog-status.tsx` | Status dialog 展示 MCP、LSP、formatter 和 plugin 状态块 [E: packages/tui/src/component/dialog-status.tsx:53] [E: packages/tui/src/component/dialog-status.tsx:96] [E: packages/tui/src/component/dialog-status.tsx:121] [E: packages/tui/src/component/dialog-status.tsx:143]。 |
-| `DialogTag` | `component/dialog-tag.tsx` | Autocomplete tag dialog，option title 使用 file path，title 为 `Autocomplete` [E: packages/tui/src/component/dialog-tag.tsx:8] [E: packages/tui/src/component/dialog-tag.tsx:33] [E: packages/tui/src/component/dialog-tag.tsx:39]。 |
-| `DialogThemeList` | `component/dialog-theme-list.tsx` | Theme selector，option title 为 theme name，title 为 `Themes` [E: packages/tui/src/component/dialog-theme-list.tsx:6] [E: packages/tui/src/component/dialog-theme-list.tsx:11] [E: packages/tui/src/component/dialog-theme-list.tsx:25]。 |
-| `DialogVariant` | `component/dialog-variant.tsx` | Model variant selector，包含 default variant option，title 为 `Select variant` [E: packages/tui/src/component/dialog-variant.tsx:6] [E: packages/tui/src/component/dialog-variant.tsx:34]。 |
-| `DialogWorkspaceSelect` / create flow | `component/dialog-workspace-create.tsx` | Workspace/Warp flow，含 recent connected workspaces、Warp reminder、file changes confirm、view all workspaces action [E: packages/tui/src/component/dialog-workspace-create.tsx:35] [E: packages/tui/src/component/dialog-workspace-create.tsx:48] [E: packages/tui/src/component/dialog-workspace-create.tsx:165] [E: packages/tui/src/component/dialog-workspace-create.tsx:236] [E: packages/tui/src/component/dialog-workspace-create.tsx:297]。 |
-| `DialogWorkspaceFileChanges` | `component/dialog-workspace-file-changes.tsx` | Workspace file changes dialog，提供 `show()` helper [E: packages/tui/src/component/dialog-workspace-file-changes.tsx:27] [E: packages/tui/src/component/dialog-workspace-file-changes.tsx:139]。 |
-| `DialogWorkspaceList` | `component/dialog-workspace-list.tsx` | Workspace list，包含 options/error handling 和 delete action [E: packages/tui/src/component/dialog-workspace-list.tsx:16] [E: packages/tui/src/component/dialog-workspace-list.tsx:106]。 |
-| `DialogWorkspaceUnavailable` | `component/dialog-workspace-unavailable.tsx` | Workspace unavailable dialog entry [E: packages/tui/src/component/dialog-workspace-unavailable.tsx:8]。 |
+| # | 文件 | 主导出符号 | 显式 `setSize` | 行数 | 用途 / 关键标题 |
+|---|---|---|---|---|---|
+| 1 | `packages/tui/src/component/dialog-agent.tsx` | `DialogAgent` | 默认 | 33 | `Select agent` 切换 Agent [E: packages/tui/src/component/dialog-agent.tsx:6] |
+| 2 | `packages/tui/src/component/dialog-config.tsx` | `DialogConfig`, `settingID` | 默认 | 509 | TUI 设置面板（动画、色彩模式、复制行为等）[E: packages/tui/src/component/dialog-config.tsx:403] |
+| 3 | `packages/tui/src/component/dialog-debug.tsx` | `DialogDebug` | `large` | 90 | `Debug` 调试信息与一键复制 [E: packages/tui/src/component/dialog-debug.tsx:13] |
+| 4 | `packages/tui/src/component/dialog-error-details.tsx` | `DialogErrorDetails` | 默认 | 131 | 错误详情查看、复制与 `Investigate error` [E: packages/tui/src/component/dialog-error-details.tsx:18] |
+| 5 | `packages/tui/src/component/dialog-experiments.tsx` | `DialogExperiments` | 默认 | 138 | `Experiments` 实验特性开关 [E: packages/tui/src/component/dialog-experiments.tsx:62] |
+| 6 | `packages/tui/src/component/dialog-go-upsell.tsx` | `DialogGoUpsell`, `waitForGoUpsellConnect` | 默认 | 450 | OpenCode Go 引导与授权流程 [E: packages/tui/src/component/dialog-go-upsell.tsx:40] |
+| 7 | `packages/tui/src/component/dialog-highlights.tsx` | `DialogHighlights` | 默认 | 88 | 版本更新亮点（`TuiHighlight` 分页）[E: packages/tui/src/component/dialog-highlights.tsx:11] |
+| 8 | `packages/tui/src/component/dialog-image-preview.tsx` | `DialogImagePreview` | `xlarge` | 85 | 图片附件预览与前后切换 [E: packages/tui/src/component/dialog-image-preview.tsx:13] |
+| 9 | `packages/tui/src/component/dialog-integration.tsx` | `DialogIntegration` | `large` | 1469 | `Connect an integration` 集成连接、多账户重命名/删除与授权 [E: packages/tui/src/component/dialog-integration.tsx:126] |
+| 10 | `packages/tui/src/component/dialog-mcp.tsx` | `DialogMcp` | `medium` | 184 | `MCP servers` 状态列表与错误详情 [E: packages/tui/src/component/dialog-mcp.tsx:36] |
+| 11 | `packages/tui/src/component/dialog-model-free.tsx` | `DialogFreeModels` | 默认 | 77 | `Free models` 免费模型推荐与连接入口 [E: packages/tui/src/component/dialog-model-free.tsx:11] |
+| 12 | `packages/tui/src/component/dialog-model.tsx` | `DialogModel`, `openAfterSignIn` | 默认 | 279 | 模型选择、收藏与按集成过滤 [E: packages/tui/src/component/dialog-model.tsx:38] |
+| 13 | `packages/tui/src/component/dialog-open.tsx` | `DialogOpen`, `DialogOpenKey`, `moveOpenSession` | `large` | 507 | 打开最近会话/项目及新建 worktree [E: packages/tui/src/component/dialog-open.tsx:39] |
+| 14 | `packages/tui/src/component/dialog-pair.tsx` | `DialogPair` | `large` | 123 | `Pair` 设备配对弹窗 [E: packages/tui/src/component/dialog-pair.tsx:11] |
+| 15 | `packages/tui/src/component/dialog-session-list.tsx` | `DialogSessionList`, `sessionStatusGutter` | `large` | 370 | `Sessions` 会话列表（置顶/重命名/删除）[E: packages/tui/src/component/dialog-session-list.tsx:28] |
+| 16 | `packages/tui/src/component/dialog-session-rename.tsx` | `DialogSessionRename` | 默认 | 37 | `Rename session` 会话重命名 [E: packages/tui/src/component/dialog-session-rename.tsx:7] |
+| 17 | `packages/tui/src/component/dialog-shell-output.tsx` | `DialogShellOutput` | `xlarge` | 197 | 后台 shell 输出跟踪与复制 [E: packages/tui/src/component/dialog-shell-output.tsx:19] |
+| 18 | `packages/tui/src/component/dialog-skill.tsx` | `DialogSkill` | `large` | 94 | `Skills` 技能选择弹窗 [E: packages/tui/src/component/dialog-skill.tsx:15] |
+| 19 | `packages/tui/src/component/dialog-stash.tsx` | `DialogStash` | 默认 | 88 | `Stash` 暂存 prompt 列表与删除 [E: packages/tui/src/component/dialog-stash.tsx:30] |
+| 20 | `packages/tui/src/component/dialog-status.tsx` | `DialogStatus` | 默认 | 50 | `Status` 运行状态概览 [E: packages/tui/src/component/dialog-status.tsx:6] |
+| 21 | `packages/tui/src/component/dialog-theme-list.tsx` | `DialogThemeList` | 默认 | 55 | `Themes` 主题切换预览 [E: packages/tui/src/component/dialog-theme-list.tsx:7] |
+| 22 | `packages/tui/src/component/dialog-update.tsx` | `DialogUpdate` | 默认 | 144 | 版本更新提示与操作确认 [E: packages/tui/src/component/dialog-update.tsx:9] |
+| 23 | `packages/tui/src/component/dialog-variant.tsx` | `DialogVariant` | 默认 | 43 | 模型变体（reasoning/variant）选择 [E: packages/tui/src/component/dialog-variant.tsx:7] |
+| 24 | `packages/tui/src/component/dialog-workspace-file-changes.tsx` | `DialogWorkspaceFileChanges`, `statusLabel` | 默认 | 188 | 工作区变更文件确认弹窗 [E: packages/tui/src/component/dialog-workspace-file-changes.tsx:35] |
+| 25 | `packages/tui/src/component/dialog-workspaces.tsx` | `DialogWorkspaces` | `xlarge` | 413 | `Worktrees` 工作树管理、迁移与删除 [E: packages/tui/src/component/dialog-workspaces.tsx:39] |
+| 26 | `packages/tui/src/component/dialog-worktree-name.tsx` | `DialogWorktreeName` | 默认 | 40 | `Name worktree` 工作树命名输入 [E: packages/tui/src/component/dialog-worktree-name.tsx:6] |
+
+## 会话路由专属弹窗（`packages/tui/src/routes/session/dialog-*.tsx`，4 个）
+
+| # | 文件 | 导出符号 | 显式 `setSize` | 行数 | 用途 |
+|---|---|---|---|---|---|
+| 1 | `packages/tui/src/routes/session/dialog-execute.tsx` | `DialogExecute` | `xlarge` | 276 | CodeMode `execute` 工具代码与输出分页查看 [E: packages/tui/src/routes/session/dialog-execute.tsx:26] |
+| 2 | `packages/tui/src/routes/session/dialog-fork.tsx` | `DialogFork` | `large` | 94 | `Fork session` 全量或按消息分叉会话 [E: packages/tui/src/routes/session/dialog-fork.tsx:13] |
+| 3 | `packages/tui/src/routes/session/dialog-message.tsx` | `DialogMessage` | 默认 | 89 | `Message Actions` 消息复制、分叉与跳转 [E: packages/tui/src/routes/session/dialog-message.tsx:13] |
+| 4 | `packages/tui/src/routes/session/dialog-timeline.tsx` | `DialogTimeline` | `large` | 87 | `Timeline` 会话时间线跳转 [E: packages/tui/src/routes/session/dialog-timeline.tsx:10] |
+
+## 其他模块导出的弹窗（2 个）
+
+| # | 文件 | 导出符号 | 用途 |
+|---|---|---|---|
+| 1 | `packages/tui/src/component/usage.tsx` | `DialogUsage` | 用量限额总览弹窗（`/usage` 与 `usage.show`）[E: packages/tui/src/component/usage.tsx:79] |
+| 2 | `packages/tui/src/component/usage.tsx` | `DialogUsageModel` | 单模型用量详情弹窗 [E: packages/tui/src/component/usage.tsx:167] |
+
+- 注：`packages/tui/src/feature-plugins/prompt/goal.tsx` 中亦定义有 `GoalDialog`，但未装配到 `builtins.ts`。
 
 ## Sources
 
 - `packages/tui/src/ui/dialog.tsx`
-- `packages/tui/src/ui/dialog-alert.tsx`
-- `packages/tui/src/ui/dialog-confirm.tsx`
-- `packages/tui/src/ui/dialog-prompt.tsx`
-- `packages/tui/src/ui/dialog-select.tsx`
-- `packages/tui/src/ui/dialog-export-options.tsx`
-- `packages/tui/src/ui/dialog-help.tsx`
-- `packages/tui/src/component/dialog-*.tsx`
-- `packages/tui/src/component/command-palette.tsx`
-- `packages/core/src/open.ts`
+- `packages/tui/src/ui/`
+- `packages/tui/src/component/`
+- `packages/tui/src/component/usage.tsx`
+- `packages/tui/src/routes/session/`
+- `packages/plugin/src/tui/context.ts`
 
 ## 相关
 
-- `tui.dialog-kit`
+- [tui.dialog-kit](../subsystems/tui/dialog-kit.md) — 弹窗栈管理、焦点与键盘协议
+- [ref.tui-api](tui-api.md) — 插件侧 `ui.dialog` 接口契约
+- [ref.keybinds](keybinds.md) — `dialog.*` 默认快捷键

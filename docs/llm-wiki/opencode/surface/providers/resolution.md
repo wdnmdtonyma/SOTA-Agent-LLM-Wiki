@@ -1,132 +1,143 @@
 ---
 id: provider.resolution
-title: Provider 解析链(V1 当前活跑)
+title: Provider 与模型解析管线
 kind: surface
 tier: T1
-v: v1
-source: [packages/opencode/src/provider/provider.ts, packages/core/src/models-dev.ts, packages/opencode/src/provider/transform.ts, packages/opencode/src/plugin/modal/modal.ts, packages/opencode/src/plugin/modal/models.ts, packages/opencode/src/plugin/azure.ts, packages/opencode/src/plugin/openai/codex.ts, packages/core/src/plugin/provider/cloudflare-ai-gateway.ts, packages/core/src/v1/config/provider.ts, packages/core/src/aisdk.ts, packages/opencode/test/provider/transform.test.ts]
-symbols: [Provider.node, Provider.getModel, Provider.getLanguage, Provider.defaultModel, ProviderTransform, googleVertexEndpoint, cloudflareGatewayNpm, wrapSSE, AzureAuthPlugin]
-related: [model-layer.provider-registry-v1, provider.catalog]
+v: v2
+source:
+  - packages/core/src/provider.ts
+  - packages/core/src/model.ts
+  - packages/core/src/model-resolver.ts
+  - packages/core/src/provider-packages.ts
+  - packages/core/src/plugin/provider/discovery.ts
+  - packages/core/src/plugin/provider/dynamic.ts
+  - packages/core/src/plugin/provider/configured.ts
+  - packages/core/src/plugin/provider/refresh.ts
+  - packages/core/src/plugin/provider/sdk-factory.ts
+symbols:
+  - Provider
+  - Model
+  - ModelResolver
+  - ProviderPackages
+  - GatewayDiscoveryPlugin
+  - DynamicProviderPlugin
+  - ProviderRefresh
+  - loadSDKFactory
+  - foldProvider
+related:
+  - provider.catalog
+  - provider.auth-accounts
+  - model-layer.model-catalog-v2
+  - model-layer.ai-multimodal
+  - spine.v2-provider-turn
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V1 provider resolution 是当前活跑的模型入口：`packages/opencode/src/provider/provider.ts` 把 models.dev catalog、config、env、auth storage、plugin hooks、内建 custom loader 和 AI SDK package loader 合成可调用的 `LanguageModelV3`。
+# Provider 与模型解析管线
+
+> OpenCode 2.x 的 Provider 与模型解析管线以 Location 作用域内的 `Provider.Service` → `Model.Service` → `ModelResolver.Service` 三级响应式状态链为核心，结合 `ProviderPackages` 内置懒加载注册表、`GatewayDiscoveryPlugin` 网关模型发现与 `DynamicProviderPlugin` 动态 npm `@ai-sdk/*` 加载，将配置、凭证、Identity 令牌与变体叠加为可执行的 `@opencode/ai` 或 AI SDK v6 运行时模型实例。
 
 ## 能回答的问题
 
-- V1 当前如何从 `models.dev`、`opencode.json`、环境变量、auth 文件和 plugin hook 合成 provider？
-- `googleVertexEndpoint` 对 `global` / `eu`/`us` / 其它 region 分别解析成什么 host？
-- Cloudflare AI Gateway 的三分路由与 `cloudflareGatewayNpm()` 如何改写 npm？
-- Azure OAuth 的 `accountId` 如何变成 Azure resource？Azure 还做不做 deployment discovery？
-- `headerTimeout` / `chunkTimeout` 的全局默认与 `false` 语义是什么？
-- V1 `Provider.getModel()` / `getLanguage()` / `defaultModel()` 的查找与缓存规则是什么？
+- 一个 `providerID/modelID#variant` 字符串是如何解析成最终 `LanguageModel` 或媒体模型的？
+- Provider 何时被视为 `available`？账号切换后如何防止新账号复用旧账号发现的模型列表？
+- 模型的 `settings`、`headers`、`body`、`compatibility` 与超时参数按什么优先级合并？
+- 无密钥（keyless）本地或网关 Provider 如何跳过凭证检查？
+- `ProviderPackages`、`GatewayDiscoveryPlugin`、`DynamicProviderPlugin` 与 `ProviderRefresh` 各自承担什么职责？
 
-## 定位
+## 分层职责与数据流
 
-本节点只描述 V1 provider runtime。V2 provider catalog 与原生 provider protocol 由 [provider.catalog](catalog.md) 描述；V2 已经有 `packages/core/src` 内核和 `packages/llm` 引擎，但 V1 当前聊天主线仍是 Vercel AI SDK，路径是 `SessionPrompt.runLoop -> SessionProcessor -> LLM.stream -> Provider.getLanguage()` [I]。V1 provider service 在 Effect layer 中读取 `Plugin.Service`、`ModelsDev.Service` 和 `RuntimeFlags.Service`，装配入口是 `Provider.node`。[E: packages/opencode/src/provider/provider.ts:1445][E: packages/opencode/src/provider/provider.ts:1447][E: packages/opencode/src/provider/provider.ts:1449][E: packages/opencode/src/provider/provider.ts:2088]
-
-## 解析输入与来源优先级
-
-| 来源 | 进入点 | 写入内容 | 证据 |
+| 层 | 服务/插件 | 职责 | 源文件 |
 |---|---|---|---|
-| models.dev catalog | `modelsDevSvc.get()` 后 `mapValues(modelsDev, fromModelsDevProvider)` | 生成 `catalog` 与 `database`，作为后续 provider merge 的基线 | [E: packages/opencode/src/provider/provider.ts:1455][E: packages/opencode/src/provider/provider.ts:1456][E: packages/opencode/src/provider/provider.ts:1457] |
-| config provider | `cfg.provider` entries | provider name/env/options/source/models；config model 可以覆盖 npm/api/capabilities/cost/limit/headers/variants | [E: packages/opencode/src/provider/provider.ts:1495][E: packages/opencode/src/provider/provider.ts:1533][E: packages/opencode/src/provider/provider.ts:1540][E: packages/opencode/src/provider/provider.ts:1544] |
-| plugin provider models | `hook.provider.models` | 在 known provider 上替换整个 model map；传入 public provider 与 stored auth。解析链仍遍历该 hook。Azure plugin **不再**注册它；Codex / Modal / Copilot / DigitalOcean 仍注册。Codex `ALLOWED_MODELS` 含 `gpt-6-sol`、`gpt-6-luna` | [E: packages/opencode/src/provider/provider.ts:1505][E: packages/opencode/src/plugin/openai/codex.ts:15][E: packages/opencode/src/plugin/openai/codex.ts:290][E: packages/opencode/src/plugin/openai/codex.ts:297][E: packages/opencode/src/plugin/azure.ts:54] |
-| environment variables | `env.all()` + provider `env` list | 如果 provider env var 有值，merge `source: "env"`，单 env provider 还写入 `key` | [E: packages/opencode/src/provider/provider.ts:1634][E: packages/opencode/src/provider/provider.ts:1638][E: packages/opencode/src/provider/provider.ts:1640][E: packages/opencode/src/provider/provider.ts:1642] |
-| auth storage API key | `auth.all()` entries with `type === "api"` | merge `source: "api"` 和 `key` | [E: packages/opencode/src/provider/provider.ts:1647][E: packages/opencode/src/provider/provider.ts:1651][E: packages/opencode/src/provider/provider.ts:1653][E: packages/opencode/src/provider/provider.ts:1654] |
-| plugin auth loader | `plugin.auth.loader` | 用 stored auth 和 public provider 计算 provider `options`；如果 provider 尚未 active，source 标为 `custom` | [E: packages/opencode/src/provider/provider.ts:1660][E: packages/opencode/src/provider/provider.ts:1667][E: packages/opencode/src/provider/provider.ts:1676] |
-| built-in custom loaders | `custom(dep)` | 可注册 custom `getModel`、vars loader、model discovery loader 和 extra options | [E: packages/opencode/src/provider/provider.ts:1680][E: packages/opencode/src/provider/provider.ts:1689][E: packages/opencode/src/provider/provider.ts:1690][E: packages/opencode/src/provider/provider.ts:1691] |
+| Provider 注册表 | `Provider.Service` | 维护 `Provider.Definition`（元数据、`models` 索引、`sourceConnection`）；结合 `Integration` 连接存在性与 `activation` 计算 `available` 快照 | `packages/core/src/provider.ts` |
+| 模型目录 | `Model.Service` | 消费 `Provider.Snapshot`，按 `model.type` 拆分 `chat` 与非聊天模型，执行继承合并、免费模型排序与 `OPENCODE_DISABLE_FREE_MODELS` 过滤 | `packages/core/src/model.ts` |
+| 运行时解析 | `ModelResolver.Service` | 解析 `variant` 叠加、读取 `Identity` 或 `Integration` 凭证、展开 `${ENV}`、加载原生包或 AI SDK v6 工厂、注入传输策略（超时、编码、TLS） | `packages/core/src/model-resolver.ts` |
+| 内置包索引 | `ProviderPackages` | 提供 133 个生成的 `@opencode/ai/providers/*` 懒加载入口与 1 条历史别名，并导出 `usesAPIKeyAuth`、`oauthTokenKey` 规则 | `packages/core/src/provider-packages.ts` |
+| 网关模型发现 | `GatewayDiscoveryPlugin` | 针对配置了 `discovery` 的自定义网关（`openai` / `openrouter` / `litellm` 格式）轮询并增量更新模型目录 | `packages/core/src/plugin/provider/discovery.ts` |
+| 配置折叠辅助 | `configured.ts` | 跨所有 config `document` 合并 `settings`、`headers`、`env` 与末位覆盖的 `canonical`/`discovery`/`identity`/`package` | `packages/core/src/plugin/provider/configured.ts` |
+| 刷新协调 | `ProviderRefresh` | 注册后台刷新回调、响应 `Credential.Event.Switched`、实现缓存优先叠加后台强制刷新的切换策略 | `packages/core/src/plugin/provider/refresh.ts` |
+| 动态 SDK 加载 | `DynamicProviderPlugin` + `loadSDKFactory` | 在 `aisdk` `sdk` hook 无人认领时按 npm 安装并查找 `create*` 工厂导出（`@ai-sdk/*` 未指定版本时固定 `@ai-sdk/*@ai-v6`） | `packages/core/src/plugin/provider/dynamic.ts` |
 
-`mergeProvider()` 是 V1 解析链的中心合并点：已有 active provider 用 `mergeDeep(existing, provider)` 更新；没有 active provider 时必须先在 `database` 里找到同 id provider 才能启用。[E: packages/opencode/src/provider/provider.ts:1478][E: packages/opencode/src/provider/provider.ts:1479][E: packages/opencode/src/provider/provider.ts:1482][E: packages/opencode/src/provider/provider.ts:1485][E: packages/opencode/src/provider/provider.ts:1488]
+## 1. `Provider.Service`：可用性与快照缓存
 
-## models.dev 到 V1 Model/Provider
+- **包加载与缓存**：`Provider.loadPackage` 先通过 `AISDKNative.packageName` 规范化包名，再优先命中 `ProviderPackages.load(specifier)` 内置懒加载表；否则尝试 `import.meta.resolve` 或 `npm.add(root)` 并调用 `resolveModule` 加载导出 `model(modelID, settings)` 的模块，加载失败会从 `packages` 缓存 Map 中移除以便后续重试 [E: packages/core/src/provider.ts:53]。
+- **超时与传输默认值**：`DEFAULT_TIMEOUT_MS = 300_000`（5 分钟响应头默认超时）、`LONG_HEADER_TIMEOUT_MS = 600_000`（对 `family` 以 `gemini` 或 `deepseek` 开头的模型放宽至 10 分钟）、`DEFAULT_CHUNK_TIMEOUT_MS = 900_000`（15 分钟流式 chunk 默认超时）；`timeout` 总超时默认无上限 [E: packages/core/src/provider.ts:101]。`tls` 仅当 `cert` 与 `key` 均非空时生效 [E: packages/core/src/provider.ts:146]。
+- **共享不可变索引**：`Provider.index` 使用 `WeakMap` 按 `(models数组引用, providerID)` 缓存冻结后的 `ReadonlyMap<Model.ID, Model.Info>`，跨 Location 共享同一份定义；若定义数组中的模型 `providerID` 与宿主不一致，在此处克隆改写归属 [E: packages/core/src/provider.ts:214]。
+- **可用性判定（`snapshot()`）**：逐条检查 `State` 记录 [E: packages/core/src/provider.ts:333]：
+  1. 若 `activation === "disabled"`，直接过滤；
+  2. 若存在 `sourceConnection`（如 ChatGPT/Copilot/发现列表绑定了特定账号），且与活跃连接的 `IntegrationConnection.key` 不一致，过滤掉——防止新账号误用旧账号发现的模型与端点；
+  3. 若 `activation === "enabled"`，直接保留；
+  4. 若关联的 `integration` 存在至少一条 `connections`，保留；
+  5. 若 `integrationID === undefined` 且没有同名 integration，保留（无认证依赖的纯自定义或本地 Provider）。
+- **事件去重与订阅**：`Provider.Service` 订阅 `Integration.Event.Updated` 与 `Credential.Event.Switched`，仅当 `available` 记录引用或展示名实际变化时才发布 `Provider.Event.Updated` [E: packages/core/src/provider.ts:393]。
 
-`fromModelsDevModel()` 把 models.dev model 映射为 V1 `Model`：`providerID` 来自 provider id，`api.id` 直接取 `model.id`；`api.url` 使用 model provider override 或 provider default，`api.npm` 先走 `cloudflareGatewayNpm()`，再 fallback model/provider npm，最后才是 `@ai-sdk/openai-compatible`。[E: packages/opencode/src/provider/provider.ts:1316][E: packages/opencode/src/provider/provider.ts:1323][E: packages/opencode/src/provider/provider.ts:1326][E: packages/opencode/src/provider/provider.ts:1329] 同一函数把 reasoning、attachment、toolcall、input/output modalities、interleaved、cost 和 limit 写成 V1 capability shape。[E: packages/opencode/src/provider/provider.ts:1340][E: packages/opencode/src/provider/provider.ts:1342][E: packages/opencode/src/provider/provider.ts:1343][E: packages/opencode/src/provider/provider.ts:1344][E: packages/opencode/src/provider/provider.ts:1359][E: packages/opencode/src/provider/provider.ts:1334]
+## 2. `Model.Service`：继承合并与模型分类
 
-`cloudflareGatewayNpm()` 只对 `cloudflare-ai-gateway` 改写 npm：`openai/*` → `@ai-sdk/openai`，`anthropic/*` → `@ai-sdk/anthropic`，其它 id 返回 `undefined`。目的是在 variants 计算前换上 native SDK，让 reasoning variants 产出 native payload（例如 Anthropic `effort` 而不是 compat `reasoningEffort`）。[E: packages/opencode/src/provider/provider.ts:1309][E: packages/opencode/src/provider/provider.ts:1310][E: packages/opencode/src/provider/provider.ts:1311][E: packages/opencode/src/provider/provider.ts:1312] config 自定义 gateway model 绕过 `fromModelsDevModel`，因此合成 `apiNpm` 时会再调一次 `cloudflareGatewayNpm(providerID, apiID)`。[E: packages/opencode/src/provider/provider.ts:1553]
+- **引用校验 `Model.resolveRef`**：解析 `"providerID/modelID"` 或 `"providerID/modelID#variant"`；若目标是 `image`、`video`、`decision` 等非 chat 模型，会返回明确的 `ResolveRefError` 提示子代理必须使用 chat 模型 [E: packages/core/src/model.ts:111]。
+- **类型默认包解析 `resolveTypeDefault`**：当模型未显式指定 `package` 时，`chat` 默认落回 `provider?.package || "@opencode/ai/providers/openai-compatible"`；非聊天类型（`decision`/`embedding`/`image`/`speech`/`transcription`/`video`）先校验 Provider 包的 `kind` 是否匹配，不匹配则统计同类型已启用兄弟模型出现频率最高的包（结合 `ProviderPackages.comparePackage` 偏好与同源 Provider）及最常见 `baseURL`，最后回退到 `OPENAI_COMPATIBLE_BY_TYPE` 映射 [E: packages/core/src/model.ts:497]。`realtime` 类型返回空对象。
+- **字段叠加顺序**：`compatibility` 为 `{ ...provider.compatibility, ...model.compatibility }`；`settings` 通过 `inheritedSettings(provider, effectivePackage)` 与 `modelSettings` 执行 `Provider.mergeOverlay`；`headers` 通过 `Provider.mergeHeaders` 合并；`body` 通过 `Provider.mergeOverlay` 合并 [E: packages/core/src/model.ts:289]。
+- **环境变量 `OPENCODE_DISABLE_FREE_MODELS`**：设为 `1`/`true` 时移除 `opencode` 与 `opencode-go` 下所有 `cost.input <= 0` 的免费模型 [E: packages/core/src/model.ts:307]。
+- **速度变体联动与类型隔离**：若某模型带 `experimental.speed.base`，在其基础模型被禁用或移除时自动禁用该速度变体 [E: packages/core/src/model.ts:316]；非 `chat` 模型从 `byProvider` 移出存入 `other` Map，确保默认选择器与会话解析不会误选媒体模型 [E: packages/core/src/model.ts:322]。
+- **免费模型默认排序 `preferFree`**：当可用模型**全部**是 `opencode` 的免费模型时，按 `PREFERRED_FREE = ["big-pickle", "deepseek-v4.1-flash-free", "muse-spark-1.3-contributor-free"]` 置顶，其余按发布时间倒序 [E: packages/core/src/model.ts:434]。
+- **默认模型与小模型选取**：`Model.default()` 依次尝试配置的 `defaultModel`、数据库 `SessionTable` 最近更新的未归档顶层会话模型、首个支持文本输入输出的可用模型 [E: packages/core/src/model.ts:386]；`Model.small(providerID)` 按 `["gpt-luna", "gemini-flash-lite", "gemini-flash", "claude-haiku"]` 家族优先级在活跃文本模型中选取 [E: packages/core/src/model.ts:409]。
 
-`interleaved` 允许 string shorthand；projection 会把它规范化为 `{ field }`。models.dev/config schema 的三个已知 literal 是 `reasoning`、`reasoning_content`、`reasoning_text`，同时容许 arbitrary string；因此 custom provider field 不会被 schema 先行拒绝。[E: packages/core/src/models-dev.ts:18][E: packages/core/src/models-dev.ts:19][E: packages/core/src/models-dev.ts:20][E: packages/core/src/models-dev.ts:77][E: packages/core/src/models-dev.ts:78][E: packages/core/src/models-dev.ts:80][E: packages/core/src/v1/config/provider.ts:8][E: packages/core/src/v1/config/provider.ts:9][E: packages/core/src/v1/config/provider.ts:10][E: packages/core/src/v1/config/provider.ts:22][E: packages/core/src/v1/config/provider.ts:23][E: packages/core/src/v1/config/provider.ts:25][E: packages/opencode/src/provider/provider.ts:1309]
+## 3. `ModelResolver.Service`：运行时模型构建
 
-`fromModelsDevProvider()` 构造 provider `Info`，source 先标成 `"custom"`，并复制 provider env list 与 models map；如果 models.dev model 有 `experimental.modes`，V1 会为每个 mode 生成一个 `model-id-mode` 变体 model。[E: packages/opencode/src/provider/provider.ts:1373][E: packages/opencode/src/provider/provider.ts:1377][E: packages/opencode/src/provider/provider.ts:1378][E: packages/opencode/src/provider/provider.ts:1390][E: packages/opencode/src/provider/provider.ts:1392][E: packages/opencode/src/provider/provider.ts:1396] mode body 通常把 snake_case key 转成 camelCase；但 `@ai-sdk/openai` 的 nested `reasoning.mode` 会特别变成顶层 `reasoningMode`。[E: packages/opencode/src/provider/provider.ts:1400][E: packages/opencode/src/provider/provider.ts:1403][E: packages/opencode/src/provider/provider.ts:1406][E: packages/opencode/src/provider/provider.ts:1408]
+### 3.1 `prepare` 与凭证优先级
 
-`ModelsDev.Service` 默认以 `https://models.opencode.ai` 为 source 并读取 `${source}/api.json`，canonical source 仍使用固定 `models.json` cache name，自定义 URL 用 URL hash 分离 cache；TTL 是 5 分钟。[E: packages/core/src/models-dev.ts:160][E: packages/core/src/models-dev.ts:163][E: packages/core/src/models-dev.ts:165][E: packages/core/src/models-dev.ts:176] `OPENCODE_MODELS_PATH` 可以改成磁盘读取；`OPENCODE_DISABLE_MODELS_FETCH` 只在磁盘 cache 与 bundled snapshot 都缺失时让 populate 返回空 catalog，已有本地数据仍会先返回。后台 refresh 每 60 分钟重复一次。[E: packages/core/src/models-dev.ts:184][E: packages/core/src/models-dev.ts:218][E: packages/core/src/models-dev.ts:220][E: packages/core/src/models-dev.ts:222][E: packages/core/src/models-dev.ts:257] 本节点不枚举 live zen/go model ID；具体集合来自该远程/可缓存 JSON。[I]
+`ModelResolver.prepare` 在每次解析时实时读取凭证（不在配置加载期固化），确保短期令牌及时生效 [E: packages/core/src/model-resolver.ts:596]：
 
-Modal 是 plugin model discovery，而不是静态 catalog 替代：有 API auth/`MODAL_PROXY_TOKEN` 且 provider 的第一个 model 有 base URL 时，内建 hook 请求 `/models`。template key 用 `base_model_id ?? hugging_face_id ?? id` 选择首个非 nullish ID，只查一次，查不到不会继续 fallback；缺条件或请求失败就返回空 override。hook 结果会替换 registry working database copy 的 models，可能在最终空-provider 过滤中移除 active Modal provider，但不清除独立静态 catalog。[E: packages/opencode/src/plugin/modal/modal.ts:7][E: packages/opencode/src/plugin/modal/modal.ts:9][E: packages/opencode/src/plugin/modal/modal.ts:10][E: packages/opencode/src/plugin/modal/modal.ts:11][E: packages/opencode/src/plugin/modal/modal.ts:13][E: packages/opencode/src/plugin/modal/models.ts:50][E: packages/opencode/src/plugin/modal/models.ts:51][E: packages/opencode/src/plugin/modal/models.ts:63][E: packages/opencode/src/provider/provider.ts:1505][E: packages/opencode/src/provider/provider.ts:1508][E: packages/opencode/src/provider/provider.ts:1517][E: packages/opencode/src/provider/provider.ts:1518]
+1. **命名 Identity 优先**：若 `provider.experimental.identity` 已设置，直接调用 `identities.token(named)` 并在 `headers` 中替换 `{identity:<id>}` 占位符；若该身份未定义或未登录，直接返回 `Integration.AuthorizationError`，不会回退到其他凭证。对于 AI SDK 包，填入占位符 `AISDK.IDENTITY_KEY`（请求离开前由传输层剥离）；原生包设为 `apiKey: false` [E: packages/core/src/model-resolver.ts:635]。
+2. **Integration 活跃连接**：未指定 `identity` 时读取 `integrations.connection.active(provider.integrationID ?? providerID)` 并调用 `resolve(connection)`（含 OAuth 自动刷新）。
+3. **Variant 局部叠加**：`withVariant` 在请求级叠加 `settings`（刻意剔除 `cache`，禁止 variant 改动 prompt cache）、`headers`、`body`，不会污染已提交的 `Model` 快照 [E: packages/core/src/model-resolver.ts:178]。
+4. **LiteLLM 浏览器令牌域校验**：若目标属于 LiteLLM 且使用 `browser` OAuth 登录，在展开 `${VAR}` 占位符后校验 `acceptsLiteLLMToken` 是否匹配该代理 URL [E: packages/core/src/model-resolver.ts:642]。
 
-## Vertex endpoint、Cloudflare 三分路由、Azure OAuth resource
+### 3.2 原生包构建与环境变量展开
 
-`googleVertexEndpoint(location)` 按 location 分成三路 host：`global` → `aiplatform.googleapis.com`；`eu` / `us` → `aiplatform.{location}.rep.googleapis.com`（Regional Endpoint Platform）；其它 region → `{location}-aiplatform.googleapis.com`。[E: packages/opencode/src/provider/provider.ts:136][E: packages/opencode/src/provider/provider.ts:137][E: packages/opencode/src/provider/provider.ts:138][E: packages/opencode/src/provider/provider.ts:139] `google-vertex` custom loader 把该 host 写入 `GOOGLE_VERTEX_ENDPOINT` var，供 catalog URL 模板替换。[E: packages/opencode/src/provider/provider.ts:571] `google-vertex-anthropic` 另用 `googleVertexAnthropicBaseURL()`：只有 `eu`/`us` 才生成 REP Anthropic publisher URL，其它 location 不改 baseURL。[E: packages/opencode/src/provider/provider.ts:129][E: packages/opencode/src/provider/provider.ts:131][E: packages/opencode/src/provider/provider.ts:133]
+- **变量展开与校验**：`prepareProviderURL` 在 `baseURL` 中替换 `${VAR}`（`AWS_REGION` 优先取 `settings.region`），若仍有未解析占位符则抛出 `UnresolvedProviderVariablesError` [E: packages/core/src/model-resolver.ts:505]。
+- **原生包 `fromCatalogModel`**：
+  - 将 config `compatibility` 里的 `supportsPromptCacheKey`、`streamUsage`、`supportsEffortUpdates`、`supportsSystemUpdates`、`supportsThinkingBlockBinding`、`cacheFormat` 提升为 `@opencode/ai` 的 `LanguageModel.capabilities`（`cacheFormat: "anthropic"` 标记 `["tools", "system", "messages"]`，`"alibaba"` 标记 `["system", "messages"]`） [E: packages/core/src/model-resolver.ts:305]。
+  - 对 `opencode` / `opencode-go` 且指向 `https://opencode.ai` 或 `*.opencode.ai` 的请求默认启用 `gzip` 编码，可通过 `OPENCODE_DISABLE_GZIP=1/true` 关闭 [E: packages/core/src/model-resolver.ts:355]。
+  - 若 `settings.compaction.type === "native"` 而路由不支持 `ai.canCompact`，在请求发起前即抛出 `UnsupportedCompactionError` [E: packages/core/src/model-resolver.ts:229]。
+  - 若配置了 `tls` 客户端证书，因 WebSocket 传输不支持 mTLS，强制降级 `transport: "http"` [E: packages/core/src/model-resolver.ts:679]。
+- **无密钥放行 `withKeylessAuth`**：仅当 `provider.activation === "enabled"`、无活跃凭证、无 `CREDENTIAL_KEYS` 配置，且 `ProviderPackages.usesAPIKeyAuth(model.package)` 返回 `true` 时注入 `apiKey: false` [E: packages/core/src/model-resolver.ts:741]。
+- **媒体模型解析**：`resolveImage`、`resolveVideo`、`resolveDecision`、`resolveTranscription`、`resolveSpeech` 共用 `loadMedia` → `fromCatalogMedia`，强制校验返回模型的 `kind` 字段与预期一致，且拒绝未导出入口的 `@opencode/ai/protocols/*` 包名 [E: packages/core/src/model-resolver.ts:684]。
 
-V1 `cloudflare-ai-gateway` custom `getModel` 按 model id 前缀三分路由，**不是**一律 `createUnified({ apiKey })`：
+### 3.3 `ProviderPackages`：键位与无密钥白名单
 
-| 前缀 | 路由 | 行为 |
-|---|---|---|
-| `openai/` | native OpenAI passthrough | `createOpenAI()(id.slice("openai/".length))`，保留点号版本（如 `gpt-4.1`） | 
-| `anthropic/` | native Anthropic passthrough | `createAnthropic()(id.slice(...).replaceAll(".", "-"))`，把 models.dev 点号版本改成 Messages API dashed slug |
-| `workers-ai/` 或 `@cf/` | Unified + CF token | 唯一把 Cloudflare token 当上游 `Authorization` 的分支：`createUnified({ apiKey: apiToken })` |
-| 其它第三方 | REST OpenAI-compatible | `createOpenAICompatible` 指向 `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`，header `cf-aig-gateway-id` |
+- `GENERATED_PROVIDER_PACKAGES` 提供 133 个 `@opencode/ai/providers/*` 懒加载模块，并外加 1 条历史别名 `@opencode/ai/providers/openai-compatible-responses` → `@opencode/ai/providers/openai-compatible/responses`（共 134 项） [E: packages/core/src/provider-packages.ts:18]。
+- `oauthTokenKey` 根据生成的 `auth` 元数据把 OAuth 令牌映射到 `authToken`（`anthropic*`）、`accessToken`（`google-vertex*`，但历史特例 `google-vertex-messages` 仍映射为 `apiKey`）或 `apiKey` [E: packages/core/src/provider-packages.ts:83]。
+- `usesAPIKeyAuth` 对 `openai`、`azure`、`openai-compatible` 放行全部子路径，对其他 Provider 仅放行显式 `KEYLESS_ALLOWLIST`（20 项），确保 Bedrock（`sigv4`）与 Vertex（`access-token`）永不被误判为 keyless [E: packages/core/src/provider-packages.ts:45]。
 
-custom `getModel` 自己组 client，**必须显式**套 `timeoutFetch`：`const gatewayFetch = timeoutFetch(options ?? {})`。[E: packages/opencode/src/provider/provider.ts:878] `createAiGateway({ binding: { run } })` 把 REST 会发的请求经 `gatewayFetch` POST 到 `https://gateway.ai.cloudflare.com/v1/${accountId}/${gateway}`；OpenAI-compatible REST 路径把 `fetch: gatewayFetch` 传入 `createOpenAICompatible`。[E: packages/opencode/src/provider/provider.ts:882][E: packages/opencode/src/provider/provider.ts:888][E: packages/opencode/src/provider/provider.ts:925][E: packages/opencode/src/provider/provider.ts:930]
+## 4. 网关模型发现、动态 SDK 与刷新机制
 
-[E: packages/opencode/src/provider/provider.ts:902][E: packages/opencode/src/provider/provider.ts:907][E: packages/opencode/src/provider/provider.ts:916][E: packages/opencode/src/provider/provider.ts:917][E: packages/opencode/src/provider/provider.ts:925][E: packages/opencode/src/provider/provider.ts:930]
-
-V2 Core `CloudflareAIGatewayPlugin` **没有** mirror 这套三分路由：它只对 Workers AI (`workers-ai/` / `@cf/`) 把 token 传给 `createUnified({ apiKey })`，其它模型 `createUnified({})`。[E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:27][E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:34][E: packages/core/src/plugin/provider/cloudflare-ai-gateway.ts:35]
-
-Azure custom loader 的 resource 优先级：`provider.options.resourceName` → API auth `metadata.resourceName` → **OAuth `auth.accountId`** → `AZURE_RESOURCE_NAME`。[E: packages/opencode/src/provider/provider.ts:286][E: packages/opencode/src/provider/provider.ts:287][E: packages/opencode/src/provider/provider.ts:288][E: packages/opencode/src/provider/provider.ts:289] Azure CLI OAuth 成功时把用户输入的 `resourceName`（或已有 `AZURE_RESOURCE_NAME`）存进 `accountId`，所以 loader 仍能把 OAuth 账号映射成 Azure resource。[E: packages/opencode/src/plugin/azure.ts:89][E: packages/opencode/src/plugin/azure.ts:98]
-
-`AzureAuthPlugin` **不再**注册 `hook.provider.models`，也没有 `discoverAzureModels` / `az cognitiveservices account list` / deployment 自动发现。OAuth 只剩手动 `resourceName` text prompt（缺 `AZURE_RESOURCE_NAME` 时才出现）。[E: packages/opencode/src/plugin/azure.ts:46][E: packages/opencode/src/plugin/azure.ts:54][E: packages/opencode/src/plugin/azure.ts:80][E: packages/opencode/src/plugin/azure.ts:89] 未装 `az` 仍隐藏 OAuth 方法。[E: packages/opencode/src/plugin/azure.ts:21][E: packages/opencode/src/plugin/azure.ts:107] Entra token 仍按 hostname 选 Cognitive Services vs AI Foundry scope。[E: packages/opencode/src/plugin/azure.ts:8][E: packages/opencode/src/plugin/azure.ts:116]
-
-V1 `amazon-bedrock` custom `getModel` 对 `arn:` 与已有 `global.` / `us.` / `eu.` / `jp.` / `apac.` / `au.` prefix 原样 `languageModel`。[E: packages/opencode/src/provider/provider.ts:414][E: packages/opencode/src/provider/provider.ts:418]
-
-## 过滤、variants 与 suggestions
-
-V1 先读取 `enabled_providers` 和 `disabled_providers`，`isProviderAllowed()` 对 provider id 做 allow/deny 判断；最终 active providers loop 也会删除不允许的 provider。[E: packages/opencode/src/provider/provider.ts:1496][E: packages/opencode/src/provider/provider.ts:1497][E: packages/opencode/src/provider/provider.ts:1499][E: packages/opencode/src/provider/provider.ts:1500][E: packages/opencode/src/provider/provider.ts:1501][E: packages/opencode/src/provider/provider.ts:1722][E: packages/opencode/src/provider/provider.ts:1724] 模型过滤包含特殊 GPT-5 chat aliases、alpha status、deprecated status、provider blacklist/whitelist；model 过滤后 provider 没有任何 model 时会删除整个 provider。[E: packages/opencode/src/provider/provider.ts:1737][E: packages/opencode/src/provider/provider.ts:1744][E: packages/opencode/src/provider/provider.ts:1745][E: packages/opencode/src/provider/provider.ts:1747][E: packages/opencode/src/provider/provider.ts:1766]
-
-models.dev model 有 `reasoning_options` 时，V1 先用 `ProviderTransform.reasoningVariants()` 把 catalog 声明的 effort/toggle/budget 翻译成 provider-specific variants；函数返回 `undefined` 时才回退 heuristic `ProviderTransform.variants()`。除字段缺失外，toggle/budget 对 npm package 没有可用映射也可能返回 `undefined`。[E: packages/core/src/models-dev.ts:52][E: packages/core/src/models-dev.ts:76][E: packages/opencode/src/provider/provider.ts:1365][E: packages/opencode/src/provider/transform.ts:1717][E: packages/opencode/src/provider/transform.ts:1718][E: packages/opencode/src/provider/transform.ts:1725][E: packages/opencode/src/provider/transform.ts:1727][E: packages/opencode/src/provider/transform.ts:1764] `gitlab-ai-provider` 的 `reasoningEffort()` 按 family 分支：`gpt*` → `{ reasoningEffort }`，`claude*` → `{ thinking: { type: "adaptive", effort } }`，其它 return undefined。[E: packages/opencode/src/provider/transform.ts:1840][E: packages/opencode/src/provider/transform.ts:1841][E: packages/opencode/src/provider/transform.ts:1842][E: packages/opencode/src/provider/transform.ts:1843] config 没有换 npm package 时保留 catalog variants，换了 npm 才重算 heuristic，并 merge config `model.variants`。[E: packages/opencode/src/provider/provider.ts:1619][E: packages/opencode/src/provider/provider.ts:1620][E: packages/opencode/src/provider/provider.ts:1621][E: packages/opencode/src/provider/provider.ts:1622][E: packages/opencode/src/provider/provider.ts:1623][E: packages/opencode/src/provider/provider.ts:1624] 最终过滤 loop 再无条件 `mergeDeep` 一次 `configProvider.models[modelID].variants` 并丢弃 `disabled` 项。[E: packages/opencode/src/provider/provider.ts:1756][E: packages/opencode/src/provider/provider.ts:1757][E: packages/opencode/src/provider/provider.ts:1758][E: packages/opencode/src/provider/provider.ts:1760][E: packages/opencode/src/provider/provider.ts:1761] final loop 仅在 `model.variants === undefined` 时补 heuristic；显式 `{}` 不会被重填。[E: packages/opencode/src/provider/provider.ts:1752][E: packages/opencode/src/provider/provider.ts:1753]
-
-`getModel()` 找不到 provider 时，会在 catalog/provider ids 上用 `modelSuggestions()` 或 `fuzzysort` 生成 suggestions；找到 provider 但找不到 model 时，会先基于 active provider model ids 生成 suggestions，不足时再回退到 catalog provider。[E: packages/opencode/src/provider/provider.ts:1894][E: packages/opencode/src/provider/provider.ts:1897][E: packages/opencode/src/provider/provider.ts:1899][E: packages/opencode/src/provider/provider.ts:1904][E: packages/opencode/src/provider/provider.ts:1908][E: packages/opencode/src/provider/provider.ts:1913] `modelSuggestions()` 会过滤 deprecated model，alpha model 只有启用 experimental models 时才参与建议。[E: packages/opencode/src/provider/provider.ts:1411][E: packages/opencode/src/provider/provider.ts:1415][E: packages/opencode/src/provider/provider.ts:1416]
-
-## SDK resolution、全局 fetch timeout 与 LanguageModel 缓存
-
-`resolveSDK()` 先合成 provider options，再用 provider id、AI SDK npm package 和 options hash 缓存 SDK instance；cache key 不包含 `model.api.id`，所以相同 provider id、npm package 和 options 会复用同一个 SDK object。[E: packages/opencode/src/provider/provider.ts:1785][E: packages/opencode/src/provider/provider.ts:1839][E: packages/opencode/src/provider/provider.ts:1841][E: packages/opencode/src/provider/provider.ts:1842][E: packages/opencode/src/provider/provider.ts:1843][E: packages/opencode/src/provider/provider.ts:1846][E: packages/opencode/src/provider/provider.ts:1847] `BUNDLED_PROVIDERS` 覆盖已打包的 AI SDK provider factory，例如 OpenAI、Anthropic、Google、OpenRouter、xAI、Mistral、Groq、GitHub Copilot、Venice 和 `gitlab-ai-provider`；本 range 无新增 npm key。[E: packages/opencode/src/provider/provider.ts:148][E: packages/opencode/src/provider/provider.ts:157][E: packages/opencode/src/provider/provider.ts:159][E: packages/opencode/src/provider/provider.ts:171][E: packages/opencode/src/provider/provider.ts:172][E: packages/opencode/src/provider/provider.ts:174]
-
-文件顶层抽出 `timeoutFetch(options)`：读取 `options.fetch`、`chunkTimeout ?? 300_000`、`headerTimeout ?? 300_000`、`timeout`，返回 wrap 过的 fetch。[E: packages/opencode/src/provider/provider.ts:96][E: packages/opencode/src/provider/provider.ts:97][E: packages/opencode/src/provider/provider.ts:98][E: packages/opencode/src/provider/provider.ts:99] `resolveSDK()` 对 **所有** 走 SDK factory 的 provider 写 `options["fetch"] = timeoutFetch(options)`，再删掉 `chunkTimeout`/`headerTimeout` 以免传进 factory。[E: packages/opencode/src/provider/provider.ts:1849][E: packages/opencode/src/provider/provider.ts:1850][E: packages/opencode/src/provider/provider.ts:1851] V1 schema 里两者都是 `PositiveInt | false`，文档写 default 300000。[E: packages/core/src/v1/config/provider.ts:108][E: packages/core/src/v1/config/provider.ts:117] `headerTimeout === false` 关闭 header timeout；`chunkTimeout` 不是正数（含 `false`）则不 wrap SSE。[E: packages/opencode/src/provider/provider.ts:105][E: packages/opencode/src/provider/provider.ts:106] SSE 超时后 `reader.cancel(err).catch(() => {})`，cancel rejection 不冒泡。[E: packages/opencode/src/provider/provider.ts:49][E: packages/core/src/aisdk.ts:38] OpenAI custom loader 仍额外写入 `headerTimeout: OPENAI_HEADER_TIMEOUT_DEFAULT`（300000），与全局默认同值。[E: packages/opencode/src/provider/provider.ts:35][E: packages/opencode/src/provider/provider.ts:249] Core `aisdk.ts` **没有** 300s 默认：`chunkTimeout = options.chunkTimeout`，未设就不 wrap；不要写成 V2 也默认 5 分钟。[E: packages/core/src/aisdk.ts:83] Cloudflare AI Gateway custom loader **不**走 `resolveSDK` 的 fetch 注入，必须自己调 `timeoutFetch`（见三分路由段）。[E: packages/opencode/src/provider/provider.ts:878]
-
-如果 npm package 不在 bundled map 里，V1 会通过 `Npm.add(model.api.npm)` 安装或定位 entrypoint，再 dynamic import 包中第一个以 `create` 开头的导出作为 SDK factory。[E: packages/opencode/src/provider/provider.ts:1868][E: packages/opencode/src/provider/provider.ts:1876][E: packages/opencode/src/provider/provider.ts:1878] `getLanguage()` 的缓存 key 是 `${providerID}/${model.id}`；如果 provider 有 custom model loader 就调用 loader，否则默认调用 `sdk.languageModel(model.api.id)`。[E: packages/opencode/src/provider/provider.ts:1918][E: packages/opencode/src/provider/provider.ts:1921]
-
-`resolveSDK()` 还会做 provider-specific option surgery：Google Vertex Anthropic 会补 region baseURL；OpenAI-compatible 会默认 `includeUsage: true`；provider key 会写入 `apiKey`；model headers 会合入 options headers。[E: packages/opencode/src/provider/provider.ts:1790][E: packages/opencode/src/provider/provider.ts:1791][E: packages/opencode/src/provider/provider.ts:1799][E: packages/opencode/src/provider/provider.ts:1806][E: packages/opencode/src/provider/provider.ts:1807][E: packages/opencode/src/provider/provider.ts:1832][E: packages/opencode/src/provider/provider.ts:1833][E: packages/opencode/src/provider/provider.ts:1834][E: packages/opencode/src/provider/provider.ts:1849]
-
-## Transform 层
-
-`ProviderTransform.message()` 在发给 AI SDK 之前处理 unsupported parts、message normalization、prompt-cache breakpoints、providerOptions key remap 和 Responses item id stripping；Anthropic/Vertex-Anthropic options 已带 `cacheControl` 时会跳过手工 breakpoint 注入。[E: packages/opencode/src/provider/transform.ts:466][E: packages/opencode/src/provider/transform.ts:467][E: packages/opencode/src/provider/transform.ts:469][E: packages/opencode/src/provider/transform.ts:471][E: packages/opencode/src/provider/transform.ts:483][E: packages/opencode/src/provider/transform.ts:487][E: packages/opencode/src/provider/transform.ts:498]
-
-`ProviderTransform.temperature()` / `topP()` **不再**给 Qwen 写死 `0.55` / `1`；未命中其它家族规则时返回 `undefined`。[E: packages/opencode/src/provider/transform.ts:527][E: packages/opencode/src/provider/transform.ts:544][E: packages/opencode/src/provider/transform.ts:546][E: packages/opencode/src/provider/transform.ts:559] `topP()` 对 DeepSeek V4 Flash 的 0.95 只覆盖 dated ID `deepseek-v4-flash-0731` / `deepseek-v4-flash:0731`，或 `deepseek-v4-flash` 且 provider 为 `deepseek` / `opencode*`；未带日期的 OpenRouter/Vercel flash ID 不注入。[E: packages/opencode/src/provider/transform.ts:553][E: packages/opencode/src/provider/transform.ts:554][E: packages/opencode/src/provider/transform.ts:556][E: packages/opencode/test/provider/transform.test.ts:3782][E: packages/opencode/test/provider/transform.test.ts:3782][E: packages/opencode/test/provider/transform.test.ts:3789]
-
-`ProviderTransform.options()` 根据 provider/model 设置默认 request options。OpenRouter/LLMGateway 对 API ID 含 `gemini` 且 **`!isLegacyGemini`** 写 `reasoning.effort = "high"`，不用 `includes("gemini-3")`。[E: packages/opencode/src/provider/transform.ts:1249][E: packages/opencode/src/provider/transform.ts:1253][E: packages/opencode/src/provider/transform.ts:1254] Google/Vertex 在 reasoning capability 下设 `thinkingConfig.includeThoughts=true`，并对 **`!isLegacyGemini`** 再写 `thinkingLevel: "high"`。[E: packages/opencode/src/provider/transform.ts:1280][E: packages/opencode/src/provider/transform.ts:1285][E: packages/opencode/src/provider/transform.ts:1286] DeepInfra/Cerebras 写 `prompt_cache_key`；OpenAI/Azure/xAI/Mistral/Venice 写 `promptCacheKey`。[E: packages/opencode/src/provider/transform.ts:1325][E: packages/opencode/src/provider/transform.ts:1334] Azure Completions 提前返回要求 `@ai-sdk/azure` 且 `useCompletionUrls`：`gpt-(\d+)\.(\d+)` 解析为 5.5+ 时不写 `reasoningEffort`，更旧带小数点 GPT 仍写 `medium`，然后直接返回。[E: packages/opencode/src/provider/transform.ts:1346][E: packages/opencode/src/provider/transform.ts:1347][E: packages/opencode/src/provider/transform.ts:1348][E: packages/opencode/src/provider/transform.ts:1350] `textVerbosity: "low"` **仅当** `model.api.npm` 是 `@ai-sdk/openai` 或 `@ai-sdk/amazon-bedrock/mantle`（外加 gpt-5.x 且非 codex/chat）。[E: packages/opencode/src/provider/transform.ts:1371][E: packages/opencode/src/provider/transform.ts:1372]
-
-`ProviderTransform.providerOptions()` 把 model-level options 放到 AI SDK 期望的 providerOptions namespace。非 OpenAI-reasoning-gate 路径走 `anthropicBlockBinding`：Claude 5.1+（`anthropicBindsThinking`：major>5 或 major=5 且 minor>=1；Mythos 5.1 除外）默认注入 `thinking.blockBinding = { prefixMismatchBehavior: "drop_block" }`。[E: packages/opencode/src/provider/transform.ts:693][E: packages/opencode/src/provider/transform.ts:700][E: packages/opencode/src/provider/transform.ts:711][E: packages/opencode/src/provider/transform.ts:729] OpenAI/Azure/Mantle 且有 reasoning capability 或已设 effort/summary 时只加 `forceReasoning: true`。[E: packages/opencode/src/provider/transform.ts:1422][E: packages/opencode/src/provider/transform.ts:1429] `@ai-sdk/gateway` 特殊处理 `gateway` 和 upstream slug，Azure 同时传 `openai` 与 `azure` namespace。[E: packages/opencode/src/provider/transform.ts:1432][E: packages/opencode/src/provider/transform.ts:1475]
-
-## 默认模型
-
-`defaultModel()` 先尊重 config 中的 `model` 字符串，并用 `parseModel()` 按第一个 `/` 切 provider id 与 model id。[E: packages/opencode/src/provider/provider.ts:2080][E: packages/opencode/src/provider/provider.ts:2081] 如果 config 没有 model，V1 会读取 state 目录下 `model.json` 的 recent 列表，找到第一个仍存在的 provider/model 直接返回。[E: packages/opencode/src/provider/provider.ts:2035][E: packages/opencode/src/provider/provider.ts:2047][E: packages/opencode/src/provider/provider.ts:2051] 仍找不到时，V1 选第一个 active provider（若 config 写过 provider 则优先那些 id），并用 `sort()` 在该 provider models 中选优先模型；`sort()` 当前按 `gpt-5`、`claude-sonnet-4`、`big-pickle`、`gemini-3-pro` priority、`latest`、id 排序。[E: packages/opencode/src/provider/provider.ts:2054][E: packages/opencode/src/provider/provider.ts:2057][E: packages/opencode/src/provider/provider.ts:2069][E: packages/opencode/src/provider/provider.ts:2071]
+- **`GatewayDiscoveryPlugin`（`opencode.provider.discovery`）**：
+  - 忽略已由专属插件接管的 `bifrost`、`kong`、`litellm`、`portkey`（含 `canonical === "litellm"` 的命名网关） [E: packages/core/src/plugin/provider/discovery.ts:34]。
+  - 安全约束 `listURL`：自定义 `path` 解析后必须与 `baseURL` 同源（`url.origin === baseURL.origin`），防止将凭证发送到其它主机 [E: packages/core/src/plugin/provider/discovery.ts:344]。默认路径：`litellm` 为 `/v1/model/info`，其余为 `${base}/models`。
+  - 支持 `openai`（`after` 游标分页，上限 `maxPages = 50`）、`openrouter`（`page_token` 分页并解析模态、推理努力、定价）与 `litellm`（读取部署列表并按 `model_name` 取最保守能力与最小限制；非瞬态错误时回退 `/models` 简化列表） [E: packages/core/src/plugin/provider/discovery.ts:352]。
+  - 若网关返回 `Rejected`（且非命名 `identity`），会标记连接状态为 `needs_auth` 并移除旧模型列表；否则保留缓存列表避免瞬态抖动 [E: packages/core/src/plugin/provider/discovery.ts:279]。
+- **`DynamicProviderPlugin`（`opencode.provider.dynamic`）**：挂载在插件 `post` 阶段末尾，若前置内置/外部插件均未在 `aisdk` `sdk` hook 中填充 `evt.sdk`，则调用 `loadSDKFactory(npm, evt.package)`；对未带版本号的官方 `@ai-sdk/<name>` 包自动追加 `@ai-v6` dist-tag（AI SDK v6 兼容线），再查找首个以 `create` 开头的函数导出执行初始化 [E: packages/core/src/plugin/provider/sdk-factory.ts:26]。
+- **`ProviderRefresh`**：为跨模块触发（如用量查询发现 Workspace 已开通 OpenCode Go）提供非阻塞 `request(integrationID)`；其 `start()` 助手以 `Semaphore(1)` + `FiberHandle` 管理启动加载、周期轮询与 `Credential.Event.Switched` 切换时的“先立即应用旧缓存、并发强制拉新后再覆盖”流程（`switched()`） [E: packages/core/src/plugin/provider/refresh.ts:74]。
 
 ## Sources
 
-- packages/opencode/src/provider/provider.ts
-- packages/core/src/models-dev.ts
-- packages/opencode/src/plugin/modal/modal.ts
-- packages/opencode/src/plugin/modal/models.ts
-- packages/opencode/src/provider/transform.ts
-- packages/opencode/src/plugin/azure.ts
-- packages/opencode/src/plugin/openai/codex.ts
-- packages/core/src/plugin/provider/cloudflare-ai-gateway.ts
-- packages/core/src/v1/config/provider.ts
-- packages/core/src/aisdk.ts
-- packages/opencode/test/provider/transform.test.ts
+- `packages/core/src/provider.ts`
+- `packages/core/src/model.ts`
+- `packages/core/src/model-resolver.ts`
+- `packages/core/src/provider-packages.ts`
+- `packages/core/src/provider-packages.generated.ts`
+- `packages/core/src/plugin/provider/discovery.ts`
+- `packages/core/src/plugin/provider/dynamic.ts`
+- `packages/core/src/plugin/provider/configured.ts`
+- `packages/core/src/plugin/provider/refresh.ts`
+- `packages/core/src/plugin/provider/sdk-factory.ts`
 
 ## 相关
 
-- [V1 provider registry](../../subsystems/model-layer/provider-registry-v1.md)
-- [Provider catalog](catalog.md)
+- [Provider 内置目录](catalog.md) (`provider.catalog`)
+- [认证、多账号与 Identity](auth-accounts.md) (`provider.auth-accounts`)
+- [Model Catalog V2](../../subsystems/model-layer/model-catalog-v2.md) (`model-layer.model-catalog-v2`)
+- [AI 多模态包](../../subsystems/model-layer/ai-multimodal.md) (`model-layer.ai-multimodal`)
+- [V2 Provider Turn 流程](../../spine/v2-provider-turn.md) (`spine.v2-provider-turn`)

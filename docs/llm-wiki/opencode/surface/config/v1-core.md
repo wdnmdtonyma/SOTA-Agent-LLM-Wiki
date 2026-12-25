@@ -1,93 +1,61 @@
 ---
 id: config.v1-core
-title: V1 Core Config
-status: verified
-owner: surface-config-cli
-v: v1
+title: 保留的 V1 Legacy 配置 Schema（packages/core/src/v1/config）
 kind: surface
 tier: T1
-schema: grouped-catalog
+v: shared
 source:
-  - packages/core/src/v1/config/config.ts
   - packages/core/src/v1/config/agent.ts
+  - packages/core/src/v1/config/command.ts
+  - packages/core/src/v1/config/mcp.ts
   - packages/core/src/v1/config/permission.ts
-updated: 7945de2089
+  - packages/core/src/v1/config/plugin.ts
+  - packages/core/src/v1/config/provider.ts
+  - packages/core/src/v1/config/provider-options.ts
+symbols: [ConfigAgentV1.Info, ConfigCommandV1.Info, ConfigMCPV1.Info, ConfigPermissionV1.Info, ConfigPermissionV1.Entries, ConfigPluginV1.Spec, ConfigProviderV1.Info, ConfigProviderOptionsV1.provider, ConfigProviderOptionsV1.compatibleModel]
+related: [config.migration, config.v2-schema, config.v2-integrations, agent.config]
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> `config.v1-core` 描述 V1 `ConfigV1.Info` 的核心顶层字段、agent container、permission shorthand。V1 schema 文件虽然位于 `packages/core/src/v1/config/**`，但它服务的是当前 V1 `packages/opencode/src` runtime；公开的 `opencode.ai/config.json` 仍由 `ConfigV1.Info` 生成。
+> OpenCode 2.x 已删除 `packages/opencode/` 运行时，但为兼容存量 `opencode.json` 与 Markdown Agent 文件，在 `packages/core/src/v1/config/` 中保留了 7 个 V1 legacy Schema/辅助模块（`agent`、`command`、`mcp`、`permission`、`plugin`、`provider`、`provider-options`），仅供 `ConfigNormalize` 与 `ConfigAgentPlugin` 读取并交给 `ConfigMigrateV1` 转换。
 
 ## 能回答的问题
 
-- V1 顶层 config key 的类型、schema default 和 V2 关系是什么。
-- `agent` 与 deprecated `mode` 有何区别。
-- V1 `permission` 支持哪些 action key，如何接受 string shorthand。
-- `tools` 为什么只是 deprecated compatibility input。
+- `packages/core/src/v1/config/` 中保留了哪些 V1 schema 文件，它们各自服务于哪条兼容路径？
+- V1 `permission` 为什么要解码成 `[key, rule][]` 元组数组而不是普通 JS 对象？
+- V1 `agent` 如何把未知扩展字段收进 `options`，并将旧 `tools` 布尔表合并进 `permission`？
+- V1 `mcp` 中的 `protocol` 字段为何是特例？
+- `provider-options.ts` 如何拆分 `@ai-sdk/openai-compatible` 的 `settings` 与透传 `body`？
 
-## 顶层 Core Catalog
+## V1 模块清单
 
-| key | type/default | 含义 | V1-V2 关系 |
-| --- | --- | --- | --- |
-| `$schema` | optional string；schema default omitted | JSON schema reference，用于 editor validation。[E: packages/core/src/v1/config/config.ts:33] | V2 仍保留 `$schema`。[E: packages/core/src/config.ts:30] |
-| `shell` | optional string；schema default omitted | terminal 和 bash tool 的默认 shell。[E: packages/core/src/v1/config/config.ts:36] | V2 仍保留 `shell`。[E: packages/core/src/config.ts:33] |
-| `logLevel` | optional log level；schema default omitted | 日志级别配置。[E: packages/core/src/v1/config/config.ts:37] | V2 config schema 不含 `logLevel`；V2 设计规范标为 remove，因为 logging 从 CLI input 初始化。[E: specs/v2/config.md:33] |
-| `watcher.ignore` | optional string array；schema default omitted | filesystem watcher ignore patterns。[E: packages/core/src/v1/config/config.ts:51] | V2 保留 `watcher.ignore`。[E: packages/core/src/config/watcher.ts:6] |
-| `snapshot` | optional boolean；说明默认 true | 启用 snapshot tracking；false 时 undo/revert 不记录文件变化。[E: packages/core/src/v1/config/config.ts:52] | V2 改名为 `snapshots`。[E: packages/core/src/config.ts:66] |
-| `share` | optional `manual`/`auto`/`disabled` | session sharing 行为。[E: packages/core/src/v1/config/config.ts:57] | V2 仍保留 `share`。[E: packages/core/src/config.ts:47] |
-| `autoshare` | optional boolean；deprecated | 旧的自动分享 flag。[E: packages/core/src/v1/config/config.ts:61] | V2 不保留，migration 将 truthy `autoshare` 转成 `share: "auto"`。[E: packages/core/src/v1/config/migrate.ts:42] |
-| `autoupdate` | optional boolean 或 `"notify"` | 自动更新或通知。[E: packages/core/src/v1/config/config.ts:64] | V2 仍保留 `autoupdate`。[E: packages/core/src/config.ts:42] |
-| `model` | optional string；schema default omitted | 默认 model，格式 `provider/model`。[E: packages/core/src/v1/config/config.ts:74] | V2 仍保留 `model`。[E: packages/core/src/config.ts:36] |
-| `small_model` | optional string；schema default omitted | title generation 等小任务 model。[E: packages/core/src/v1/config/config.ts:77] | V2 schema 不含 `small_model`；V2 设计规范标为 remove。[E: specs/v2/config.md:179] |
-| `default_agent` | optional string；schema default omitted | 未指定 agent 时的默认 primary agent。[E: packages/core/src/v1/config/config.ts:80] | 当前 V2 code 仍保留 `default_agent`。[E: packages/core/src/config.ts:39] 但 V2 设计规范曾标为 remove，属于规范与当前代码不同步的迁移痕迹。[E: specs/v2/config.md:245] |
-| `subagent_depth` | optional non-negative int；schema default omitted | 最大 subagent 嵌套深度；说明默认 1，阻止 subagent 再启动 subagent。[E: packages/core/src/v1/config/config.ts:84] | V2 schema 不含该字段；V1→V2 migration 丢弃。V2-shaped 文件里的 `experimental.subagent_depth` 由 `config.v2-compat` 投影回 V1 顶层。[I] |
-| `username` | optional string；schema default omitted | conversation display/telemetry identity override。[E: packages/core/src/v1/config/config.ts:87] | V2 仍保留 `username`。[E: packages/core/src/config.ts:57] |
-| `mode` | optional struct/rest；deprecated | 旧的 agent alias，只显式列 `build` 和 `plan`，其余走 rest map。[E: packages/core/src/v1/config/config.ts:90] | V2 不保留顶层 `mode`；migration 把它合并到 `agents` 并强制 `mode: "primary"`。[E: packages/core/src/v1/config/migrate.ts:100] |
-| `agent` | optional builtins/rest map | 配置 `plan`、`build`、`general`、`explore`、`title`、`summary`、`compaction` 和 custom agents。[E: packages/core/src/v1/config/config.ts:96] | V2 改名为 `agents`。[E: packages/core/src/config.ts:63] |
-| `instructions` | optional string array | additional instruction files/patterns。[E: packages/core/src/v1/config/config.ts:124] | V2 仍保留 `instructions` string array。[E: packages/core/src/config.ts:96] |
-| `layout` | optional layout；deprecated | 旧 TUI layout setting，说明写着 always uses stretch layout。[E: packages/core/src/v1/config/config.ts:127] | V2 schema 不含 `layout`；`isV1` 只用它识别 legacy config。[E: packages/core/src/v1/config/migrate.ts:27] |
-| `permission` | optional `ConfigPermissionV1.Info` | 全局 tool permission map。[E: packages/core/src/v1/config/config.ts:128] | V2 改名为 `permissions` ordered ruleset。[E: packages/core/src/config.ts:60] |
-| `tools` | optional record boolean | deprecated tool enable/disable map。[E: packages/core/src/v1/config/config.ts:129] | V2 不保留；migration 将 boolean map 转成 permission rules。[E: packages/core/src/v1/config/migrate.ts:75] |
-| `enterprise.url` | optional string | enterprise URL。[E: packages/core/src/v1/config/config.ts:133] | V2 仍保留 `enterprise.url`。[E: packages/core/src/config.ts:51] |
+这 7 个模块**不直接驱动 V2 运行时**；V2 唯一活跑配置模型见 [config.v2-schema](./v2-schema.md) 与 [config.v2-integrations](./v2-integrations.md)，转换逻辑见 [config.migration](./migration.md)。
 
-## V1 Agent Entry Fields
-
-单个 V1 agent entry 的 schema 详表在 `agent.config` 节点；本节点只登记 V1 config catalog 的 agent subkeys。V1 agent schema 接受 `model`、`variant`、`temperature`、`top_p`、`prompt`、deprecated `tools`、`disable`、`description`、`mode`、`hidden`、`options`、`color`、`steps`、deprecated `maxSteps`、`permission`。[E: packages/core/src/v1/config/agent.ts:12] unknown keys 通过 rest schema 接受。[E: packages/core/src/v1/config/agent.ts:40]
-
-## Permission Catalog
-
-V1 permission action effect 只能是 `ask`、`allow`、`deny`。[E: packages/core/src/v1/config/permission.ts:5] 单条 rule 可以写成 effect string，也可以写成 resource-to-effect object。[E: packages/core/src/v1/config/permission.ts:11] 整个 `permission` 如果直接写成 string，会 normalize 成 `{ "*": effect }`。[E: packages/core/src/v1/config/permission.ts:41]
-
-| permission key | type/default | 含义 | V1-V2 关系 |
-| --- | --- | --- | --- |
-| `read` | rule；schema default omitted | read tool access。[E: packages/core/src/v1/config/permission.ts:19] | V2 rule `action: "read"`。 |
-| `edit` | rule；schema default omitted | edit/write/patch-class file mutation access。[E: packages/core/src/v1/config/permission.ts:20] | 只有 deprecated V1 `tools` map 迁移时会把 `write`/`patch` action 规范化为 `edit`；V1 `permission` 的 custom action key 会按原名迁移。[E: packages/core/src/v1/config/migrate.ts:75] [E: packages/core/src/v1/config/migrate.ts:88] [E: packages/core/src/v1/config/migrate.ts:94] |
-| `glob` | rule；schema default omitted | glob tool access。[E: packages/core/src/v1/config/permission.ts:21] | V2 rule `action: "glob"`。 |
-| `grep` | rule；schema default omitted | grep tool access。[E: packages/core/src/v1/config/permission.ts:22] | V2 rule `action: "grep"`。 |
-| `list` | rule；schema default omitted | list tool access。[E: packages/core/src/v1/config/permission.ts:23] | V2 rule `action: "list"`。 |
-| `bash` | rule；schema default omitted | bash command access。[E: packages/core/src/v1/config/permission.ts:24] | V2 rule `action: "bash"`。 |
-| `task` | rule；schema default omitted | subagent/task access by resource.[E: packages/core/src/v1/config/permission.ts:25] | V2 rule `action: "task"`。 |
-| `external_directory` | rule；schema default omitted | external directory resource access。[E: packages/core/src/v1/config/permission.ts:26] | V2 rule `action: "external_directory"`。 |
-| `todowrite` | effect；schema default omitted | todo write tool access。[E: packages/core/src/v1/config/permission.ts:27] | V2 rule `action: "todowrite"`。 |
-| `question` | effect；schema default omitted | model asking user question access。[E: packages/core/src/v1/config/permission.ts:28] | V2 rule `action: "question"`。 |
-| `webfetch` | effect；schema default omitted | web fetch access。[E: packages/core/src/v1/config/permission.ts:29] | V2 rule `action: "webfetch"`。 |
-| `websearch` | effect；schema default omitted | web search access。[E: packages/core/src/v1/config/permission.ts:30] | V2 rule `action: "websearch"`。 |
-| `lsp` | rule；schema default omitted | LSP tool access。[E: packages/core/src/v1/config/permission.ts:31] | V2 rule `action: "lsp"`。 |
-| `doom_loop` | effect；schema default omitted | loop protection action。[E: packages/core/src/v1/config/permission.ts:32] | V2 rule `action: "doom_loop"`。 |
-| `skill` | rule；schema default omitted | skill tool/list access。[E: packages/core/src/v1/config/permission.ts:33] | V2 rule `action: "skill"`。 |
-| custom key / `*` | rule via rest record | schema accepts any additional permission key。[E: packages/core/src/v1/config/permission.ts:35] | V2 `Permission.Rule.action` is arbitrary string。[E: packages/schema/src/permission.ts:59] |
+| 文件 | 导出命名空间 | 关键结构与兼容细节 |
+|---|---|---|
+| `agent.ts` | `ConfigAgentV1` | 使用 `Schema.StructWithRest` 接收额外未知键并在 `normalize` 中并入 `options`；`color` 允许 6 位十六进制或 7 个主题名（`primary`/`secondary`/`accent`/`success`/`warning`/`error`/`info`）；将旧 `tools` 布尔表（`write`/`patch` 映射为 `edit`）合入 `permission`（用 `Map` 保留首次键顺序，后写覆盖值）；`steps ?? maxSteps` 统一为 `steps` [E: packages/core/src/v1/config/agent.ts:7] [E: packages/core/src/v1/config/agent.ts:43] [E: packages/core/src/v1/config/agent.ts:52] |
+| `command.ts` | `ConfigCommandV1` | 单纯字段结构：`template`（必填）、`description`、`agent`、`model`、`variant`、`subtask` [E: packages/core/src/v1/config/command.ts:5] |
+| `mcp.ts` | `ConfigMCPV1` | `Local` / `Remote` 联合体（`discriminator: "type"`）；使用 `enabled`（而非 V2 `disabled`）、单个正整数 `timeout`（默认注释为 5000ms）与 camelCase `OAuth` 字段（`clientId`/`clientSecret`/`callbackPort`/`redirectUri`）；**特例**：已提前接收 V2 键 `protocol`（`ConfigMCP.Protocol`），因为跨 Agent 配置工具仍沿用 V1 布局 [E: packages/core/src/v1/config/mcp.ts:18] [E: packages/core/src/v1/config/mcp.ts:28] [E: packages/core/src/v1/config/mcp.ts:32] |
+| `permission.ts` | `ConfigPermissionV1` | `Action = "ask" \| "allow" \| "deny"`；`Entries` 通过 `Object.entries` 转为有序元组数组以保留 authoring 顺序（因权限采用 last-match-wins，而 Effect 不保证解码对象键顺序）；`question`/`websearch`/`doom_loop` 约束为纯标量 `Action`，不可为子对象 [E: packages/core/src/v1/config/permission.ts:5] [E: packages/core/src/v1/config/permission.ts:11] [E: packages/core/src/v1/config/permission.ts:27] |
+| `plugin.ts` | `ConfigPluginV1` | `Spec = string \| [string, Record<string, unknown>]` [E: packages/core/src/v1/config/plugin.ts:8] |
+| `provider.ts` | `ConfigProviderV1` | 包含 `api`、`name`、`env`、`id`、`npm`、`whitelist`/`blacklist`、`options`（含 `setCacheKey`、`enterpriseUrl`、`timeout`/`headerTimeout`/`chunkTimeout`）与 `models`（含 `interleaved`、`cost.context_over_200k`、`modalities`、`status`、`provider.{npm,api}`、`variants`） [E: packages/core/src/v1/config/provider.ts:8] [E: packages/core/src/v1/config/provider.ts:77] |
+| `provider-options.ts` | `ConfigProviderOptionsV1` | `provider()` 将 `headers`（仅字符串值）与 `body` 从 `options` 剥离出来作为顶层叠加项；`compatibleModel()` 针对 V1 `@ai-sdk/openai-compatible`，只把 13 个已知键（`apiKey`/`baseURL`/`headers`/`body`/`extraBody`/`timeout`/`chunkTimeout`/`headerTimeout`/`disabled`/`reasoningEffort`/`textVerbosity`/`user`/`strictJsonSchema`）放进 `settings`，其余未知键全部移入透传 `body` [E: packages/core/src/v1/config/provider-options.ts:13] [E: packages/core/src/v1/config/provider-options.ts:36] [E: packages/core/src/v1/config/provider-options.ts:52] |
 
 ## Sources
 
-- `packages/core/src/v1/config/config.ts`
 - `packages/core/src/v1/config/agent.ts`
+- `packages/core/src/v1/config/command.ts`
+- `packages/core/src/v1/config/mcp.ts`
 - `packages/core/src/v1/config/permission.ts`
-- `packages/core/src/v1/config/migrate.ts`
-- `packages/core/src/config.ts`
-- `packages/schema/src/permission.ts`
-- `specs/v2/config.md`
+- `packages/core/src/v1/config/plugin.ts`
+- `packages/core/src/v1/config/provider.ts`
+- `packages/core/src/v1/config/provider-options.ts`
 
 ## 相关
 
-- `agent.config`
-- `config.migration`
-- `config.v2-schema`
+- [config.migration](./migration.md) — `ConfigMigrateV1` 与 `ConfigNormalize` 的完整转换规则
+- [config.v2-schema](./v2-schema.md) — 2.x 目标核心配置 Schema
+- [config.v2-integrations](./v2-integrations.md) — 2.x 目标集成配置 Schema
+- [agent.config](../agents/config.md) — Markdown Agent 文件触发 V1 解码的条件

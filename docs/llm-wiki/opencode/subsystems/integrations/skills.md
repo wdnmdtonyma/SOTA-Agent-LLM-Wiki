@@ -1,162 +1,139 @@
 ---
 id: integrations.skills
-title: Skills integration
+title: Skills 注册、发现与指令注入
 kind: subsystem
 tier: T2
-v: shared
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/skill/index.ts
-  - packages/opencode/src/skill/discovery.ts
-  - packages/opencode/src/tool/skill.ts
-  - packages/opencode/src/command/index.ts
   - packages/core/src/skill.ts
   - packages/core/src/skill/discovery.ts
-  - packages/core/src/skill/guidance.ts
-  - packages/core/src/tool/skill.ts
-  - packages/core/src/tool/builtins.ts
-  - packages/core/src/v1/config/skills.ts
-  - packages/core/src/config.ts
-  - packages/schema/src/skill.ts
+  - packages/core/src/skill/instructions.ts
+  - packages/core/src/plugin/skill.ts
+  - packages/core/src/config/plugin/skill.ts
+  - packages/core/src/config/plugin/skill-file.ts
+  - packages/core/src/config/plugin/skill-scan.ts
 symbols:
-  - Skill.Service
-  - SkillDiscovery.Service
-  - SkillTool
-  - SkillV2.Service
-  - SkillV2.Source
-  - SkillGuidance.Service
+  - Skill
+  - SkillDiscovery
+  - SkillInstructions
+  - SkillPlugin
+  - ConfigSkillPlugin
+  - SkillFile
+  - SkillScan
 related:
   - tool.skill
-  - integrations.commands
+  - session-v2.context-instructions
+  - execution.permissions-v2
+  - persistence.config-loading
+  - server.plugin-system
+  - integrations.mcp-client
+  - config.v2-integrations
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> Skills integration 是 V1/V2 共享概念但两套实现：V1 在 `packages/opencode/src/skill` 扫描磁盘和远程 skill，V2 在 `packages/core/src/skill` 建立 Effect-native source/list/guidance 机制；两代都用 `skill` tool 让模型按权限读取完整 skill 内容。
+> OpenCode 2.x 的 `Skill`（`@opencode/Skill`）是一个按 `Location` 隔离的技能注册表，统一承载磁盘技能、远程 HTTP `index.json` 拉取的缓存技能、内置虚拟技能（`skill://<id>/`）以及按需延迟加载的 MCP 技能，并通过 `SkillInstructions` 将受权限过滤的技能摘要注入模型指令。
 
 ## 能回答的问题
 
-- V1 skill 从哪些目录、配置路径、远程 URL 加载。
-- V2 skill source 有哪些类型，为什么 guidance 只列 description 而不直接塞完整 skill body。
-- V1/V2 `skill` tool 如何做 permission check 和文件采样。
-- skill 与 command 的关系：为什么某些 skill 会变成 slash command。
+- `Skill.Service` 如何统一抽象磁盘技能与虚拟技能（`skill://<id>/<file>`），以及延迟加载与虚拟文件读取如何工作？
+- `SkillDiscovery.pull()` 如何从远程 `index.json` 拉取并原子替换版本化技能目录？
+- `SkillScan.scan()` 与 `SkillFile.parse()` 的目录遍历上限、命名规则与 `autoinvoke` 判定逻辑是什么？
+- `ConfigSkillPlugin` 与 `CompatibilityPlugin`（`.claude`/`.agents`）如何防抖监听文件变更并序列化重扫？
+- `SkillInstructions` 如何按会话权限策略过滤技能并生成增量列表更新文本？
+- 内置 `opencode.skill` 插件注册了哪两个技能，以及 `opencode_api` flag 如何改变 `opencode` 技能内容？
 
-## V1
+## 职责边界
 
-### 职责
+- **`Skill.Service`**（Location 级节点）[E: packages/core/src/skill.ts:346]：存储 `Skill.Info`、可选惰性加载器 `load`、虚拟文件映射 `files`、外部来源 `origin`（目前为 `{ type: "mcp", server, version }`）与动态 `resolvers` [E: packages/core/src/skill.ts:85] [E: packages/core/src/skill.ts:186-195]。
+- **`SkillDiscovery.Service`**（Global 级节点）[E: packages/core/src/skill/discovery.ts:205]：下载远程 `index.json` 指定的技能文件至 `<cache>/skills/<hash>`，并校验相对路径与同源限制 [E: packages/core/src/skill/discovery.ts:104-137]。
+- **`SkillInstructions.Service`**（Location 级节点）[E: packages/core/src/skill/instructions.ts:84]：将权限未 `deny` 且 `description` 存在、`autoinvoke !== false` 的技能生成 `Instructions.List`（key 为 `core/skill-guidance`）[E: packages/core/src/skill/instructions.ts:62-71]。
+- **`SkillPlugin`**（`opencode.skill`）：注册内置虚拟技能 `opencode` 与 `report` [E: packages/core/src/plugin/skill.ts:29-57]。
+- **`ConfigSkillPlugin`**（`opencode.config.skill`）与 **`CompatibilityPlugin`**（`opencode.config.compatibility`）：前者加载配置目录里的 `skill`/`skills` 子目录与 `info.skills` 路径或 HTTP URL；后者扫描 `.claude/skills` 与 `.agents/skills` [E: packages/core/src/config/plugin/skill.ts:109-178] [E: packages/core/src/config/plugin/skill.ts:273-289]。
+- **`SkillScan` / `SkillFile`**：无状态扫描与 Markdown frontmatter 解析助手 [E: packages/core/src/config/plugin/skill-scan.ts:11] [E: packages/core/src/config/plugin/skill-file.ts:38]。
 
-V1 `Skill.Service` 管理 skill discovery、markdown frontmatter decode、duplicate name handling、agent permission filtering、以及 `skill` tool 的后端读取。[E: packages/opencode/src/skill/index.ts:97] [E: packages/opencode/src/skill/index.ts:105] [E: packages/opencode/src/skill/index.ts:134] [E: packages/opencode/src/skill/index.ts:310] V1 内建 skill 名称是 `customize-opencode`，它在 disk discovery 之前注册，因此用户磁盘上的同名 skill 可以覆盖内建项。[E: packages/opencode/src/skill/index.ts:32] [E: packages/opencode/src/skill/index.ts:278] [E: packages/opencode/src/skill/index.ts:284]
+## 关键文件
 
-V1 远程 skill discovery 在 `packages/opencode/src/skill/discovery.ts`，它从 URL 拉取 index、下载文件到 cache，并返回含 `SKILL.md` 的本地目录。[E: packages/opencode/src/skill/discovery.ts:49] [E: packages/opencode/src/skill/discovery.ts:88]
+| 文件 | 作用域 / 角色 | 关键符号 |
+|---|---|---|
+| `packages/core/src/skill.ts` | Location 服务、URI 解析、审批与输出格式化 | `Service`, `prepare`, `toModelOutput`, `parseAddress`, `parseFilePath`, `available`, `LoadError`, `LoadReason`, `node` |
+| `packages/core/src/skill/discovery.ts` | Global 服务、远程技能包下载与原子更新 | `Service`, `isSafeSegment`, `isSafeRelativePath`, `node` |
+| `packages/core/src/skill/instructions.ts` | Location 服务、`core/skill-guidance` 指令列表 | `Service`, `node` |
+| `packages/core/src/plugin/skill.ts` | 内置 `opencode` 与 `report` 技能插件 | `Plugin`, `OpencodeContent`, `ReportContent`, `OpencodeDescription` |
+| `packages/core/src/config/plugin/skill.ts` | 配置源与 `.claude`/`.agents` 兼容源插件 | `Plugin`, `CompatibilityPlugin` |
+| `packages/core/src/config/plugin/skill-file.ts` | frontmatter 校验与 ID 推导 | `SkillFile.parse`, `ParseResult` |
+| `packages/core/src/config/plugin/skill-scan.ts` | 目录 BFS 扫描 | `SkillScan.scan`, `SkillScan.ignore` |
 
-### 数据模型
+## 数据模型
 
-V1 skill frontmatter validator 要求 `name` 是 string，`description` 是 optional string。[E: packages/opencode/src/skill/index.ts:53] `Skill.Info` 包含 `name`、optional `description`、`location`、`content`。[E: packages/opencode/src/skill/index.ts:37]
+- **位置分类 `Skill.Location`**：`path` 以 `skill://` 开头时为 `{ _tag: "virtual" }`，否则为 `{ _tag: "disk", directory: path.dirname(skill.path) }` [E: packages/core/src/skill.ts:90-95]。
+- **安全地址 `Skill.Address` 与 `Skill.FilePath`**：`FilePath` 为 branded 字符串，仅由 `parseFilePath()` 通过 `SkillDiscovery.isSafeRelativePath()` 校验后产出（禁止 `\`、`\0`、`?`、`#`、绝对路径、URL 形式、`decodeURIComponent` 后为 `.`/`..` 或含分隔符）[E: packages/core/src/skill.ts:101-104] [E: packages/core/src/skill/discovery.ts:16-42]。`parseAddress()` 还会去除末尾斜杠并返回规范化 `uri`，防止 `skill://id/file/` 绕过权限规则 [E: packages/core/src/skill.ts:110-121]。
+- **`LoadError` / `LoadReason`**：区分三类失败原因——`Unavailable`（远端不可达或失败）、`Mismatch`（`unlisted` / `size` / `digest` / `frontmatter` 校验不一致）、`NotConfirmed`（MCP server 未确认按地址请求的技能）[E: packages/core/src/skill.ts:44-54]。
+- **`Origin`**：标记外部技能来源 `{ type: "mcp", server, version }`；`approval(id)` 在存在 `origin` 时返回 `resources: [id, "<id>@<version>"]`、`save: ["<id>@<version>"]`，确保技能任意文件变更（导致 `version` 变化）后重新询问授权 [E: packages/core/src/skill.ts:330-334]。
+- **权限过滤 `Skill.available()`**：排除 `PermissionPolicy.evaluate(policy, "skill", skill.id).effect === "deny"` 的技能 [E: packages/core/src/skill.ts:87]。
 
-V1 config `skills` 只有两类入口：`paths` 和 `urls`。[E: packages/core/src/v1/config/skills.ts:5] `paths` 是本地路径列表，`urls` 是远程 skill source 列表。[E: packages/core/src/v1/config/skills.ts:9]
+## 控制流
 
-### 加载流程
+### 1. 注册、惰性加载与按地址解析
 
-1. `discoverSkills` 先构造 external dirs：`.claude` 只有在未禁用 Claude Code skills 时加入，`.agents` 在未禁用 external skills 时加入。[E: packages/opencode/src/skill/index.ts:186] [E: packages/opencode/src/skill/index.ts:187] [E: packages/opencode/src/skill/index.ts:188]
-2. 如果 external skills 未禁用，V1 会扫描用户 home 下的 external dirs。[E: packages/opencode/src/skill/index.ts:190]
-3. 对 project/worktree，V1 从当前 directory 向 worktree root 向上遍历，每层扫描 external dirs。[E: packages/opencode/src/skill/index.ts:196]
-4. 接着扫描 `config.directories()` 下的 `{skill,skills}/**/SKILL.md`，这是默认 opencode skill 目录，不是 `skills.paths`。[E: packages/opencode/src/skill/index.ts:205] [E: packages/opencode/src/skill/index.ts:207] [E: packages/opencode/src/skill/index.ts:24]
-5. config `skills.paths` 会先展开 `~/`、absolute、relative 三种路径；只有目录会被扫描，扫描 pattern 是 `**/SKILL.md`。[E: packages/opencode/src/skill/index.ts:212] [E: packages/opencode/src/skill/index.ts:213] [E: packages/opencode/src/skill/index.ts:214] [E: packages/opencode/src/skill/index.ts:219]
-6. config `skills.urls` 通过 discovery service 下载或复用远程 skill cache。[E: packages/opencode/src/skill/index.ts:222]
-7. discovery scan 使用 glob，始终开启 absolute 与 symlink；`dot` 只在传入 `opts.dot` 时打开（external 扫描会开，config directories / paths / urls 默认不开）。scope error 会记录 warning 而不是让整个服务失败。[E: packages/opencode/src/skill/index.ts:150] [E: packages/opencode/src/skill/index.ts:152] [E: packages/opencode/src/skill/index.ts:154] [E: packages/opencode/src/skill/index.ts:155] [E: packages/opencode/src/skill/index.ts:159] [E: packages/opencode/src/skill/index.ts:161]
-8. skill markdown 缺少 frontmatter 或 frontmatter decode 失败时跳过。[E: packages/opencode/src/skill/index.ts:121]
-9. 重名 skill 会 warning，并用后加入的 skill 覆盖 map 中同名项。[E: packages/opencode/src/skill/index.ts:125] [E: packages/opencode/src/skill/index.ts:126] [E: packages/opencode/src/skill/index.ts:134]
-10. service 初始化时先注册 built-in skill，再加载磁盘/远程 skill，因此用户同名 skill 可以覆盖 built-in。[E: packages/opencode/src/skill/index.ts:278] [E: packages/opencode/src/skill/index.ts:284]
+1. `editor.add(skill, files, origin)`：若 `skill.content` 是 `Effect`，注册表内 `info.content` 先置空并存入 `entry.load`；同时过滤 `files` 中不安全路径或 `SKILL.md` 本身并按键排序 [E: packages/core/src/skill.ts:252-264]。
+2. `content(id)`：若插件通过 `update` 设置了 `entry.info.content`，以插件覆盖为准，否则执行 `entry.load` [E: packages/core/src/skill.ts:292-296]。
+3. `read(id, file)`：请求 `SKILL.md` 时返回 `content(id)`（不含 frontmatter 正文）；其他文件从 `entry.files` 读取并按需执行 `Effect`，统一编码为 `Uint8Array` [E: packages/core/src/skill.ts:310-316]。
+4. `resolve(id)`：先查本地 `entries`，未命中时顺序调用 `state.get().resolvers`，命中后返回新注册的 `Info` [E: packages/core/src/skill.ts:321-328]。
+5. `instructions(id)`：若存在 `origin`，在正文前加上来自 MCP server 的来源声明提示 [E: packages/core/src/skill.ts:336-340]。
+6. `prepare(fs, skill, virtualFiles)`：虚拟技能取最多 10 个排序后的 `skill://<id>/<file>`；磁盘技能仅在文件名是 `SKILL.md` 时扫描同目录（最多 10 个），用 `toModelOutput()` 渲染 `<skill_content>` 块 [E: packages/core/src/skill.ts:123-181]。
 
-### V1 `skill` tool
+### 2. 远程技能发现（`SkillDiscovery.pull`）
 
-1. V1 `skill` tool id 是 `skill`。[E: packages/opencode/src/tool/skill.ts:13]
-2. 参数只有 `name`，工具会先用 `skill.require(name)` 读取完整 skill；service 层找不到时会产生 `Skill.NotFoundError`。[E: packages/opencode/src/tool/skill.ts:8] [E: packages/opencode/src/tool/skill.ts:23] [E: packages/opencode/src/skill/index.ts:294] [E: packages/opencode/src/skill/index.ts:298]
-3. tool 在读取 skill 后请求 permission，permission action 是 `skill`，pattern 和 always 都是 skill name。[E: packages/opencode/src/tool/skill.ts:23] [E: packages/opencode/src/tool/skill.ts:27]
-4. tool 输出包含 `skill_content`、`base directory`、相对路径提示，以及最多 10 个非 `SKILL.md` 文件样本。[E: packages/opencode/src/tool/skill.ts:46] [E: packages/opencode/src/tool/skill.ts:53]
-5. 文件采样通过 ripgrep `find`，隐藏文件开启，排除 `**/SKILL.md`，limit 是 10。[E: packages/opencode/src/tool/skill.ts:36]
+1. 请求 `<url>/index.json`（带指数退避重试 2 次 + jitter），以 `Index` schema 解码 [E: packages/core/src/skill/discovery.ts:69-75] [E: packages/core/src/skill/discovery.ts:95-101]。
+2. 对每个技能校验 `isSafeSegment(skill.name)`，要求 `files` 至少包含 `SKILL.md` 或 `<name>.md`；逐个文件校验 `isSafeRelativePath`、同源 `resource.origin === source.origin` 及 `FSUtil.contains(root, destination)` [E: packages/core/src/skill/discovery.ts:109-137]。
+3. 若无 `version` 或 `.opencode-version` 已匹配，并发（文件并发 8，技能并发 4）增量下载缺失文件 [E: packages/core/src/skill/discovery.ts:13-14] [E: packages/core/src/skill/discovery.ts:145-152]。
+4. 若 `version` 变化，下载至 `<root>.tmp-<uuid>`，全部成功且确认主文件存在后写入 `.opencode-version`，在 `Effect.uninterruptible` 内将旧目录移为 `.old-<uuid>`、staging 改名为 `root`，失败时回滚，最后清理 backup 与 staging [E: packages/core/src/skill/discovery.ts:154-189]。
 
-## V2
+### 3. 本地扫描、解析与监听重扫
 
-### 职责
+1. `SkillScan.scan(root)` 使用 BFS 遍历，最大深度 `MAX_DEPTH = 6`，跳过点文件/目录与 `FSUtil.ignoredDirectories`，跟随符号链接做 `stat` [E: packages/core/src/config/plugin/skill-scan.ts:7-30]。若目录内发现 `SKILL.md`，立即停止向该目录的子目录深入；仅在 `depth === 0` 时接受顶层裸 `*.md` 文件 [E: packages/core/src/config/plugin/skill-scan.ts:31-42]。
+2. `SkillFile.parse(directory, filepath, content)` 解析 frontmatter：顶层裸 `*.md` 以文件名去 `.md` 作为 `id`，其余以父目录名作为 `id` [E: packages/core/src/config/plugin/skill-file.ts:44-47]。`autoinvoke` 优先取 `metadata["opencode/autoinvoke"]`，缺省时若 `disable-model-invocation` 为真则为 `false` [E: packages/core/src/config/plugin/skill-file.ts:48-50]。
+3. `sourceWatches()` 维护 `FiberMap` 监听器与 `PubSub.sliding<string>(1)`，经 `Stream.debounce("100 millis")` 合并突发编辑事件，通过 `Semaphore.makeUnsafe(1)` 序列化每次重扫，并用 `sync()` 保留本轮记录的 watch、移除过期 watch [E: packages/core/src/config/plugin/skill.ts:25-101]。
+4. `watchDirectory()` 对真实目录建 `directory` watch（符号链接指向异处时额外 watch 链接路径）；对尚不存在的目录向上寻找首个缺失祖先 `firstMissing()` 建 `file` watch，再做一次 `realPath` 二次检查防止建 watch 期间目录恰好创建 [E: packages/core/src/config/plugin/skill.ts:129-148]。
+5. `ConfigSkillPlugin` 忽略未发生源集合变化的 `config.updated`（除非上次有远程源失败导致 `loaded.complete === false`）[E: packages/core/src/config/plugin/skill.ts:228-231]；`CompatibilityPlugin` 订阅 `config.changes()` 仅过滤 `.claude` / `.agents` 相关变更 [E: packages/core/src/config/plugin/skill.ts:305-311]。
 
-V2 `SkillV2.Service` 把 skill 抽象为 source 列表、transform hook、list cache；source 可以来自 Directory、Url、Embedded。[E: packages/core/src/skill.ts:49] [E: packages/schema/src/skill.ts:8] [E: packages/schema/src/skill.ts:14] [E: packages/schema/src/skill.ts:29] [E: packages/core/src/skill.ts:109] 这是 V2 core 的 Effect-native service，不是 V1 `packages/opencode/src/skill` 的复用实现。[I]
+### 4. 内置技能与指令注入
 
-V2 `SkillGuidance.Service` 不把完整 skill body塞进 system prompt；它只为当前 agent 可用且有 description 的 skill 渲染 guidance，并通过 `SystemContext` 做 baseline/update/removed 增量。[E: packages/core/src/skill/guidance.ts:49] [E: packages/core/src/skill/guidance.ts:57]
-
-### 数据模型
-
-V2 `Source` 有三种 tag：Directory 含 `path`，Url 含 `url`，Embedded 含完整 `SkillV2.Info`。[E: packages/schema/src/skill.ts:8] [E: packages/schema/src/skill.ts:14] [E: packages/schema/src/skill.ts:29] source key 是 `directory:<path>`、`url:<url>`、或 `embedded:<name>`。[E: packages/schema/src/skill.ts:48]
-
-V2 `Info` 包含 `name`、`description`、可选 `slash`、`location`、`content`。[E: packages/schema/src/skill.ts:20] [E: packages/schema/src/skill.ts:21] [E: packages/schema/src/skill.ts:22] [E: packages/schema/src/skill.ts:23] [E: packages/schema/src/skill.ts:24] [E: packages/schema/src/skill.ts:25] frontmatter 允许 `name`、`description`、`slash`。[E: packages/core/src/skill.ts:34] [E: packages/core/src/skill.ts:35] [E: packages/core/src/skill.ts:36]
-
-V2 config 层暴露 `skills` string array，描述是 "Additional paths or URLs to discover skills from"。[E: packages/core/src/config.ts:90] [E: packages/core/src/config.ts:91]
-
-### 加载流程
-
-1. `SkillV2.Service` 的 state 保存 source list，当前 layer 的初始 sources 是空数组。[E: packages/core/src/skill.ts:40] [E: packages/core/src/skill.ts:63]
-2. `load(source)` 对 Embedded 直接返回 embedded skill；Directory/Url source 先经过 discovery，再 glob `{*.md,**/SKILL.md}`。[E: packages/core/src/skill.ts:75] [E: packages/core/src/skill.ts:78]
-3. frontmatter name 优先；没有 frontmatter name 时，只有位于 source root 目录下的 markdown file 会用 basename 作为 skill name，nested file 没有 fallback name 会被跳过。[E: packages/core/src/skill.ts:88] [E: packages/core/src/skill.ts:91] [E: packages/core/src/skill.ts:94]
-4. list 有 cache map；`list()` 会对每个 source key load/cache，按 skill name 去重后返回 values。[E: packages/core/src/skill.ts:109] [E: packages/core/src/skill.ts:113] [E: packages/core/src/skill.ts:116]
-5. V2 `list()` 使用 local cache map，并在 source key 命中时复用 loaded skills；当前可见 list 逻辑里未看到 filesystem watch invalidation。[E: packages/core/src/skill.ts:109] [E: packages/core/src/skill.ts:113] [I]
-
-### V2 remote discovery
-
-1. V2 discovery 对 URL path segment 和 relative path 做安全过滤，防止 unsafe segment 或 path traversal。[E: packages/core/src/skill/discovery.ts:15] [E: packages/core/src/skill/discovery.ts:31]
-2. 每个 remote skill 必须存在 `SKILL.md` 或 `${skill.name}.md`，否则跳过。[E: packages/core/src/skill/discovery.ts:119]
-3. 下载文件前会校验 skill root 仍在 source root 内，后续 destination containment 校验防止恶意 index 写出 skill root。[E: packages/core/src/skill/discovery.ts:123] [E: packages/core/src/skill/discovery.ts:124]
-4. HTTP fetch 使用 `HttpClient.retryTransient({ retryOn: "errors-and-responses", times: 2 })`。[E: packages/core/src/skill/discovery.ts:76] [E: packages/core/src/skill/discovery.ts:79]
-
-### V2 guidance 与 tool
-
-1. guidance 要求当前 agent 存在；没有 agent selection info 时直接返回 empty system context。[E: packages/core/src/skill/guidance.ts:47] [E: packages/core/src/skill/guidance.ts:48]
-2. guidance 先用 `SkillV2.available` 按 agent permission 过滤。[E: packages/core/src/skill/guidance.ts:49]
-3. 如果没有可用 skill 且全局 skill permission denied，guidance 返回空，避免鼓励模型调用被禁止的 skill。[E: packages/core/src/skill/guidance.ts:50]
-4. V2 `skill` tool name 是 `skill`；文件采样上限是 10，但只有 `skill.location` basename 为 `SKILL.md` 时才 glob 同目录文件，其它 markdown skill 的 files 列表为空。[E: packages/core/src/tool/skill.ts:14] [E: packages/core/src/tool/skill.ts:15] [E: packages/core/src/tool/skill.ts:86] [E: packages/core/src/tool/skill.ts:90] [E: packages/core/src/tool/skill.ts:91]
-5. V2 tool layer 注册 `skill` tool；tool execute 时在 `skills.list()` 中查找 name，找不到会返回 unable-to-load failure。[E: packages/core/src/tool/skill.ts:64] [E: packages/core/src/tool/skill.ts:72] [E: packages/core/src/tool/skill.ts:74]
-6. V2 permission assert 的 action 是 `skill`，`resources` 和 `save` 都是 `[skill.name]`，另外带 sessionID、agent、tool-call source。[E: packages/core/src/tool/skill.ts:76] [E: packages/core/src/tool/skill.ts:77] [E: packages/core/src/tool/skill.ts:78] [E: packages/core/src/tool/skill.ts:79] [E: packages/core/src/tool/skill.ts:80] [E: packages/core/src/tool/skill.ts:81] [E: packages/core/src/tool/skill.ts:82]
-7. V2 built-in tool node 的 deps 包含 `SkillTool.node`；MCP/plugin transforms 是否属于这个 static built-in node 不由本节点源码证明，按 V2 tool 注入设计另行处理。[E: packages/core/src/tool/builtins.ts:31] [E: packages/core/src/tool/builtins.ts:42] [I]
-
-## V1 / V2 差异表
-
-| 维度 | V1 | V2 |
-| --- | --- | --- |
-| 主实现 | `packages/opencode/src/skill/index.ts` 的 singleton service。 | `packages/core/src/skill.ts` 的 Effect service。 |
-| source 类型 | implicit disk scan + config paths/urls。 | explicit `Directory`/`Url`/`Embedded` sources。 |
-| 远程安全 | cache + index 下载；路径安全较少显式建模。[I] | segment/path containment checks 是独立逻辑。 |
-| guidance | V1 skill availability 通过 service `available(agent)` 查询。 | V2 用 SystemContext 渲染增量 guidance。 |
-| tool body | `tool/skill.ts` 直接输出 skill content + sampled files。 | `core/src/tool/skill.ts` 输出结构化 `Output` 并转 model output。 |
+1. `SkillPlugin` 直接通过 `Skill.Service`（而非 `ctx.skill`，因为后者 editor 不支持传虚拟 `files`）注册 `opencode` 和 `report` [E: packages/core/src/plugin/skill.ts:35-57]。当环境为 `Environment.localID` 且启用 `opencode_api` flag 时，用 `opencode-api.md` 替换 `opencode.md` 中的 `## [API]` 段落并附带 `skill/opencode/api.ts` 导出的虚拟文件 [E: packages/core/src/plugin/skill.ts:34-49]。
+2. `report` 技能在注册时刻采集版本、渠道、OS/架构（含 Windows ARM64 仿真检测）、终端、Shell、已配置插件列表与日志目录附加在正文尾部 [E: packages/core/src/plugin/skill.ts:65-85]。
+3. `SkillInstructions.load(policy)` 按 `id` 排序，构造 `Instructions.make`（key `core/skill-guidance`）；当无可用技能时返回 `Instructions.removed` 并生成移除提示 [E: packages/core/src/skill/instructions.ts:60-76]。
 
 ## 设计动机与权衡
 
-两代都避免把所有 skill body 默认塞进 prompt：V1 用 `skill` tool 按 name 加载完整内容，V2 更明确地把 guidance 和 content loading 分离。[I] V1 tool 输出完整 content 的行为在 `packages/opencode/src/tool/skill.ts`，V2 guidance 只渲染 name/description 的行为在 `packages/core/src/skill/guidance.ts`。[E: packages/opencode/src/tool/skill.ts:46] [E: packages/core/src/skill/guidance.ts:52]
+- **按版本审批外部技能**：`Skill.approval()` 对带 `origin` 的技能保存 `<id>@<version>`，既保留通配/ID 级 deny 规则，又防止远端 MCP 技能静默篡改内容后继续自动获批 [E: packages/core/src/skill.ts:330-334]。
+- **目录存在 `SKILL.md` 即剪枝**：避免把技能附带的 `references/*.md` 或子目录误判为独立技能，同时仍允许顶层裸 `*.md` 快速定义单文件技能 [E: packages/core/src/config/plugin/skill-scan.ts:31-38]。
+- **先行订阅再读配置**：`ConfigSkillPlugin` 在首次 `refresh()` 前就启动 `config.updated` 订阅，避免启动窗口期内的配置变更被漏掉 [E: packages/core/src/config/plugin/skill.ts:253-260]。
 
-V2 source abstraction 是为了让 plugin/config/embedded skill 都能进入同一 list pipeline。[I] `SkillV2.Source` 的 equals/key 实现把不同来源标准化成 identity，state transform 用 equals 去重，list cache 用 key 缓存。[E: packages/schema/src/skill.ts:41] [E: packages/schema/src/skill.ts:48] [E: packages/core/src/skill.ts:66] [E: packages/core/src/skill.ts:113]
+## Gotchas
 
-## 易踩坑
-
-- V1 `available(agent)` 会按 `Permission.evaluate("skill", skill.name, agent.permission)` 过滤，不是简单返回所有 skill。[E: packages/opencode/src/skill/index.ts:314]
-- V2 `available` 使用 `PermissionV2.evaluate("skill", skill.name, agent.permissions)`，permission object 名称和返回字段都不同于 V1。[E: packages/core/src/skill.ts:31]
-- V1 `.claude` skills 会被 `disableClaudeCodeSkills` 控制，`.agents` skills 会被 `disableExternalSkills` 控制。[E: packages/opencode/src/skill/index.ts:186] [E: packages/opencode/src/skill/index.ts:187] [E: packages/opencode/src/skill/index.ts:188]
-- V2 root-level `foo.md` 可以成为 skill；nested file 若没有 frontmatter name 会被跳过，glob pattern 仍只覆盖 root `*.md` 与 nested `SKILL.md`。[E: packages/core/src/skill.ts:78] [E: packages/core/src/skill.ts:88] [E: packages/core/src/skill.ts:94]
-- skill 与 command 有交叉：V1 commands service 会把 `skill.all()` 里没有同名 command 的 skill 暴露为 slash command，不做 agent permission 过滤；具体 command bridge 在 `integrations.commands` 节点描述。[E: packages/opencode/src/command/index.ts:134]
+- `Skill.Service` 注册表本身不做 `SKILL.md` 读取错误兜底，`config.plugin.skill` 读取空文件或解析失败会静默 skip 并记 debug 日志 [E: packages/core/src/config/plugin/skill.ts:199-208]。
+- `ConfigSkillPlugin` 把远程 URL 拉取返回空数组与拉取失败同等处理，均将 `loaded.complete = false` 以便下次 `config.updated` 重试 [E: packages/core/src/config/plugin/skill.ts:194]。
+- `SkillPlugin` 中的 `report` 运行时诊断快照是在插件注册时捕获的，并非用户每次调用技能时动态刷新 [E: packages/core/src/plugin/skill.ts:74]。
+- 技能目录内的符号链接文件若指向根目录之外，`ConfigSkillPlugin` 会单独给真实目标文件加 `file` watch [E: packages/core/src/config/plugin/skill.ts:196-197]。
 
 ## Sources
 
-- packages/opencode/src/skill/index.ts
-- packages/opencode/src/skill/discovery.ts
-- packages/opencode/src/tool/skill.ts
-- packages/opencode/src/command/index.ts
-- packages/core/src/skill.ts
-- packages/core/src/skill/discovery.ts
-- packages/core/src/skill/guidance.ts
-- packages/core/src/tool/skill.ts
-- packages/core/src/tool/builtins.ts
-- packages/core/src/v1/config/skills.ts
-- packages/core/src/config.ts
-- packages/schema/src/skill.ts
+- `packages/core/src/skill.ts`
+- `packages/core/src/skill/discovery.ts`
+- `packages/core/src/skill/instructions.ts`
+- `packages/core/src/plugin/skill.ts`
+- `packages/core/src/config/plugin/skill.ts`
+- `packages/core/src/config/plugin/skill-file.ts`
+- `packages/core/src/config/plugin/skill-scan.ts`
 
 ## 相关
 
-- tool.skill
-- integrations.commands
+- [Skill 工具](../../surface/tools/skill.md)
+- [Context Instructions](../session-v2/context-instructions.md)
+- [Permissions v2](../execution/permissions-v2.md)
+- [Config Loading](../persistence/config-loading.md)
+- [Plugin System](../server/plugin-system.md)
+- [MCP Client](mcp-client.md)
+- [Config v2 Integrations](../../surface/config/v2-integrations.md)

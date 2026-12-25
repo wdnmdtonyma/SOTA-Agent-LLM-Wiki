@@ -1,115 +1,112 @@
 ---
 id: tui.run-scrollback
-title: opencode run split-footer scrollback
+title: opencode run 非交互流式输出与 opencode mini 滚屏模式
 kind: subsystem
 tier: T2
-v: v1
-source: [packages/opencode/src/cli/cmd/run/]
-symbols: [runInteractiveRuntime, runInteractiveLocalMode, runInteractiveMode, createRuntimeLifecycle, runPromptQueue, RunFooter, RunScrollbackStream, createSessionTransport]
-related: [tui.runtime-hosting, tui.prompt, tui.keybindings]
+v: v2
+source:
+  - packages/cli/src/commands/handlers/run.ts
+  - packages/cli/src/run/run.ts
+  - packages/cli/src/run/noninteractive.ts
+  - packages/cli/src/run/ui.ts
+  - packages/cli/src/commands/handlers/mini.ts
+  - packages/cli/src/mini.ts
+  - packages/cli/src/mini-host.ts
+  - packages/tui/src/mini/index.ts
+  - packages/tui/src/mini/runtime.ts
+  - packages/tui/src/mini/stream-v2.transport.ts
+symbols: [runNonInteractive, runNonInteractivePrompt, reportRunError, mergeInput, parseRunModel, runMini, createMiniConnection, resolveMiniTarget, validateMiniTerminal, createMiniHost, resolveInteractiveStdin, usingInteractiveStdin, runMiniFrontend, runInteractiveDeferredMode, createSessionTransport]
+related: [tui.architecture, tui.runtime-hosting, cli.run, cli.commands, spine.cli-to-session, execution.permissions-v2, ref.events]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> `opencode run --interactive` 有一套独立于 full TUI 的第二运行时：OpenTUI split-footer renderer 把 transcript 写入 immutable scrollback，把 prompt/status/permission/question 留在 mutable footer。
+> 除了全屏 TUI，OpenCode `2.6.7` 提供两种轻量终端形态：`opencode run`（`packages/cli/src/run/`，非交互流式输出或 JSONL 事件模式，严格依赖首个 `idle` marker 决定退出码）与 `opencode mini`（`packages/cli/src/mini*.ts` + `packages/tui/src/mini/` 40 个文件，底栏交互输入、对话直接打印到终端 scrollback），两者均通过 `@opencode/tui/mini/tool` 与 `@opencode/client/promise` 复用同一服务端协议 [E: packages/cli/src/run/run.ts:11] [E: packages/cli/src/run/noninteractive.ts:343] [E: packages/cli/src/mini.ts:34] [E: packages/tui/src/mini/index.ts:1]。
 
 ## 能回答的问题
 
-- `run --interactive` 为什么不是复用 `packages/tui/src/app.tsx`？
-- split-footer lifecycle 如何创建 renderer、splash、footer 和 keymap？
-- prompt queue 如何串行化 turn、处理 `/new`、`/exit` 和 queued prompts？
-- SDK event stream 如何 reduce 成 scrollback commits 与 footer patches？
-- streaming markdown/code/text 如何稳定写入 terminal scrollback？
+- `opencode run` 如何处理参数+管道 `stdin` 合并、文件附件（`10 MiB` 上限）、`--worktree` 与 `--archived`？
+- `runNonInteractivePrompt()` 的生命周期如何覆盖后台任务等待、`--auto` 自动审批、表单取消、`reconcile` 补打与 `SIGINT`/`SIGTERM` 级联取消？
+- `opencode run --format json` 的退出码与 `error` 输出由什么唯一决定？
+- `opencode mini` 如何在管道 `stdin` 场景下打开 `/dev/tty`（Windows 为 `CONIN$`）维持交互输入？
+- `mini-host.ts` 向 `packages/tui/src/mini/runtime.ts` 注入了哪些宿主能力（含 `OPENCODE_DIRECT_TRACE` 与 `OPENCODE_SHOW_TTFD`）？
 
-## Runtime 边界
+## 职责边界
 
-`runtime.ts` 的 top-level orchestration 角色来自源码调用面：`runInteractiveRuntime()` 负责 boot、lifecycle、stream transport 与 prompt queue；两个入口 `runInteractiveLocalMode()` 与 `runInteractiveMode()` 都委托 `runInteractiveRuntime()`。[E: packages/opencode/src/cli/cmd/run/runtime.ts:181] [E: packages/opencode/src/cli/cmd/run/runtime.ts:184] [E: packages/opencode/src/cli/cmd/run/runtime.ts:185] [E: packages/opencode/src/cli/cmd/run/runtime.ts:228] [E: packages/opencode/src/cli/cmd/run/runtime.ts:456] [E: packages/opencode/src/cli/cmd/run/runtime.ts:543] [E: packages/opencode/src/cli/cmd/run/runtime.ts:735] [E: packages/opencode/src/cli/cmd/run/runtime.ts:743] [E: packages/opencode/src/cli/cmd/run/runtime.ts:787] [E: packages/opencode/src/cli/cmd/run/runtime.ts:791] [I]
+- **所属层**：轻量终端入口与非交互执行宿主层（`v: v2`）。命令参数表见 [cli.run](../../surface/cli/run.md) 与 [cli.commands](../../surface/cli/commands.md)；全屏 TUI 与后台服务选举见 [tui.runtime-hosting](./runtime-hosting.md)。
+- **共享边界**：`packages/cli/src/mini.ts` 与 `mini-host.ts` 只持有 Node/Bun 宿主能力（TTY、`fs`、`process.stdout`、信号与 trace），渲染和交互循环位于 `@opencode/tui/mini`（`packages/tui/src/mini/`，共 `40` 个源文件）；`packages/cli/src/run/` 直接导入 `@opencode/tui/mini/tool` 的 `toolInlineInfo` 与 `toolOutputText` 复用工具摘要格式化 [E: packages/cli/src/mini-host.ts:129] [E: packages/cli/src/run/run.ts:11] [E: packages/cli/src/run/noninteractive.ts:17]。
 
-这个节点 `v: v1`，因为代码在 `packages/opencode/src/cli/cmd/run/`，并引用 V1 host 的 session schema；但 prompt turn 与 session transport 通过 generated SDK client 与 server 通信。“不是直接调用 session processor”是基于本节点 source imports/调用面的审计结论。[E: packages/opencode/src/cli/cmd/run/runtime.ts:15] [E: packages/opencode/src/cli/cmd/run/runtime.ts:17] [E: packages/opencode/src/cli/cmd/run/types.ts:14] [I]
+## 关键文件
 
-## 数据模型
+| 文件 | 角色 |
+| --- | --- |
+| `packages/cli/src/commands/handlers/run.ts` | `run` 命令 handler，懒加载 `run/run.ts` [E: packages/cli/src/commands/handlers/run.ts:6] |
+| `packages/cli/src/run/run.ts` | 242 行：参数校验、管道输入合并（`1000ms` 宽限）、附件校验/读取（`10 MiB` 上限）、worktree 创建、工具文本输出 [E: packages/cli/src/run/run.ts:46] |
+| `packages/cli/src/run/noninteractive.ts` | 707 行：`runNonInteractivePrompt()` 状态机、权限/表单自动响应、后台 job 追踪、`reconcile` 与取消 [E: packages/cli/src/run/noninteractive.ts:70] |
+| `packages/cli/src/run/ui.ts` | 27 行 ANSI 样式与 `stderr` 输出工具 `UI` [E: packages/cli/src/run/ui.ts:1] |
+| `packages/cli/src/commands/handlers/mini.ts` | `mini` 命令 handler，懒加载 `mini.ts` [E: packages/cli/src/commands/handlers/mini.ts:9] |
+| `packages/cli/src/mini.ts` | 219 行：`runMini()`、TTY 校验、`createMiniConnection()`、`resolveMiniTarget()` 断网重连循环 [E: packages/cli/src/mini.ts:34] |
+| `packages/cli/src/mini-host.ts` | 172 行：`resolveInteractiveStdin()`、`usingInteractiveStdin()`、`createMiniHost()` 与诊断 trace [E: packages/cli/src/mini-host.ts:9] |
+| `packages/tui/src/mini/index.ts` | 导出 `MiniFrontendInput` 与 `runMiniFrontend()` [E: packages/tui/src/mini/index.ts:1] |
+| `packages/tui/src/mini/runtime.ts` | 1,117 行：`runInteractiveDeferredMode()` 主编排（先首绘再解析会话、配置、目录与事件流）[E: packages/tui/src/mini/runtime.ts:1088] |
+| `packages/tui/src/mini/stream-v2.transport.ts` | `createSessionTransport()` 与 `formatUnknownError()` [E: packages/tui/src/mini/stream-v2.transport.ts:175] [E: packages/tui/src/mini/stream-v2.transport.ts:490] |
 
-`types.ts` 的 direct mode 是两 lane 模型：`FooterView` 只允许 prompt/permission/question 三种 mutable footer view，`StreamCommit` 表示 append-only scrollback commit；数据流“SDK events -> reducer -> commits/footer output -> footer API -> renderer”来自 source file 之间的类型与调用关系。[E: packages/opencode/src/cli/cmd/run/types.ts:173] [E: packages/opencode/src/cli/cmd/run/types.ts:174] [E: packages/opencode/src/cli/cmd/run/types.ts:175] [E: packages/opencode/src/cli/cmd/run/types.ts:176] [E: packages/opencode/src/cli/cmd/run/types.ts:214] [E: packages/opencode/src/cli/cmd/run/types.ts:215] [E: packages/opencode/src/cli/cmd/run/types.ts:216] [E: packages/opencode/src/cli/cmd/run/types.ts:217] [E: packages/opencode/src/cli/cmd/run/types.ts:303] [E: packages/opencode/src/cli/cmd/run/footer.ts:301] [E: packages/opencode/src/cli/cmd/run/footer.ts:306] [E: packages/opencode/src/cli/cmd/run/footer.ts:348] [I]
+## 控制流
 
-`RunPrompt` 是 prompt queue 的输入，包含 optional messageID/partID、text、parts、`mode?: "shell"`、optional command `{ name, arguments }`。[E: packages/opencode/src/cli/cmd/run/types.ts:33] [E: packages/opencode/src/cli/cmd/run/types.ts:34] [E: packages/opencode/src/cli/cmd/run/types.ts:35] [E: packages/opencode/src/cli/cmd/run/types.ts:36] [E: packages/opencode/src/cli/cmd/run/types.ts:37] [E: packages/opencode/src/cli/cmd/run/types.ts:38] [E: packages/opencode/src/cli/cmd/run/types.ts:39] [E: packages/opencode/src/cli/cmd/run/types.ts:40] [E: packages/opencode/src/cli/cmd/run/types.ts:41] `FooterState` 是 status line snapshot，包含 phase/status/queue/model/duration/usage/first/interrupt/exit。[E: packages/opencode/src/cli/cmd/run/types.ts:83] [E: packages/opencode/src/cli/cmd/run/types.ts:84] [E: packages/opencode/src/cli/cmd/run/types.ts:85] [E: packages/opencode/src/cli/cmd/run/types.ts:86] [E: packages/opencode/src/cli/cmd/run/types.ts:87] [E: packages/opencode/src/cli/cmd/run/types.ts:88] [E: packages/opencode/src/cli/cmd/run/types.ts:89] [E: packages/opencode/src/cli/cmd/run/types.ts:90] [E: packages/opencode/src/cli/cmd/run/types.ts:91] [E: packages/opencode/src/cli/cmd/run/types.ts:92] `StreamCommit` 是 append-only scrollback commit，包含 kind/text/phase/source/messageID/partID/tool/shell 等字段。[E: packages/opencode/src/cli/cmd/run/types.ts:303] [E: packages/opencode/src/cli/cmd/run/types.ts:304] [E: packages/opencode/src/cli/cmd/run/types.ts:305] [E: packages/opencode/src/cli/cmd/run/types.ts:306] [E: packages/opencode/src/cli/cmd/run/types.ts:307] [E: packages/opencode/src/cli/cmd/run/types.ts:309] [E: packages/opencode/src/cli/cmd/run/types.ts:310] [E: packages/opencode/src/cli/cmd/run/types.ts:311] [E: packages/opencode/src/cli/cmd/run/types.ts:316] [E: packages/opencode/src/cli/cmd/run/types.ts:317] [E: packages/opencode/src/cli/cmd/run/types.ts:318]
+### A. `opencode run`（非交互执行）
 
-`FooterApi` 是 queue/transport 到 footer 的边界，提供 `onPrompt`、`onQueuedRemove`、`onClose`、`event`、`append`、`idle`、`close`、`destroy`；queue 与 transport 通过这个 interface 更新 footer 而不是直接触 renderer，是从 `FooterApi` 字段与调用点推出的。[E: packages/opencode/src/cli/cmd/run/types.ts:340] [E: packages/opencode/src/cli/cmd/run/types.ts:341] [E: packages/opencode/src/cli/cmd/run/types.ts:342] [E: packages/opencode/src/cli/cmd/run/types.ts:343] [E: packages/opencode/src/cli/cmd/run/types.ts:344] [E: packages/opencode/src/cli/cmd/run/types.ts:345] [E: packages/opencode/src/cli/cmd/run/types.ts:346] [E: packages/opencode/src/cli/cmd/run/types.ts:347] [E: packages/opencode/src/cli/cmd/run/types.ts:348] [E: packages/opencode/src/cli/cmd/run/types.ts:349] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:190] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:204] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:737] [I]
+1. **输入与附件准备（`run.ts`）**：
+   - 校验 `--fork` 必须搭配 `--continue` 或 `--session`；`--worktree` 不能与 `--continue`/`--session` 组合 [E: packages/cli/src/run/run.ts:55]。
+   - 有消息位置参数且 `stdin` 非 TTY 时，用 `readStdinIfReady(PIPED_INPUT_GRACE_MS, signal)`（`1000ms`）探测管道数据，避免子进程继承了静默开放的 `stdin` 导致永久挂起；无消息参数时则完整 `readStdin(signal)` [E: packages/cli/src/run/run.ts:60]。
+   - 附件使用 `O_RDONLY | O_NONBLOCK` 打开以防 FIFO 阻塞，拒绝目录、特殊文件和超过 `10 MiB`（`10 * 1024 * 1024`）的文件；纯文本包裹为 `<file name="...">...</file>` 内联，图片/PDF/二进制转为 `data:<mime>;base64,...` 附件 [E: packages/cli/src/run/run.ts:51] [E: packages/cli/src/run/run.ts:163]。
+   - 构造客户端时强制传入 `noTimeoutFetch`，防止 Bun 默认 5 分钟请求超时切断长会话 SSE 流 [E: packages/cli/src/run/run.ts:81]。
+   - `--archived` 会在首条 prompt 入队**之前**设置，避免本次一次性运行以 working/finished 状态打扰 inbox [E: packages/cli/src/run/run.ts:125]。
+2. **核心状态机（`noninteractive.ts`）**：`admitting → running → settling → waiting for this prompt's jobs → done`；任一状态收到 `SIGINT`/`SIGTERM` 转入 `cancelling → done` [E: packages/cli/src/run/noninteractive.ts:59]。
+   - **归属与审批**：通过 `ownsSession()` 递归检查 `parentID` 仅响应本会话树内的 `permission.asked` 与 `form.created`；`--auto` 仅自动批准 `metadata.required !== true` 的权限请求，其余自动拒绝并附反馈文本；`question` 表单自动取消并提示模型合理假设继续，其它表单取消后记录失败 [E: packages/cli/src/run/noninteractive.ts:90]。`"global"` MCP elicitation 仅在 `standalone` 模式且目录匹配时由本 run 取消 [E: packages/cli/src/run/noninteractive.ts:123]。
+   - **后台任务等待**：`background()` 过滤 `job.time.started >= since` 且排除 `persistent: true` 的 shell（但在 `finally` 里由 `stopPersistentShells()` 主动取消本 run 残留的持久 shell），再依次检查 `experimental.job.list` → `session.inbox.list` → `session.active`；未触发唤醒的剩余 inbox 项最多宽限 `INBOX_GRACE_MS = 2_000` [E: packages/cli/src/run/noninteractive.ts:56] [E: packages/cli/src/run/noninteractive.ts:192]。
+   - **收敛与退出码**：运行结束后先用 `reconcile(settled.messages)` 补打漏掉的流式事件，再由 `finalError()` 判定退出码：仅检查本次 prompt 之后的第一个 `idle` marker（若等待过后台任务则检查其全部唤醒 outcome）[E: packages/cli/src/run/noninteractive.ts:343] [E: packages/cli/src/run/noninteractive.ts:622]。
+   - **取消阶段**：`cancelling` 会持续监听新启动的 `session.execution.started` 并立即 interrupt，同时取消未 promoted 的 inbox 项、shell、subagent 与 codemode job；图片/视频任务因 API 不支持取消而不阻塞退出 [E: packages/cli/src/run/noninteractive.ts:288]。
+3. **JSON 与默认输出**：`--format json` 向 `stdout` 按行发射 `step_start`、`step_finish`、`text`、`reasoning`、`tool_use`、`retry`、`background_wait`、`error` 事件；默认模式通过 `UI.println` 输出至 `stderr`（非 TTY 正文文本除外，写往 `stdout`）[E: packages/cli/src/run/ui.ts:10] [E: packages/cli/src/run/noninteractive.ts:435] [E: packages/cli/src/run/noninteractive.ts:496]。
 
-## Lifecycle
+### B. `opencode mini`（scrollback 交互底栏）
 
-`createRuntimeLifecycle()` 创建 OpenTUI `CliRenderer`，配置 targetFps 30/maxFps 60、useMouse false、exitOnCtrlC false、screenMode `split-footer`、footerHeight 4、externalOutputMode `capture-stdout`、console disabled、clearOnShutdown false。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:176] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:181] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:183] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:184] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:185] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:188] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:190] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:191] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:192] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:193] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:194]
-
-Lifecycle 解析 run theme、设置 renderer background、创建 OpenTUI default keymap 并注册 opencode keymap，然后写 entry splash 到 scrollback，再构造 `RunFooter`。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:196] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:197] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:198] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:199] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:215] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:232]
-
-SIGINT handler 调 `footer.requestExit()`；打开 external editor 时临时 detach SIGINT，并在 editor 返回后 attach 回来。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:282] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:290] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:264] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:275]
-
-关闭顺序是 footer idle、可选 exit splash、`footer.close()`、footer idle、`footer.destroy()`、unregister keymap、shutdown renderer、必要时写 newline、cleanup stdin。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:320] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:322] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:338] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:341] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:342] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:343] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:344] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:345] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:347] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:349]
-
-## Orchestrator
-
-`runInteractiveRuntime()` 先启动 TUI config promise，随后等待 `input.boot()`；boot 完成后启动 model/session/saved-variant tasks，并用 config/session/savedVariant 构造 state。files 只在第一轮 prompt include，之后 `includeFiles = false`。[E: packages/opencode/src/cli/cmd/run/runtime.ts:181] [E: packages/opencode/src/cli/cmd/run/runtime.ts:184] [E: packages/opencode/src/cli/cmd/run/runtime.ts:185] [E: packages/opencode/src/cli/cmd/run/runtime.ts:186] [E: packages/opencode/src/cli/cmd/run/runtime.ts:187] [E: packages/opencode/src/cli/cmd/run/runtime.ts:195] [E: packages/opencode/src/cli/cmd/run/runtime.ts:196] [E: packages/opencode/src/cli/cmd/run/runtime.ts:197] [E: packages/opencode/src/cli/cmd/run/runtime.ts:537] [E: packages/opencode/src/cli/cmd/run/runtime.ts:667]
-
-创建 lifecycle 时传入 permission/question reply handlers、model/variant callbacks、interrupt/background/subagent callbacks；interrupt 调 SDK `session.abort`，background 调 `experimental.session.background`。[E: packages/opencode/src/cli/cmd/run/runtime.ts:228] [E: packages/opencode/src/cli/cmd/run/runtime.ts:247] [E: packages/opencode/src/cli/cmd/run/runtime.ts:255] [E: packages/opencode/src/cli/cmd/run/runtime.ts:269] [E: packages/opencode/src/cli/cmd/run/runtime.ts:284] [E: packages/opencode/src/cli/cmd/run/runtime.ts:318] [E: packages/opencode/src/cli/cmd/run/runtime.ts:340] [E: packages/opencode/src/cli/cmd/run/runtime.ts:347] [E: packages/opencode/src/cli/cmd/run/runtime.ts:355] [E: packages/opencode/src/cli/cmd/run/runtime.ts:357] [E: packages/opencode/src/cli/cmd/run/runtime.ts:359]
-
-`loadCatalog()` 在 footer idle 后并发加载 agents、experimental resources、commands，并发 `catalog` event 给 footer。[E: packages/opencode/src/cli/cmd/run/runtime.ts:371] [E: packages/opencode/src/cli/cmd/run/runtime.ts:376] [E: packages/opencode/src/cli/cmd/run/runtime.ts:381] [E: packages/opencode/src/cli/cmd/run/runtime.ts:385] [E: packages/opencode/src/cli/cmd/run/runtime.ts:394] [E: packages/opencode/src/cli/cmd/run/runtime.ts:402] [E: packages/opencode/src/cli/cmd/run/runtime.ts:403] [E: packages/opencode/src/cli/cmd/run/runtime.ts:404]
-
-stream transport handle 懒创建：模块 import promise 在 `streamTask` 处预先创建或由 deps 注入，`ensureStream()` 首次调用时先 ensure session，再 await 该 import promise，调用 `createSessionTransport({ sdk, directory, sessionID, thinking, replay, replayLimit, limits, providers, footer, trace })`，并把 `selectSubagent` 代理到 transport handle。[E: packages/opencode/src/cli/cmd/run/runtime.ts:456] [E: packages/opencode/src/cli/cmd/run/runtime.ts:457] [E: packages/opencode/src/cli/cmd/run/runtime.ts:465] [E: packages/opencode/src/cli/cmd/run/runtime.ts:470] [E: packages/opencode/src/cli/cmd/run/runtime.ts:475] [E: packages/opencode/src/cli/cmd/run/runtime.ts:492]
-
-Resize handler 250ms debounce；如果 replay 开启且 stream 已创建，会 reset split-footer scrollback 并 replay session/local rows。[E: packages/opencode/src/cli/cmd/run/runtime.ts:155] [E: packages/opencode/src/cli/cmd/run/runtime.ts:504] [E: packages/opencode/src/cli/cmd/run/runtime.ts:510] [E: packages/opencode/src/cli/cmd/run/runtime.ts:517] [E: packages/opencode/src/cli/cmd/run/runtime.ts:521] [E: packages/opencode/src/cli/cmd/run/runtime.ts:526]
-
-## Prompt queue
-
-`runPromptQueue()` 维护 `queue`、`queued`、`active`、abort ctrl、closed；它订阅 footer prompt/close/queued remove，直到 footer close 且 in-flight work 完成。[E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:59] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:62] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:317] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:320] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:323]
-
-drain 是串行 loop：每次 shift 一个 prompt，处理 `/new`，给普通 prompt 分配 MessageID，发 `turn.send`，等待 footer idle，写 user commit，再运行 `input.run(sent, signal)`，完成后发 duration/idle。[E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:113] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:120] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:129] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:165] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:174] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:190] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:195] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:212] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:231] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:251] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:253] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:254] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:257] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:258] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:259]
-
-`submit()` 拒绝空 prompt，`/exit`/`/quit` 关闭 footer；如果普通 prompt 在普通 active turn 后面排队，它会生成 local queued prompt，让 footer 可编辑/移除直到轮到该 turn。[E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:268] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:273] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:278] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:287] [E: packages/opencode/src/cli/cmd/run/runtime.queue.ts:293]
-
-## Stream transport 与 footer
-
-`stream.transport.ts` 建立 long-lived `sdk.global.event({ signal })` subscription；`globalPayloadEvent()` 会丢弃 `payload.type === "sync"`，只处理真正 session events。[E: packages/opencode/src/cli/cmd/run/stream.transport.ts:184] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:190] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:426] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:429]
-
-Transport state 保存 session data、subagent data、wait deferred、tick、footerView、blocker order、selectedSubagent；`pickView()` 通过 `pickBlockerView()` 选择 permission/question/prompt view，`composeFooter()` 把 footer patch、subagent state、view change 合成 `FooterOutput`。[E: packages/opencode/src/cli/cmd/run/stream.transport.ts:114] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:115] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:116] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:117] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:118] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:120] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:121] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:122] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:123] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:304] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:305] [E: packages/opencode/src/cli/cmd/run/session-data.ts:219] [E: packages/opencode/src/cli/cmd/run/session-data.ts:221] [E: packages/opencode/src/cli/cmd/run/session-data.ts:225] [E: packages/opencode/src/cli/cmd/run/session-data.ts:228] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:311] [E: packages/opencode/src/cli/cmd/run/stream.transport.ts:333]
-
-`RunFooter` 构造时创建 Solid signals/stores、`RunScrollbackStream`、renderer DESTROY/PALETTE/THEME_MODE handlers、SIGUSR2 handler，并通过 OpenTUI Solid `render()` 渲染 `RunFooterView`。[E: packages/opencode/src/cli/cmd/run/footer.ts:167] [E: packages/opencode/src/cli/cmd/run/footer.ts:239] [E: packages/opencode/src/cli/cmd/run/footer.ts:280] [E: packages/opencode/src/cli/cmd/run/footer.ts:292] [E: packages/opencode/src/cli/cmd/run/footer.ts:294] [E: packages/opencode/src/cli/cmd/run/footer.ts:295] [E: packages/opencode/src/cli/cmd/run/footer.ts:296] [E: packages/opencode/src/cli/cmd/run/footer.ts:298] [E: packages/opencode/src/cli/cmd/run/footer.ts:301] [E: packages/opencode/src/cli/cmd/run/footer.ts:306]
-
-`RunFooter.event()` 对 catalog/models/variants/queued prompts 更新 signals；对 turn/stream patches 合并 `FooterState`；running -> idle 时 flush 并 complete scrollback；`turn.duration` 会写 turn summary。[E: packages/opencode/src/cli/cmd/run/footer.ts:390] [E: packages/opencode/src/cli/cmd/run/footer.ts:396] [E: packages/opencode/src/cli/cmd/run/footer.ts:408] [E: packages/opencode/src/cli/cmd/run/footer.ts:421] [E: packages/opencode/src/cli/cmd/run/footer.ts:430] [E: packages/opencode/src/cli/cmd/run/footer.ts:440] [E: packages/opencode/src/cli/cmd/run/footer.ts:449] [E: packages/opencode/src/cli/cmd/run/footer.ts:477] [E: packages/opencode/src/cli/cmd/run/footer.ts:486] [E: packages/opencode/src/cli/cmd/run/footer.ts:506] [E: packages/opencode/src/cli/cmd/run/footer.ts:508] [E: packages/opencode/src/cli/cmd/run/footer.ts:509] [E: packages/opencode/src/cli/cmd/run/footer.ts:510]
-
-## Scrollback streaming
-
-`RunScrollbackStream` 用 retained `ScrollbackSurface` 处理可 streaming 的 text/code/markdown entry；非 streaming 或 structured body 走 `renderer.writeToScrollback(entryWriter(...))`，因此 static entries 不使用 retained active entry。[E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:85] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:149] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:150] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:154] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:164] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:175] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:372] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:376] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:392] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:393]
-
-`flushActive()` 对 text/code 只提交稳定 rows，对 markdown 使用 `_stableBlockCount` 提交稳定 block；done 时提交全部并可带 trailingNewline。[E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:231] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:240] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:254] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:264] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:282] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:287] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:298]
-
-`append(commit)` 会按 sameEntryGroup 决定是否结束 active entry；summary 写 turn summary writer；可 streaming 的 text/code/markdown 走 retained active entry，非 streaming 或 structured body 直接 `renderer.writeToScrollback(entryWriter(...))`。[E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:348] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:354] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:372] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:376] [E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:392]
-
-## Entry points
-
-`runInteractiveLocalMode()` 创建 `createOpencodeClient({ baseUrl: "http://opencode.internal", fetch, directory })`，用于 local in-process server fetch，无需 external HTTP server。[E: packages/opencode/src/cli/cmd/run/runtime.ts:735] [E: packages/opencode/src/cli/cmd/run/runtime.ts:736] [E: packages/opencode/src/cli/cmd/run/runtime.ts:737] [E: packages/opencode/src/cli/cmd/run/runtime.ts:738] [E: packages/opencode/src/cli/cmd/run/runtime.ts:739] `runInteractiveMode()` 则使用 caller-provided SDK client，适用于 attach mode。[E: packages/opencode/src/cli/cmd/run/runtime.ts:787] [E: packages/opencode/src/cli/cmd/run/runtime.ts:800] [E: packages/opencode/src/cli/cmd/run/runtime.ts:801]
+1. **终端与输入校验**：`validateMiniTerminal()` 要求 `stdout.isTTY`；`--replay-limit` 必须是正整数；`--fork` 必须搭配 `--continue` 或 `--session` [E: packages/cli/src/mini.ts:185]。
+2. **控制终端恢复（`mini-host.ts`）**：若 `stdin` 非 TTY（如 `echo "fix it" | opencode mini`），`resolveInteractiveStdin()` 打开 `/dev/tty`（Windows 为 `CONIN$`）作为交互键盘输入流，并用 `usingInteractiveStdin()` 在退出时确保销毁；同时将管道内容与 `--prompt` 合并作为 `initialInput` [E: packages/cli/src/mini-host.ts:92] [E: packages/cli/src/mini.ts:38]。
+3. **宿主能力注入**：`createMiniHost()` 装配 `terminal.stdin`、`stdout.write`、`files.readText`、懒加载 `@opencode/tui/editor` 的 `editor.open`、`SIGINT`/`SIGUSR2` 订阅、基于 `model.json` 的 variant 偏好仓库、TTFD 计时开关（`OPENCODE_SHOW_TTFD`）以及写入 `<log>/direct/<stamp>-<pid>.jsonl` 与 `latest.json` 的诊断 trace（`OPENCODE_DIRECT_TRACE`）[E: packages/cli/src/mini-host.ts:46] [E: packages/cli/src/mini-host.ts:129]。
+4. **目标解析与重连**：`resolveMiniTarget()` 在遇到 `ClientError.reason === "Transport"` 且存在 `reconnect` 时每 `250ms` 重试重连并替换 `sdk` [E: packages/cli/src/mini.ts:160]。
+5. **先绘后连**：`runInteractiveDeferredMode()` 先渲染底栏外壳再异步解析目标会话、TUI 配置、模型信息与历史，并懒启动 `createSessionTransport()` 订阅 SSE 事件，保持对话输出流式滚入终端 scrollback [E: packages/tui/src/mini/runtime.ts:1088] [E: packages/tui/src/mini/runtime.ts:1088]。
 
 ## 设计动机与权衡
 
-这套 runtime 与 full TUI 分离，是因为 `opencode run --interactive` 要保留 shell-style stdout scrollback：renderer 使用 `screenMode: "split-footer"` 与 `externalOutputMode: "capture-stdout"`，`RunFooter` 单独拥有 footer signals 与 append queue；“full-screen route tree 不能直接替代 split-footer scrollback”是架构推断。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:190] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:192] [E: packages/opencode/src/cli/cmd/run/footer.ts:167] [E: packages/opencode/src/cli/cmd/run/footer.ts:174] [E: packages/opencode/src/cli/cmd/run/footer.ts:175] [E: packages/opencode/src/cli/cmd/run/footer.ts:176] [E: packages/opencode/src/cli/cmd/run/footer.ts:197] [E: packages/opencode/src/cli/cmd/run/footer.ts:199] [E: packages/opencode/src/cli/cmd/run/footer.ts:292] [I]
+- **无全屏备用屏占用**：`mini` 把历史消息直接写入主屏幕 scrollback，用户可沿用终端原生搜索、选中和滚动习惯，只把输入区与状态提示固定在底部 footer（`packages/tui/src/mini/footer.*.tsx`）。
+- **流式 + 投影双保险**：`noninteractive.ts` 允许 SSE 事件与会话终态竞态到达，在结束时用 `projectedMessages()`（每页 `200` 条倒序翻页直到找到本次 `messageID`）执行 `reconcile()`，保证不会漏打最后几句输出 [E: packages/cli/src/run/noninteractive.ts:375] [E: packages/cli/src/run/noninteractive.ts:622]。
 
 ## Gotcha
 
-- `run --interactive` 会复用 `@opencode-ai/tui` 的 keymap、editor、config types 等组件；它不是 `packages/tui/src/app.tsx` 的 full-screen app 这一点来自本节点 source 的独立 runtime/lifecycle/footer 实现。[E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:15] [E: packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts:16] [E: packages/opencode/src/cli/cmd/run/types.ts:15] [E: packages/opencode/src/cli/cmd/run/footer.ts:32] [I]
-- OpenTUI retained scrollback/MarkdownRenderable internal fields such as `_stableBlockCount` 来自 external dependency；opencode 源码只能证明它们被读取并作为稳定 block 提交依据。[E: packages/opencode/src/cli/cmd/run/scrollback.surface.ts:287] [U]
+- `opencode run` 的 `UI.println()` 默认把工具标题与错误信息写入 `stderr`，而 `text` 事件在非 TTY 环境下直接 `process.stdout.write`；脚本解析纯文本输出时需留意两者分流 [E: packages/cli/src/run/ui.ts:10] [E: packages/cli/src/run/noninteractive.ts:439]。
+- `opencode run` 若检测到目标服务端较旧、`/experimental/job/list` 返回无 JSON 体的 404（`UnsupportedContentType`），会将其视为“无后台任务”并平滑退化 [E: packages/cli/src/run/noninteractive.ts:201]。
+- `packages/cli/src/run/run.ts` 使用 `O_NONBLOCK` 防止 FIFO 阻塞，并把 `prepareFile()` 的 `text/plain` 判别限定为无 NUL 字节、控制字符占比不超过 `0.3` 且 UTF-8 往返无损的文件 [E: packages/cli/src/run/run.ts:197]。
 
 ## Sources
 
-- `packages/opencode/src/cli/cmd/run/runtime.ts`
-- `packages/opencode/src/cli/cmd/run/runtime.lifecycle.ts`
-- `packages/opencode/src/cli/cmd/run/runtime.queue.ts`
-- `packages/opencode/src/cli/cmd/run/stream.transport.ts`
-- `packages/opencode/src/cli/cmd/run/session-data.ts`
-- `packages/opencode/src/cli/cmd/run/footer.ts`
-- `packages/opencode/src/cli/cmd/run/scrollback.surface.ts`
-- `packages/opencode/src/cli/cmd/run/types.ts`
+- `packages/cli/src/commands/handlers/run.ts`
+- `packages/cli/src/run/run.ts`
+- `packages/cli/src/run/noninteractive.ts`
+- `packages/cli/src/run/ui.ts`
+- `packages/cli/src/commands/handlers/mini.ts`
+- `packages/cli/src/mini.ts`
+- `packages/cli/src/mini-host.ts`
+- `packages/tui/src/mini/index.ts`
+- `packages/tui/src/mini/runtime.ts`
+- `packages/tui/src/mini/stream-v2.transport.ts`
 
 ## 相关
 
-- `tui.runtime-hosting`：full TUI `$0` host/worker runtime。
-- `tui.prompt`：full-screen Prompt 的 session create/prompt submit 路径。
-- `tui.keybindings`：run footer 复用 opencode keymap layer。
+- [tui.architecture](./architecture.md)
+- [tui.runtime-hosting](./runtime-hosting.md)
+- [cli.run](../../surface/cli/run.md)
+- [cli.commands](../../surface/cli/commands.md)
+- [spine.cli-to-session](../../spine/cli-to-session.md)
+- [execution.permissions-v2](../execution/permissions-v2.md)
+- [ref.events](../../reference/events.md)

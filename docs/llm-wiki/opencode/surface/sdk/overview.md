@@ -1,79 +1,137 @@
 ---
 id: sdk.overview
-title: TypeScript SDK 总览
+title: SDK、Client 与 HttpApi Codegen 总览
 kind: surface
 tier: T1
-v: shared
-source: [packages/sdk/js/src/index.ts, packages/sdk/js/src/client.ts, packages/sdk/js/src/server.ts, packages/sdk/js/src/v2/index.ts, packages/sdk/js/src/v2/client.ts, packages/sdk/js/src/v2/server.ts, packages/sdk/js/script/build.ts, packages/sdk/js/package.json]
-symbols: [createOpencodeClient, createOpencodeServer, createOpencode, OpencodeClient]
-related: [sdk.surface, server-api.overview]
+v: v2
+source:
+  - packages/sdk/package.json
+  - packages/sdk/src/index.ts
+  - packages/sdk/src/opencode.ts
+  - packages/sdk/src/tool.ts
+  - packages/sdk/src/workerd.ts
+  - packages/sdk/src/contracts.ts
+  - packages/sdk/src/effect/index.ts
+  - packages/sdk/src/effect/opencode.ts
+  - packages/sdk/src/effect/tool.ts
+  - packages/sdk/src/effect/workerd.ts
+  - packages/sdk/src/environment/index.ts
+  - packages/sdk/src/environment/effect.ts
+  - packages/client/package.json
+  - packages/client/src/promise/index.ts
+  - packages/client/src/promise/client.ts
+  - packages/client/src/effect/index.ts
+  - packages/client/src/effect/client.ts
+  - packages/client/src/solid/index.ts
+  - packages/protocol/src/client.ts
+  - packages/httpapi-codegen/src/index.ts
+symbols:
+  - OpenCode
+  - OpenCodeWorkerd
+  - ClientApi
+  - clientNamespace
+  - deprecatedClientPaths
+  - promiseOmitEndpoints
+  - effectOmitEndpoints
+  - compile
+related:
+  - sdk.surface
+  - server-api.overview
+  - server-api.v2-routes
+  - server.embedded-public-api
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> TypeScript SDK 有两个入口：`@opencode-ai/sdk` 是旧/小 legacy SDK；`@opencode-ai/sdk/v2` 是当前全量 SDK，包含 legacy namespaces 与 `.v2.*` `/api/*` namespace。
+# SDK、Client 与 HttpApi Codegen 总览
+
+> OpenCode 2.x 的程序化接入层由三部分组成：`@opencode/httpapi-codegen` 将 `@opencode/protocol` 的 `ClientApi` 编译为强类型客户端（含 Promise、Effect 及 Rust `cli-rs` 产物）；`@opencode/client` 提供网络客户端（`.`/`./promise`、`./effect`、`./solid`、`./service`、`./mcp` 等子路径，并复用 `SharedEvents` 与 `RpcClient`）；`@opencode/sdk` 则通过进程内 Fetch 嵌入完整 Core 运行时，并额外暴露 `./workerd`（Cloudflare Durable Object）与 `./environment` 远程执行驱动。
 
 ## 能回答的问题
 
-- `@opencode-ai/sdk` 与 `@opencode-ai/sdk/v2` 分别从哪些源码入口 export？
-- SDK client wrapper 为什么把 `x-opencode-directory` 和 `x-opencode-workspace` 改写成 query 参数？
-- 哪套 generated SDK 会被 `script/build.ts` 重新生成？
-- `createOpencode()` 如何启动本地 opencode server 并返回 client/server？
-- V2 SDK 为什么同时有 legacy routes 和 `.v2.*` routes？
+- `@opencode/sdk`、`@opencode/client` 与 `@opencode/httpapi-codegen` 三者的职责边界和依赖方向是什么？
+- 为什么实验性路由在生成客户端中被自动嵌套到 `client.experimental.*` 命名空间下？
+- `@opencode/client` 的 Promise 与 Effect 客户端各自省略了哪些协议端点？原因是什么？
+- `@opencode/sdk` 的标准进程内入口与 `workerd` Durable Object 入口有何差异？
 
-## V1 legacy SDK
+## 1. 三包职责与生成流水线
 
-`packages/sdk/js/package.json` 的 package name 是 `@opencode-ai/sdk`，根 export `"."` 指向 `./src/index.ts`，`./client` 指向 `./src/client.ts`，`./server` 指向 `./src/server.ts`。[E: packages/sdk/js/package.json:3][E: packages/sdk/js/package.json:13][E: packages/sdk/js/package.json:14][E: packages/sdk/js/package.json:15] `src/index.ts` re-export client/server，并提供 `createOpencode(options)`：它先 `createOpencodeServer(options)`，再用 server url 创建 client，最后返回 `{ client, server }`。[E: packages/sdk/js/src/index.ts:1][E: packages/sdk/js/src/index.ts:2][E: packages/sdk/js/src/index.ts:8][E: packages/sdk/js/src/index.ts:9][E: packages/sdk/js/src/index.ts:13][E: packages/sdk/js/src/index.ts:17]
+```mermaid
+flowchart LR
+  P["@opencode/protocol\n(ClientApi / 213 endpoints)"] --> CG["@opencode/httpapi-codegen\n(compile + emit*)"]
+  CG --> CP["@opencode/client/promise\n(208 canonical methods)"]
+  CG --> CE["@opencode/client/effect\n(203 canonical methods)"]
+  CG --> RS["packages/cli-rs\n(generated Rust api/types)"]
+  CP --> CS["@opencode/client/solid\n(createData / connection / pty)"]
+  CP --> SP["@opencode/sdk\n(in-process fetch + plugin)"]
+  CE --> SE["@opencode/sdk/effect\n(Effect + workspace API)"]
+  SP --> SW["@opencode/sdk/workerd\n(Durable Object fetch/alarm/hibernation)"]
+```
 
-`src/client.ts` 引入 `./gen/*` generated client/types/sdk，并用 `error-interceptor` 包装 client error，最后返回 `new OpencodeClient({ client })`。[E: packages/sdk/js/src/client.ts:1][E: packages/sdk/js/src/client.ts:3][E: packages/sdk/js/src/client.ts:5][E: packages/sdk/js/src/client.ts:6][E: packages/sdk/js/src/client.ts:55][E: packages/sdk/js/src/client.ts:56] 如果 caller 没提供 fetch，legacy wrapper 注入一个 Bun-friendly fetch wrapper，把 request timeout 设为 false。[E: packages/sdk/js/src/client.ts:33][E: packages/sdk/js/src/client.ts:34][E: packages/sdk/js/src/client.ts:35][E: packages/sdk/js/src/client.ts:37] 如果 config 有 `directory`，legacy wrapper 写 header `x-opencode-directory`，request interceptor 只对 GET/HEAD request 把该 header 转成 `directory` query，再删掉 header。[E: packages/sdk/js/src/client.ts:17][E: packages/sdk/js/src/client.ts:18][E: packages/sdk/js/src/client.ts:20][E: packages/sdk/js/src/client.ts:24][E: packages/sdk/js/src/client.ts:28][E: packages/sdk/js/src/client.ts:46]
+- **`@opencode/httpapi-codegen`**：导出 `compile(api, options)`，通过 `HttpApi.reflect` 遍历每个端点并校验单一 success/payload schema、`requiredForClient` 中间件与命名空间合法性，随后由 `emitPromise` / `emitEffectImported` / `emitEffectShape` 输出客户端代码与 `.httpapi-codegen.json` 清单 [E: packages/httpapi-codegen/src/index.ts:116]。
+- **`@opencode/protocol/src/client.ts`**：定义 `ClientApi`（使用客户端侧 `LocationMiddleware` 与 `SessionLocationMiddleware` 占位类型，不依赖 Core/Server），并声明三张关键映射表 [E: packages/protocol/src/client.ts:28]：
+  - `groupNames`：把 33 个 `server.*` group ID 映射为简洁的客户端属性名（例如 `server.fs` → `file`） [E: packages/protocol/src/client.ts:36]。
+  - `clientNamespace`：按 URL 前缀判定（`path === "/api/experimental"` 或以 `"/api/experimental/"` 开头），将实验端点统一嵌套进 `client.experimental.*` [E: packages/protocol/src/client.ts:75]。
+  - `deprecatedClientPaths`：冻结的 **26** 条历史顶层别名，保证旧调用方迁移前继续可用 [E: packages/protocol/src/client.ts:80]。
+- **代码生成校验**：`packages/client/package.json` 的 `generate` 脚本同时运行 TS 客户端生成和 `../cli-rs` 的 `generate:api`，`check:generated` 通过 `git diff --exit-code` 校验两端生成物同步 [E: packages/client/package.json:21]。
 
-Legacy generated `OpencodeClient` 暴露 old V1 namespaces，例如 `global`、`project`、`pty`、`config`、`tool`、`instance`、`path`、`vcs`、`session`、`command`、`provider`、`find`、`file`、`app`、`mcp`、`lsp`、`formatter`、`tui`、`auth` 和 `event`。[E: packages/sdk/js/src/gen/sdk.gen.ts:1177][E: packages/sdk/js/src/gen/sdk.gen.ts:1196] 旧 generated SDK 还有一个 direct method `postSessionIdPermissionsPermissionId()` 映射 `/session/{id}/permissions/{permissionID}`。[E: packages/sdk/js/src/gen/sdk.gen.ts:1157][E: packages/sdk/js/src/gen/sdk.gen.ts:1161][E: packages/sdk/js/src/gen/sdk.gen.ts:1169]
+## 2. `@opencode/client` 子路径导出
 
-## V2 SDK
+`packages/client/package.json` 暴露 9 个子路径 [E: packages/client/package.json:18]：
 
-`package.json` export `./v2` 指向 `./src/v2/index.ts`，`./v2/client` 指向 `./src/v2/client.ts`，`./v2/server` 指向 `./src/v2/server.ts`，并额外公开 `./v2/gen/client` 与 `./v2/types` generated entrypoints。[E: packages/sdk/js/package.json:16][E: packages/sdk/js/package.json:17][E: packages/sdk/js/package.json:18][E: packages/sdk/js/package.json:19][E: packages/sdk/js/package.json:20] `src/v2/index.ts` 与 legacy root 一样 export client/server 并提供 `createOpencode(options)`；它还 `export * as data from "./data.js"`。[E: packages/sdk/js/src/v2/index.ts:1][E: packages/sdk/js/src/v2/index.ts:2][E: packages/sdk/js/src/v2/index.ts:8][E: packages/sdk/js/src/v2/index.ts:10][E: packages/sdk/js/src/v2/index.ts:15]
+- `.` / `./promise`：默认 Promise 客户端，`OpenCode.make(options)` 在生成的 `raw` 客户端上叠加 `SharedEvents.make`（复用单一 SSE 连接分发事件）与 `makeRpc`（RPC 调用 + 事件协同） [E: packages/client/src/promise/client.ts:10]。
+- `./promise/api`、`./service`：Promise API 类型与服务连接/探测辅助。
+- `./effect`：Effect 客户端，`OpenCode.make(options)` 通过 `CurrentHeaders` `Context.Reference` 为 RPC 注入按次请求头，并在 `SharedEvents` 异步迭代器中用 `EventFailure` 无损保留 Effect `Cause` 里的类型化错误与缺陷 [E: packages/client/src/effect/client.ts:17]。
+- `./effect/api`、`./effect/service`：Effect API 类型与 `Service.headers` 等辅助。
+- `./solid`：SolidJS 响应式状态层，导出 `data`（`createData`）、`connection`（`createClientConnection`）、`pty`（`createPersistentPtyClient`）、`retention`（`createSessionRetention`）和 `usage`（`lastAssistantWithUsage`） [E: packages/client/src/solid/index.ts:1]。
+- `./mcp`：MCP 客户端辅助入口。
 
-`src/v2/client.ts` 使用 `./gen/*` 的 current generated SDK。它导出 V2 types，并把 `FileSystemEntry` 重新命名为 `LocationFileSystemEntry` 供 callers 使用。[E: packages/sdk/js/src/v2/client.ts:1][E: packages/sdk/js/src/v2/client.ts:2][E: packages/sdk/js/src/v2/client.ts:4][E: packages/sdk/js/src/v2/client.ts:6] V2 wrapper 接受 `directory` 与 `experimental_workspaceID`，分别写入 `x-opencode-directory` 与 `x-opencode-workspace` headers。[E: packages/sdk/js/src/v2/client.ts:50][E: packages/sdk/js/src/v2/client.ts:63][E: packages/sdk/js/src/v2/client.ts:66][E: packages/sdk/js/src/v2/client.ts:70][E: packages/sdk/js/src/v2/client.ts:73]
+## 3. `@opencode/sdk` 子路径导出
 
-V2 request interceptor 对 GET/HEAD request 做 context rewrite。普通 legacy path 只补 `directory`/`workspace` query；`/api/*` path 会同时尝试补 `directory`/`workspace` 和 nested `location[directory]`/`location[workspace]` query，以适配 V2 location object 参数。[E: packages/sdk/js/src/v2/client.ts:18][E: packages/sdk/js/src/v2/client.ts:19][E: packages/sdk/js/src/v2/client.ts:24][E: packages/sdk/js/src/v2/client.ts:34][E: packages/sdk/js/src/v2/client.ts:36] V2 wrapper 额外拦截 `content-type: text/html` response，抛出 “server version unsupported” 类错误，避免 SDK consumer 把 UI fallback HTML 当 API response。[E: packages/sdk/js/src/v2/client.ts:84][E: packages/sdk/js/src/v2/client.ts:85][E: packages/sdk/js/src/v2/client.ts:87]
+`packages/sdk/package.json` 暴露 6 个子路径 [E: packages/sdk/package.json:12]：
 
-V2 generated `OpencodeClient` 有 legacy namespaces，也有 `v2` getter；`V2` class 下面挂 `health/location/agent/session/model/provider/integration/credential/permission/fs/command/skill/event/pty/question/reference/projectCopy` namespaces，对应 `/api/*` 与 experimental project-copy routes。[E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7077][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7216][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:6990][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:6992][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7007][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7072]
-
-## Generation
-
-`script/build.ts` 生成过程先在 `packages/opencode` 下运行 `bun dev generate > openapi.json`，然后调用 `@hey-api/openapi-ts` 的 `createClient()`，输出路径固定为 `./src/v2/gen` 且 `clean: true`。[E: packages/sdk/js/script/build.ts:12][E: packages/sdk/js/script/build.ts:14][E: packages/sdk/js/script/build.ts:47][E: packages/sdk/js/script/build.ts:50][E: packages/sdk/js/script/build.ts:52] 这意味着当前 build script 重新生成的是 `src/v2/gen`，不是旧 `src/gen`；旧 `src/gen` 只在后续 prettier 步骤里被格式化。[E: packages/sdk/js/script/build.ts:115][I]
-
-The generator config uses `@hey-api/typescript`、`@hey-api/sdk` with `instance: "OpencodeClient"` and `paramsStructure: "flat"`、以及 `@hey-api/client-fetch` baseUrl `http://localhost:4096`。[E: packages/sdk/js/script/build.ts:56][E: packages/sdk/js/script/build.ts:60][E: packages/sdk/js/script/build.ts:61][E: packages/sdk/js/script/build.ts:64][E: packages/sdk/js/script/build.ts:67][E: packages/sdk/js/script/build.ts:69] Build script patches generated history query types from string to number in both `types.gen.ts` and `sdk.gen.ts`。[E: packages/sdk/js/script/build.ts:74][E: packages/sdk/js/script/build.ts:79][E: packages/sdk/js/script/build.ts:85][E: packages/sdk/js/script/build.ts:87][E: packages/sdk/js/script/build.ts:89][E: packages/sdk/js/script/build.ts:95] Build script also patches a `@hey-api/openapi-ts` SSE type bug in `src/v2/gen/client/types.gen.ts` by removing the erroneous `TError` generic from `ServerSentEventsResult`.[E: packages/sdk/js/script/build.ts:103][E: packages/sdk/js/script/build.ts:107][E: packages/sdk/js/script/build.ts:113]
-
-## Server launcher
-
-Both legacy and V2 server wrappers spawn the `opencode` binary with `serve --hostname=... --port=...` and pass config via `OPENCODE_CONFIG_CONTENT` environment variable。[E: packages/sdk/js/src/server.ts:32][E: packages/sdk/js/src/server.ts:35][E: packages/sdk/js/src/server.ts:38][E: packages/sdk/js/src/v2/server.ts:32][E: packages/sdk/js/src/v2/server.ts:35][E: packages/sdk/js/src/v2/server.ts:38] They wait for stdout line starting with `opencode server listening`, parse the URL, and return `{ url, close() }`.[E: packages/sdk/js/src/server.ts:51][E: packages/sdk/js/src/server.ts:56][E: packages/sdk/js/src/server.ts:57][E: packages/sdk/js/src/server.ts:93][E: packages/sdk/js/src/v2/server.ts:51][E: packages/sdk/js/src/v2/server.ts:93]
-
-## V1/V2 对照
-
-| 维度 | `@opencode-ai/sdk` | `@opencode-ai/sdk/v2` |
+| 子路径 | 核心导出 | 说明 |
 |---|---|---|
-| export path | `"." -> ./src/index.ts`。[E: packages/sdk/js/package.json:13] | `"./v2" -> ./src/v2/index.ts`。[E: packages/sdk/js/package.json:16] |
-| generated dir | `src/gen` legacy generated SDK imported by `src/client.ts`。[E: packages/sdk/js/src/client.ts:3][E: packages/sdk/js/src/client.ts:5] | `src/v2/gen` current generated SDK imported by `src/v2/client.ts`。[E: packages/sdk/js/src/v2/client.ts:4][E: packages/sdk/js/src/v2/client.ts:6] |
-| context rewrite | GET/HEAD `x-opencode-directory` -> `directory`。[E: packages/sdk/js/src/client.ts:17][E: packages/sdk/js/src/client.ts:24] | GET/HEAD `x-opencode-directory`/`x-opencode-workspace` -> top-level query and `/api/*` location query。[E: packages/sdk/js/src/v2/client.ts:24][E: packages/sdk/js/src/v2/client.ts:34] |
-| surface | Legacy V1 namespaces only plus one direct permission method。[E: packages/sdk/js/src/gen/sdk.gen.ts:1161][E: packages/sdk/js/src/gen/sdk.gen.ts:1177] | Legacy compatibility namespaces plus `.v2.*` native `/api/*` namespaces。[E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7077][E: packages/sdk/js/src/v2/gen/sdk.gen.ts:7216] |
-| regeneration | Not regenerated by current `script/build.ts`; only prettier touches `src/gen`。[E: packages/sdk/js/script/build.ts:115][I] | Regenerated from `bun dev generate` into `src/v2/gen` with clean output。[E: packages/sdk/js/script/build.ts:14][E: packages/sdk/js/script/build.ts:50][E: packages/sdk/js/script/build.ts:52] |
+| `.` | `OpenCode`, `Tool`, `ClientError`, `OpenCodeEvent` 及 `@opencode/schema/*` 契约 | Promise 嵌入式 SDK；`OpenCode.create()` 返回 `OpenCodeClient` 的扩展：`sessions` / `events`（保留已弃用 `session` / `event` 别名）、可同时作函数注册插件的 `plugin`、`close()` 及 `[Symbol.asyncDispose]()` [E: packages/sdk/src/opencode.ts:28] |
+| `./effect` | `OpenCode`, `Tool`, `EnvironmentDriver`, `EnvironmentFiles`, `Identity`, `WorkerClient`, `WorkspaceDriver`, 契约 | Effect 嵌入式 SDK；`sessions.{create,get,move}` 直连进程内 `Session.Interface`，并新增 `workspace.{create,attach,provision,destroy,suspendIdle}` 与 `OpenCode.Service` / `layer` [E: packages/sdk/src/effect/opencode.ts:28] |
+| `./workerd` | `OpenCodeWorkerd` | Cloudflare Durable Object Promise 入口；在 `OpenCode.Interface` 上叠加 WebSocket Hibernation（`webSocketMessage`/`webSocketClose`/`webSocketError`）、`fetch(request)` 与 `alarm()`（挂起空闲远程 workspace） [E: packages/sdk/src/workerd.ts:31] |
+| `./workerd/effect` | `OpenCodeWorkerd`（`create`、`layer`） | Durable Object 的 Effect 版本，`alarm` 为 `Effect.Effect<void>`，保留 `workspaceProviders` 注入 [E: packages/sdk/src/effect/workerd.ts:34] |
+| `./environment` | `WorkspaceProvider`, `EnvironmentDriver`, `WorkerTransport` 及相关类型 | Promise 版远程环境/Worker 传输抽象 [E: packages/sdk/src/environment/index.ts:1] |
+| `./environment/effect` | `WorkspaceProvider`, `EnvironmentDriver`, `EnvironmentFiles`, `WorkerTransport`, `HostIdentity` | Effect 版远程环境/Worker 传输抽象 [E: packages/sdk/src/environment/effect.ts:1] |
+
+## 4. Promise 与 Effect 端点省略差异
+
+- **`promiseOmitEndpoints`（5 项）**：`pty.connect`、`persistentPty.connect`、`mcp.client`、`machine.link`（均为 WebSocket 升级端点）与 `generate.textLegacy` → **213 - 5 = 208** 个规范方法 [E: packages/protocol/src/client.ts:109]。
+- **`effectOmitEndpoints`（10 项）**：在上述 5 项基础上额外省略 `fs.read`、`fs.write`、`media.get`、`artifacts.view`、`skill.file`（二进制/通配流式读写端点） → **213 - 10 = 203** 个规范方法 [E: packages/protocol/src/client.ts:116]。
 
 ## Sources
 
-- packages/sdk/js/package.json
-- packages/sdk/js/src/index.ts
-- packages/sdk/js/src/client.ts
-- packages/sdk/js/src/server.ts
-- packages/sdk/js/src/gen/sdk.gen.ts
-- packages/sdk/js/src/v2/index.ts
-- packages/sdk/js/src/v2/client.ts
-- packages/sdk/js/src/v2/server.ts
-- packages/sdk/js/src/v2/gen/sdk.gen.ts
-- packages/sdk/js/script/build.ts
+- `packages/sdk/package.json`
+- `packages/sdk/src/index.ts`
+- `packages/sdk/src/opencode.ts`
+- `packages/sdk/src/tool.ts`
+- `packages/sdk/src/workerd.ts`
+- `packages/sdk/src/contracts.ts`
+- `packages/sdk/src/effect/index.ts`
+- `packages/sdk/src/effect/opencode.ts`
+- `packages/sdk/src/effect/tool.ts`
+- `packages/sdk/src/effect/workerd.ts`
+- `packages/sdk/src/environment/index.ts`
+- `packages/sdk/src/environment/effect.ts`
+- `packages/client/package.json`
+- `packages/client/src/promise/index.ts`
+- `packages/client/src/promise/client.ts`
+- `packages/client/src/effect/index.ts`
+- `packages/client/src/effect/client.ts`
+- `packages/client/src/solid/index.ts`
+- `packages/client/script/generate.ts`
+- `packages/protocol/src/client.ts`
+- `packages/httpapi-codegen/src/index.ts`
 
 ## 相关
 
-- [SDK method surface](surface.md)
-- [Server API overview](../server-api/overview.md)
+- [SDK 与 Client 方法面目录](surface.md) (`sdk.surface`)
+- [Server HTTP API 总览](../server-api/overview.md) (`server-api.overview`)
+- [V2 HTTP API 路由目录 Part 1](../server-api/v2-routes.md) (`server-api.v2-routes`)
+- [嵌入式 Public API](../../subsystems/server/embedded-public-api.md) (`server.embedded-public-api`)

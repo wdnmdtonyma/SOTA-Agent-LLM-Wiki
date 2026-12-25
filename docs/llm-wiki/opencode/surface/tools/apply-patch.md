@@ -1,130 +1,114 @@
 ---
 id: tool.apply-patch
-title: Apply-Patch 工具(GPT 模型)
+title: Patch 工具（原 Apply Patch）
 kind: tool
 tier: T1
-v: shared
-status: verified
-updated: 7945de2089
-evidence: explicit
+v: v2
 source:
-  - packages/opencode/src/tool/apply_patch.ts
-  - packages/core/src/tool/apply-patch.ts
-related:
-  - execution.patch-v1
-  - execution.patch-v2
-  - ref.patch-format
+  - packages/core/src/tool/plugin/patch.ts
+  - packages/core/src/tool/patch.txt
+  - packages/core/src/tool/patch-grammar.txt
+symbols: [PatchTool]
+related: [subsys.tools.v2, subsys.tools.codemode, tool.edit, tool.write, tool.file-diff, execution.patch-v2, execution.file-access-mutation, execution.permissions-v2, integrations.formatters, ref.patch-format, ref.tool-catalog, ref.permission-actions]
+evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> `apply_patch` 是 GPT patch 模型优先暴露的文本补丁工具；V1 支持 add/update/delete/move，V2 当前支持 add/update/delete 并显式拒绝 move。
+> OpenCode 2.x 中多文件补丁工具的 wire name 为 `patch`，附带 Lark freeform 语法约束，专门面向 GPT-5+ 模型（取代 `edit` 与 `write`），并与两者共享 `edit` 权限动作。
 
 ## 能回答的问题
 
-- V1 什么时候把 `apply_patch` 暴露给模型，什么时候隐藏 `edit/write`。
-- patch grammar 支持哪些 hunk 类型和 move 语义。
-- V2 为什么 parser 能看到 move，但 tool 执行层拒绝 move。
-- 权限审批、external directory、顺序应用和 partial failure 如何处理。
+- `patch` 工具的 wire name、freeform Lark 语法与模型门控规则是什么？
+- 为什么 `patch` 的结构化 `Output` 是空对象 `{}`？
+- 多 hunk 同时修改/删除/重命名同一文件时，`execute()` 如何串联状态与加锁？
+- macOS/Windows 下仅改变文件大小写的 `Move to:` 重命名为何要走 `recased` 特殊路径？
+- `patch` 的权限审批顺序（每 hunk 外目录 vs 批量 `edit`）如何工作？
 
-## 1 Identity
+## 1. Identity
 
-| 维度 | V1 | V2 |
-| --- | --- | --- |
-| wire name | `apply_patch`，由 `Tool.define("apply_patch", ...)` 注册。[E: packages/opencode/src/tool/apply_patch.ts:22] | `apply_patch`，由 `export const name = "apply_patch"` 暴露。[E: packages/core/src/tool/apply-patch.ts:17] |
-| model gating | V1 registry 在 modelID 包含 `gpt-`、不包含 `oss`、不包含 `gpt-4` 时使用 patch path，并只在该条件下暴露 `ApplyPatchTool`。[E: packages/opencode/src/tool/registry.ts:298][E: packages/opencode/src/tool/registry.ts:299] | V2 builtins 包含 `ApplyPatchTool.node`，该 tool layer 内调用 `tools.register`，当前没有同一段 modelID gating。[E: packages/core/src/tool/builtins.ts:35][E: packages/core/src/tool/apply-patch.ts:68] |
-| 与 edit/write 的关系 | V1 usePatch 时隐藏 `edit` 和 `write`，只给模型 patch 工具。[E: packages/opencode/src/tool/registry.ts:299][E: packages/opencode/src/tool/registry.ts:300] | V2 builtins 同时注册 apply_patch、edit、write。[E: packages/core/src/tool/builtins.ts:35][E: packages/core/src/tool/builtins.ts:37][E: packages/core/src/tool/builtins.ts:46] |
-| permission key | V1 申请 permission `"edit"`。[E: packages/opencode/src/tool/apply_patch.ts:207] | V2 用 `Tool.withPermission(..., "edit")` 并显式 assert action `"edit"`。[E: packages/core/src/tool/apply-patch.ts:192][E: packages/core/src/tool/apply-patch.ts:117] |
+| 属性 | 值 |
+|---|---|
+| Wire name | **`patch`**（无 `namespace`） `[E: packages/core/src/tool/plugin/patch.ts:21]` |
+| Plugin ID | `opencode.tool.patch`（导出 `PatchTool.Plugin`，在 `packages/core/src/plugin/internal.ts:241` 装配） `[E: packages/core/src/tool/plugin/patch.ts:52]` |
+| `codemode` 选项 | `full_codemode.enabled === true` 时为 `{ codemode: { pinned: true, description: ... }, permission: "edit" }`；否则为 `{ codemode: false, permission: "edit" }` `[E: packages/core/src/tool/plugin/patch.ts:64]` |
+| `options.permission` | `"edit"`（与 `edit`、`write` 共享） `[E: packages/core/src/tool/plugin/patch.ts:71]` |
+| Freeform 语法 | `freeform: { type: "lark", grammar: GRAMMAR }`，读取自 `packages/core/src/tool/patch-grammar.txt` `[E: packages/core/src/tool/plugin/patch.ts:76]` |
+| 模型门控 | `modelTools()` 仅对 GPT-5+（ID 含 `gpt-` 且排除 `oss` 与 `gpt-4`）保留 `patch` 并隐藏 `edit`/`write`；其余模型隐藏 `patch` `[E: packages/core/src/tool/model-policy.ts:22]` |
 
-## 2 用途定位
+## 2. 用途定位
 
-### V1
+`PatchTool` 解析 `*** Begin Patch ... *** End Patch` 信封格式的多文件操作（`Add File`、`Delete File`、`Update File` 与可选 `Move to:`），把解析和 diff 推导委托给 `@opencode/util/patch`（`Patch.parse` / `Patch.derive` / `Patch.joinBom`）`[E: packages/util/src/patch.ts:49]`，并借助 `fileDiff` 生成审批预览和格式化后的最终 diff。描述文本来自 `packages/core/src/tool/patch.txt`。
 
-V1 `apply_patch` 是当前活跑系统里面向 GPT patch 模型的结构化文件变更工具。它解析 `*** Begin Patch` / `*** End Patch` markers，预计算每个文件的 diff/additions/deletions metadata，申请一次 edit 权限，然后按 `fileChanges` 收集顺序逐个进入 add/update/move/delete switch 分支写文件。[E: packages/opencode/src/patch/index.ts:192][E: packages/opencode/src/patch/index.ts:198][E: packages/opencode/src/tool/apply_patch.ts:194][E: packages/opencode/src/tool/apply_patch.ts:199][E: packages/opencode/src/tool/apply_patch.ts:207][E: packages/opencode/src/tool/apply_patch.ts:220]
+## 3. 输入 Schema 与 Lark 语法
 
-### V2
+`PatchTool.Input` `[E: packages/core/src/tool/plugin/patch.ts:23]`：
 
-V2 `apply_patch` 是 core 内核的 typed patch tool。description 明确限定 add/update/delete，说明路径会先 resolve/approve，然后 sequential apply；moves 和 atomic rollback unsupported。[E: packages/core/src/tool/apply-patch.ts:72]
+| 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
+|---|---|---|---|---|---|
+| `patchText` | `string` | 是 | — | 运行时要求非空且至少解析出 1 个 hunk | 完整补丁文本 |
 
-## 3 输入 schema 表
+`patch-grammar.txt` 定义的 Lark 语法约束（关键规则）`[E: packages/core/src/tool/patch-grammar.txt:1]`：
 
-| 字段 | V1 输入 | V2 输入 | 语义与迁移注意 |
-| --- | --- | --- | --- |
-| patchText | `patchText: string`。[E: packages/opencode/src/tool/apply_patch.ts:19] | `patchText: string`。[E: packages/core/src/tool/apply-patch.ts:20] | 两代都要求非空 patch text；空字符串失败。[E: packages/opencode/src/tool/apply_patch.ts:34][E: packages/core/src/tool/apply-patch.ts:91] |
+- 外层信封：`*** Begin Patch` + 1 个以上 `hunk` + `*** End Patch`。
+- `add_hunk`：`*** Add File: <filename>` 后接至少 1 条 `+...` 内容行。
+- `delete_hunk`：`*** Delete File: <filename>`（无内容行）。
+- `update_hunk`：`*** Update File: <filename>`，可选 `*** Move to: <filename>`，可选 `change`（`@@` / `@@ <context>` 与 `+`/`-`/` ` 行序列，末尾可选 `*** End of File`）。
 
-## 4 输出 & 大小/截断限制
+## 4. 输出 Schema 与元数据
 
-### V1
+- `Output`: `Schema.Record(Schema.String, Schema.Never)` — 契约上**有意保持为空对象 `{}`** `[E: packages/core/src/tool/plugin/patch.ts:29]`。
+- 模型可见 `content`：首行 `"Success. Updated the following files:"`，随后逐行输出 `A <file>`、`D <file>` 或 `M <file>`。
+- `metadata`: `{ files }`，每项为经 `patchFile` 与 `trimDiff`（裁剪所有内容行的公共前导缩进）处理后的 `FileDiff.Info` `[E: packages/core/src/tool/plugin/patch.ts:307]`。
 
-- 成功输出以 `Success. Updated the following files:` 开头，摘要行只输出 `A|D|M <relative path>`；additions/deletions 存在于 `metadata.files`，不是摘要文本的一部分；`movePath` 仅在 truthy 时写入 files 对象。[E: packages/opencode/src/tool/apply_patch.ts:274][E: packages/opencode/src/tool/apply_patch.ts:284][E: packages/opencode/src/tool/apply_patch.ts:194][E: packages/opencode/src/tool/apply_patch.ts:199][E: packages/opencode/src/tool/apply_patch.ts:200][E: packages/opencode/src/tool/apply_patch.ts:201]
-- metadata 包含 `diff`, `files`, `diagnostics` 等；diff/files 也用于权限请求展示。[E: packages/opencode/src/tool/apply_patch.ts:210][E: packages/opencode/src/tool/apply_patch.ts:213][E: packages/opencode/src/tool/apply_patch.ts:297]
-- V1 通用 `Tool.wrap` 会对最终 output 做 truncation，除非工具 metadata 已经标记 truncated。[E: packages/opencode/src/tool/tool.ts:131][E: packages/opencode/src/tool/tool.ts:135][E: packages/opencode/src/tool/tool.ts:141]
+## 5. 权限
 
-### V2
+1. **逐 hunk 外目录审批**：`resolveTarget` 对 `hunk.path` 以及 `update` 的 `hunk.movePath` 若检测到 `target.externalDirectory`，立即调用 `access.authorizeExternal([target], context, { filepath, parentDir })`。
+2. **批量 `edit` 审批**：收集全部 hunk 的目标（含 `moveTarget`）与完整拼接的 `diff` 字符串、`files` 数组，一次性调用 `FileWrite.authorize(permission, targets, context, { filepath, diff, files })` `[E: packages/core/src/tool/plugin/patch.ts:202]`。
 
-- V2 输出是 `{ applied: Applied[], files: FileDiff.Info[] }`，每个 applied 项 type 只能是 `add/update/delete`，包含 target/resource。[E: packages/core/src/tool/apply-patch.ts:25][E: packages/core/src/tool/apply-patch.ts:31][E: packages/core/src/tool/apply-patch.ts:33]
-- V2 `toModelOutput` 先输出标题行 `"Applied patch sequentially:"`，再逐行输出 `A|D|M <resource>`。[E: packages/core/src/tool/apply-patch.ts:37][E: packages/core/src/tool/apply-patch.ts:39][E: packages/core/src/tool/apply-patch.ts:41]
-- V2 failure helper 会把已应用的 partial list 拼进 `ToolFailure.message`；当前 helper 没有把 partial list 作为 typed data 字段返回。[E: packages/core/src/tool/apply-patch.ts:78][E: packages/core/src/tool/apply-patch.ts:83]
+## 6. `execute()` 走读
 
-## 5 权限
+1. 先执行 `Patch.parse(input.patchText)`；若解析成功，立即提取所有 `hunk.path` 与 `hunk.movePath` 作为 `lockTargets`，并在任何路径解析或权限询问前获取 `fileMutation.withLock(lockTargets)` 锁 `[E: packages/core/src/tool/plugin/patch.ts:289]`。
+2. 校验 `patchText` 非空、解析结果成功且 `hunks.length > 0`。
+3. **准备阶段（内存串联）**：遍历所有 hunk，用 `updates` Map（键为 `FileAccess.key(target)`）记录每份文件的最新内存内容（`null` 表示已删）：
+   - `add`：`before = ""`、`after = Bom.split(hunk.contents).text`。
+   - `delete`：若已被前序 hunk 删除则报错，否则从 `updates` 或磁盘读取 `before` 并置 `content = null`。
+   - `update`：从 `updates` 或 `FileMutation.readEditableText` 读取带 BOM 的原文，调用 `Patch.derive` 计算新内容并 `Patch.joinBom` 保留 BOM；若带 `movePath` 且目标 key 不同，则把原 key 置为 `null`、新 key 写入新内容。
+4. 构造预览 `patchFiles` 并发起一次批量 `FileWrite.authorize`。
+5. **写入阶段**：按序执行删除、写入、移动，并用 `completed` 数组记录已完成的资源（任一步失败时错误信息附带 `Completed before failure: ...`）：
+   - 若为同环境、仅大小写不同、原路径为普通文件（非符号链接）且新路径已 `stat` 存在的重命名（`recased === true`），则改为原地覆写原路径再调用 `files.move` 重命名，避免大小写不敏感文件系统上“先写新名再删旧名”把文件直接删掉 `[E: packages/core/src/tool/plugin/patch.ts:218]`。
+   - 否则先写入 `moveTarget` 再删除旧路径。
+6. **格式化与最终 diff**：对 `updates` 中所有非删除目标读取落盘内容并调用 `FileWrite.format(formatter, target, current.bom)`，随后按格式化结果重建 `metadata.files` 并返回空 `output: {}`。
 
-### V1
+## 7. 设计动机、边界与细节
 
-V1 对每个 hunk path 先 resolve 并执行 external directory guard。[E: packages/opencode/src/tool/apply_patch.ts:73][E: packages/opencode/src/tool/apply_patch.ts:74] 预计算所有 fileChanges 后，它一次性申请 `edit` 权限，patterns 是变更文件 relative path，metadata 包含总 diff 和 files 列表。[E: packages/opencode/src/tool/apply_patch.ts:194][E: packages/opencode/src/tool/apply_patch.ts:205][E: packages/opencode/src/tool/apply_patch.ts:207][E: packages/opencode/src/tool/apply_patch.ts:210][E: packages/opencode/src/tool/apply_patch.ts:213]
-
-### V2
-
-V2 先解析所有 patch targets，去重 external directories 并申请 `external_directory` 权限。[E: packages/core/src/tool/apply-patch.ts:100][E: packages/core/src/tool/apply-patch.ts:103][E: packages/core/src/tool/apply-patch.ts:108][E: packages/core/src/tool/apply-patch.ts:109][E: packages/core/src/tool/apply-patch.ts:110] 然后它对所有 target resource 一次性申请 action `"edit"`，save 是 `["*"]`。[E: packages/core/src/tool/apply-patch.ts:116][E: packages/core/src/tool/apply-patch.ts:117][E: packages/core/src/tool/apply-patch.ts:118][E: packages/core/src/tool/apply-patch.ts:119]
-
-## 6 execute() 走读
-
-### V1
-
-1. 校验 `patchText` 非空，调用 `Patch.parsePatch`，parse 失败时返回 tool error。[E: packages/opencode/src/tool/apply_patch.ts:34][E: packages/opencode/src/tool/apply_patch.ts:41]
-2. 空 hunk list 失败。[E: packages/opencode/src/tool/apply_patch.ts:47]
-3. 遍历 hunks；V1 fileChanges 类型覆盖 `add/update/delete/move`。[E: packages/opencode/src/tool/apply_patch.ts:72][E: packages/opencode/src/tool/apply_patch.ts:62]
-4. add hunk 生成新文件 content 和 diff。[E: packages/opencode/src/tool/apply_patch.ts:79][E: packages/opencode/src/tool/apply_patch.ts:82]
-5. update hunk 要求文件存在，读取 source，用 patch chunks derive 新内容；若 hunk 有 `move_path`，fileChange type 变为 `move`。[E: packages/opencode/src/tool/apply_patch.ts:108][E: packages/opencode/src/tool/apply_patch.ts:115][E: packages/opencode/src/tool/apply_patch.ts:122][E: packages/opencode/src/tool/apply_patch.ts:127][E: packages/opencode/src/tool/apply_patch.ts:142][E: packages/opencode/src/tool/apply_patch.ts:149]
-6. delete hunk 读取旧文件并生成删除 diff。[E: packages/opencode/src/tool/apply_patch.ts:162][E: packages/opencode/src/tool/apply_patch.ts:172]
-7. 申请一次 `edit` 权限后，按 `fileChanges` 顺序遍历；每个 change 再进入 add/update/move/delete switch 分支实际写文件。[E: packages/opencode/src/tool/apply_patch.ts:207][E: packages/opencode/src/tool/apply_patch.ts:220][E: packages/opencode/src/tool/apply_patch.ts:222][E: packages/opencode/src/tool/apply_patch.ts:235][E: packages/opencode/src/tool/apply_patch.ts:246]
-8. 运行 formatter、发布 events、刷新 LSP diagnostics 并返回摘要。[E: packages/opencode/src/tool/apply_patch.ts:252][E: packages/opencode/src/tool/apply_patch.ts:261][E: packages/opencode/src/tool/apply_patch.ts:266]
-
-### V2
-
-1. 校验 `patchText` 非空，调用 `Patch.parse`。[E: packages/core/src/tool/apply-patch.ts:91][E: packages/core/src/tool/apply-patch.ts:93]
-2. 空 patch 失败；任何 update hunk 带 `movePath` 都立即失败。[E: packages/core/src/tool/apply-patch.ts:96][E: packages/core/src/tool/apply-patch.ts:97][E: packages/core/src/tool/apply-patch.ts:98]
-3. 解析所有 target 并做 external directory 权限。[E: packages/core/src/tool/apply-patch.ts:100][E: packages/core/src/tool/apply-patch.ts:108]
-4. 对所有 target resources 申请 `edit` 权限。[E: packages/core/src/tool/apply-patch.ts:116]
-5. prepare 阶段：add 不读旧文件，delete 只 stat 检查文件存在，update 读取旧内容并通过 `Patch.derive` 计算新内容。[E: packages/core/src/tool/apply-patch.ts:128][E: packages/core/src/tool/apply-patch.ts:138][E: packages/core/src/tool/apply-patch.ts:139][E: packages/core/src/tool/apply-patch.ts:146]
-6. apply 阶段顺序执行：add 用 `files.create`，delete 用 `files.remove`，update 用 `writeIfUnchanged`。[E: packages/core/src/tool/apply-patch.ts:164][E: packages/core/src/tool/apply-patch.ts:175][E: packages/core/src/tool/apply-patch.ts:179]
-7. 任一步出错时用 `fail(..., applied)` 风格的闭包返回错误消息，消息内列出此前已应用资源。[E: packages/core/src/tool/apply-patch.ts:78][E: packages/core/src/tool/apply-patch.ts:82][E: packages/core/src/tool/apply-patch.ts:185]
-
-## 7 V1 vs V2 差异
-
-| 差异点 | V1 | V2 |
-| --- | --- | --- |
-| move | 支持 `*** Move to:`，fileChange type 可为 `move`。[E: packages/opencode/src/patch/index.ts:92][E: packages/opencode/src/patch/index.ts:93][E: packages/opencode/src/tool/apply_patch.ts:149] | parser type 可含 movePath，但 tool 显式拒绝 moves。[E: packages/core/src/patch.ts:9][E: packages/core/src/tool/apply-patch.ts:97][E: packages/core/src/tool/apply-patch.ts:98] |
-| gating | 只在 GPT patch 条件下暴露，并隐藏 edit/write。[E: packages/opencode/src/tool/registry.ts:298][E: packages/opencode/src/tool/registry.ts:299][E: packages/opencode/src/tool/registry.ts:300] | builtins 固定注册，无同等 modelID gate。[E: packages/core/src/tool/builtins.ts:35] |
-| formatter/events/LSP | 有 formatter、FileSystem/Watcher event、LSP diagnostics。[E: packages/opencode/src/tool/apply_patch.ts:252][E: packages/opencode/src/tool/apply_patch.ts:261][E: packages/opencode/src/tool/apply_patch.ts:266] | V2 add/delete/update 分别委托 `FileMutation` 的 `files.create` / `files.remove` / `writeIfUnchanged`；当前文件未见 V1 那组 formatter/watcher/LSP 调用。[E: packages/core/src/tool/apply-patch.ts:164][E: packages/core/src/tool/apply-patch.ts:175][E: packages/core/src/tool/apply-patch.ts:179][I] |
-| patch seek | V1 derive 用多策略 seek sequence：exact/rstrip/trim/normalized。[E: packages/opencode/src/patch/index.ts:464][E: packages/opencode/src/patch/index.ts:468][E: packages/opencode/src/patch/index.ts:472][E: packages/opencode/src/patch/index.ts:476] | V2 patch derive 也有 exact/rstrip/trim/normalized comparators。[E: packages/core/src/patch.ts:162][E: packages/core/src/patch.ts:183][E: packages/core/src/patch.ts:184][E: packages/core/src/patch.ts:185][E: packages/core/src/patch.ts:186] |
-| failure model | V1 预计算后顺序应用，实际写入失败没有 typed partial result schema。[I] | V2 failure message 会列 partial applied resources，但 output schema 只覆盖成功 `{ applied, files }`。[E: packages/core/src/tool/apply-patch.ts:31][E: packages/core/src/tool/apply-patch.ts:78] |
-
-## 8 设计动机·edge·历史
-
-- V1 apply_patch 是模型选择层的一部分：registry 根据 model id 决定是暴露 patch 工具，还是暴露 edit/write。这不是 patch parser 的能力判断，而是模型能力/提示策略判断。[E: packages/opencode/src/tool/registry.ts:298][E: packages/opencode/src/tool/registry.ts:299][E: packages/opencode/src/tool/registry.ts:300][I]
-- V2 apply_patch 的 description 把 unsupported moves/rollback 写进工具说明，说明 core 当前优先接通 deterministic add/update/delete 与 partial reporting，而不是完整复刻 V1 patch mutation surface。[E: packages/core/src/tool/apply-patch.ts:72][I]
-- 两代 patch parser 都有 fuzzy-ish hunk seek 策略；这和 V2 `edit` 的 exact-only 状态不同，不能把“V2 edit 精确匹配”误推广到 “V2 apply_patch 只做完全逐字符 patch”。[E: packages/core/src/patch.ts:162][E: packages/core/src/patch.ts:183][E: packages/core/src/tool/edit.ts:165]
+- **先加锁再审批**：因为解析阶段会逐 hunk 触发外目录审批，把 `fileMutation.withLock(lockTargets)` 放在最外层可避免多 hunk 在审批等待期间被并发修改。
+- **跨环境移动不走 `recased`**：`recased` 显式校验 `moveTarget.environment.id === change.target.environment.id`，不同机器上的同名路径绝不会被当作大小写重命名。
+- **符号链接保持写后删**：`stat(...).type === "file"` 排除符号链接，避免误改链接目标本身。
+- **`CodeModeDiffs` 兼容**：`CodeModeDiffs.changes` 从 `patch` 的 `metadata.files` 直接读取变更记录 `[E: packages/core/src/codemode/diffs.ts:124]`。
 
 ## Sources
 
-- `packages/opencode/src/tool/apply_patch.ts`
-- `packages/opencode/src/patch/index.ts`
-- `packages/opencode/src/tool/registry.ts`
-- `packages/opencode/src/tool/tool.ts`
-- `packages/core/src/tool/apply-patch.ts`
-- `packages/core/src/patch.ts`
-- `packages/core/src/tool/builtins.ts`
+- `packages/core/src/tool/plugin/patch.ts`
+- `packages/core/src/tool/patch.txt`
+- `packages/core/src/tool/patch-grammar.txt`
+- `packages/util/src/patch.ts`
+- `packages/core/src/file-write.ts`
+- `packages/core/src/tool/model-policy.ts`
+- `packages/core/src/codemode/diffs.ts`
+- `packages/core/src/plugin/internal.ts`
 
 ## 相关
 
-- [V1 patch 执行](../../subsystems/execution/patch-v1.md)
-- [V2 patch 执行](../../subsystems/execution/patch-v2.md)
-- [Patch format](../../reference/patch-format.md)
+- [工具子系统 V2](../../subsystems/tools/v2.md)
+- [Code Mode](../../subsystems/tools/codemode.md)
+- [Edit 工具](./edit.md)
+- [Write 工具](./write.md)
+- [FileDiff 辅助模块](./file-diff.md)
+- [Patch 子系统 V2](../../subsystems/execution/patch-v2.md)
+- [文件访问与变更](../../subsystems/execution/file-access-mutation.md)
+- [权限系统 V2](../../subsystems/execution/permissions-v2.md)
+- [格式化器子系统](../../subsystems/integrations/formatters.md)
+- [Patch 格式参考](../../reference/patch-format.md)
+- [工具清单](../../reference/tool-catalog.md)
+- [权限动作参考](../../reference/permission-actions.md)

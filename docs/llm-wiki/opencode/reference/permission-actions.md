@@ -1,139 +1,156 @@
 ---
 id: ref.permission-actions
-title: 权限 action catalog(V1 keys↔V2 actions)
-kind: reference
+title: 2.x 权限 Action、Policy 声明与 Saved Rules 目录
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/schema/src/v1/permission.ts
-  - packages/schema/src/permission.ts
-  - packages/core/src/v1/config/permission.ts
-  - packages/core/src/v1/permission.ts
-  - packages/opencode/src/permission/index.ts
   - packages/core/src/permission.ts
+  - packages/core/src/permission/policy.ts
   - packages/core/src/permission/saved.ts
-  - packages/core/src/permission/sql.ts
-  - packages/core/src/tool/builtins.ts
+  - packages/core/src/managed-policy.ts
+  - packages/schema/src/permission.ts
+  - packages/schema/src/permission-saved.ts
+  - packages/schema/src/config/policy.ts
   - packages/core/src/plugin/agent.ts
-status: verified
+  - packages/core/src/plugin/plan.ts
+  - packages/core/src/shell/permissions.ts
 symbols:
-  - PermissionConfig.Rule
-  - Permission.evaluate
-  - Permission.assert
-  - Permission.Reply
-  - PermissionSaved.Info
+  - Permission.Service
+  - PermissionPolicy
+  - PermissionSaved.Service
+  - ManagedPolicy
+  - ConfigPolicy.Action
+  - pathActions
+  - explicitActions
+related:
+  - execution.permissions-v2
+  - execution.shell-v2
+  - config.v2-schema
+  - ref.config-keys
+  - ref.db-schema
+  - ref.id-prefixes
 evidence: explicit
-updated: 7945de2089
+status: verified
+updated: b1bb6ba41f
 ---
 
-> 这份节点是给检索 agent 用的权限 action 逐实例总账：V1 写的是 config key 与 runtime `permission` 名称，V2 写的是 `action/resources/save/effect/reply` 词汇。
+> OpenCode 2.x 的授权体系由三层构成：运行期工具/资源权限（`Permission.Service` + `PermissionPolicy` 格模型 `deny > ask > allow`）、组织/配置级受管策略（`ManagedPolicy` 与 11 种 `ConfigPolicy.Action`）以及按项目持久化的已保存批准规则（`PermissionSaved.Service` 写入 SQLite `permission` 表）。
 
 ## 能回答的问题
 
-- V1 `permission` config 支持哪些 key，每个 key 对应哪个工具或守卫？
-- V2 `Permission.assert` 的 `action`、`resources`、`save` 与 `effect` 如何组合？
-- `allow`、`deny`、`ask`、`once`、`always`、`reject` 分别在哪一代出现，语义边界是什么？
-- 哪些名字容易误解，例如 V2 `write` tool 仍走 `edit` action，V1 `message-v2.ts` 不是 V2 session core？
+- OpenCode 2.x 中各内置工具与子系统会断言哪些 `permission` action 名称，哪些属于 `pathActions` 或 `explicitActions`？
+- `PermissionPolicy` 的 `override` 与 `fallback` 语义、`Unattended` 与 `permission.evaluate` hook 如何协同？
+- `ConfigPolicy.Action` 有哪 11 个策略动作，与 `integration.use` 的旧前缀迁移规则是什么？
+- `PermissionSaved` 的 `"Allow always"` 存储与去重约束是什么，哪些情况下会被 `experimental.permission.save` 屏蔽？
 
-## V1
+## 1. 运行期权限 Action 目录
 
-### V1 权限词汇
+### 基础契约（`packages/schema/src/permission.ts`）
 
-V1 config 的 action 字面量只有 `ask`、`allow`、`deny`；config schema 把这三个字符串定义成 `Action`，`Rule` 是 action 字符串或 pattern 到 action 的对象。[E: packages/core/src/v1/config/permission.ts:5][E: packages/core/src/v1/config/permission.ts:8][E: packages/core/src/v1/config/permission.ts:11] `read/edit/glob/grep/list/bash/task/external_directory/lsp/skill` 等 key 使用 `Rule`，而 `todowrite/question/webfetch/websearch/doom_loop` 只接受 `Action`。[E: packages/core/src/v1/config/permission.ts:19][E: packages/core/src/v1/config/permission.ts:27][E: packages/core/src/v1/config/permission.ts:28][E: packages/core/src/v1/config/permission.ts:29][E: packages/core/src/v1/config/permission.ts:30][E: packages/core/src/v1/config/permission.ts:32][E: packages/core/src/v1/config/permission.ts:33] V1 runtime 的 `Rule` 是三元组：`permission`、`pattern`、`action`，其中 `permission` 是工具或守卫使用的权限名，`pattern` 是 wildcard 匹配用的资源模式，`action` 仍是 `ask|allow|deny`。[E: packages/schema/src/v1/permission.ts:19]
+- `Permission.ID`：校验以 `per` 开头，生成前缀 `per_` + `ascending()` [E: packages/schema/src/permission.ts:10]。
+- `Permission.Effect`：`"allow" | "deny" | "ask"`；`Permission.Reply`：`"once" | "always" | "reject"` [E: packages/schema/src/permission.ts:43] [E: packages/schema/src/permission.ts:57]。
+- `Permission.Rule`：`{ action: string, resource: string, effect: Effect }` [E: packages/schema/src/permission.ts:60]。
+- `pathActions = ["external_directory", "read", "edit"]`：启用跨平台/大小写不敏感路径规则判定（含 Windows 盘符/UNC、`wrk_…:` POSIX 区分大小写、配对机器 hello 属性） [E: packages/core/src/permission/policy.ts:10] [E: packages/core/src/permission/policy.ts:22]。
+- `explicitActions = ["artifact_publish"]`：通配 `allow`（如 `action: "*"`）不会自动授予此类动作，必须由同名 `allow` 规则显式放行（`deny`/`ask` 通配仍生效） [E: packages/core/src/permission/policy.ts:84]。
 
-V1 `Permission.evaluate` 对 rulesets 使用 `findLast`，因此后出现的匹配 rule 覆盖先出现的 rule；没有匹配时默认返回 `ask`。[E: packages/opencode/src/permission/index.ts:32][E: packages/opencode/src/permission/index.ts:33] `Permission.ask` 遇到 `deny` 会直接失败，遇到 `allow` 会继续处理下一条 pattern，只有需要人工决策时才发布 `permission.asked` 并等待 reply。[E: packages/opencode/src/permission/index.ts:75][E: packages/opencode/src/permission/index.ts:80][E: packages/opencode/src/permission/index.ts:100][E: packages/opencode/src/permission/index.ts:102]
+### 全仓已核实的 2.x `action` 列表
 
-V1 reply 只有 `once`、`always`、`reject` 三种；`reject` 会拒绝同一 session 内所有 pending 请求，`always` 会把本次批准转成 `action: "allow"` 的 rules 追加回 approved ruleset。[E: packages/schema/src/v1/permission.ts:38][E: packages/opencode/src/permission/index.ts:121][E: packages/opencode/src/permission/index.ts:129][E: packages/opencode/src/permission/index.ts:145][E: packages/opencode/src/permission/index.ts:146][E: packages/opencode/src/permission/index.ts:149]
-
-### V1 config key catalog
-
-| V1 permission key | 默认 schema 位置 | 运行时用途 | 备注 |
-|---|---:|---|---|
-| `read` | [E: packages/core/src/v1/config/permission.ts:19] | schema 声明的稳定 key。 | 运行时由读文件工具消费。[I] |
-| `edit` | [E: packages/core/src/v1/config/permission.ts:20] | schema 声明的稳定 key；禁用工具映射把 `write` 和 `apply_patch` 转成 `edit`。[E: packages/opencode/src/permission/index.ts:205][E: packages/opencode/src/permission/index.ts:209] | V1 的用户配置表面可写 `edit`。 |
-| `glob` | [E: packages/core/src/v1/config/permission.ts:21] | schema 声明的稳定 key。 | 运行时由 glob 工具消费。[I] |
-| `grep` | [E: packages/core/src/v1/config/permission.ts:22] | schema 声明的稳定 key。 | 运行时由 grep 工具消费。[I] |
-| `list` | [E: packages/core/src/v1/config/permission.ts:23] | schema 声明的稳定 key。 | 运行时由目录 listing 相关路径消费。[I] |
-| `bash` | [E: packages/core/src/v1/config/permission.ts:24] | schema 声明的稳定 key。 | V1 shell 审批还使用 bash arity 表做命令前缀归一化。[I] |
-| `task` | [E: packages/core/src/v1/config/permission.ts:25] | schema 声明的稳定 key。 | V2 builtins deps 未装配 task。[I] |
-| `external_directory` | [E: packages/core/src/v1/config/permission.ts:26] | schema 声明的稳定 key。 | V2 也保留这个 action。[E: packages/core/src/location-mutation.ts:142] |
-| `todowrite` | [E: packages/core/src/v1/config/permission.ts:27] | schema 声明的稳定 key。 | V2 内置 general agent 默认 deny。[E: packages/core/src/plugin/agent.ts:156] |
-| `question` | [E: packages/core/src/v1/config/permission.ts:28] | schema 声明的稳定 key。 | V2 内置 build/plan agent 默认 allow。[E: packages/core/src/plugin/agent.ts:128][E: packages/core/src/plugin/agent.ts:139] |
-| `webfetch` | [E: packages/core/src/v1/config/permission.ts:29] | schema 声明的稳定 key。 | V2 也有同名 action。[E: packages/core/src/tool/webfetch.ts:139] |
-| `websearch` | [E: packages/core/src/v1/config/permission.ts:30] | schema 声明的稳定 key。 | V1 是否装配还受 provider/runtime flag 影响。[I] |
-| `lsp` | [E: packages/core/src/v1/config/permission.ts:31] | schema 声明的稳定 key。 | V1 experimental LSP tool；V2 builtins deps 未装配 lsp。[I] |
-| `doom_loop` | [E: packages/core/src/v1/config/permission.ts:32] | V1 config 保留 key。 | 源码只在 permission config schema 中列出，运行语义需按具体调用点再核。[I] |
-| `skill` | [E: packages/core/src/v1/config/permission.ts:33] | skill 工具权限。 | V2 skill tool 也用同名 action。[E: packages/core/src/tool/skill.ts:79] |
-| `*` | [E: packages/core/src/v1/config/permission.ts:41] | 顶层字符串形式会被 normalize 成 `{ "*": input }`。 | 这是 pattern wildcard，不是独立工具。 |
-
-V1 config schema 对未知 permission key 还开放了 `Schema.Record({ key: Schema.String, value: Rule })`，因此 loader 不会只接受上表 key；不过逐实例 catalog 里的稳定键应以上表为准。[E: packages/core/src/v1/config/permission.ts:35]
-
-## V2
-
-### V2 权限词汇
-
-V2 schema 仍使用 `allow|deny|ask` 三个 `effect` 字面量，但 rule 字段变成 `action/resource/effect`。[E: packages/schema/src/permission.ts:54][E: packages/schema/src/permission.ts:59][E: packages/schema/src/permission.ts:60][E: packages/schema/src/permission.ts:61] V2 请求字段是 `sessionID`、`action`、`resources`、可选 `save`、可选 `metadata` 与 `source`，所以 V2 权限判断是“一个 action 对多个 resource 取聚合 effect”。[E: packages/schema/src/permission.ts:26][E: packages/schema/src/permission.ts:27][E: packages/schema/src/permission.ts:28][E: packages/schema/src/permission.ts:29][E: packages/schema/src/permission.ts:30][E: packages/schema/src/permission.ts:31][E: packages/core/src/permission.ts:159][E: packages/core/src/permission.ts:160]
-
-V2 reply 仍是 `once|always|reject`；`always` 不保存整条 request，而是把 request 中的 `save` 列表逐项保存为 `action+resource`，后续再以 `effect: "allow"` 的 saved rules 参与评估。[E: packages/schema/src/permission.ts:40][E: packages/core/src/permission.ts:250][E: packages/core/src/permission.ts:253][E: packages/core/src/permission.ts:254][E: packages/core/src/permission/saved.ts:57][E: packages/core/src/permission/saved.ts:62][E: packages/core/src/permission/saved.ts:63][E: packages/core/src/permission.ts:133][E: packages/core/src/permission.ts:159] V2 `evaluateInput` 先取 agent config 权限，再取数据库保存权限；聚合规则是任一 `deny` 优先，其次任一 `ask`，否则为 `allow`。[E: packages/core/src/permission.ts:156][E: packages/core/src/permission.ts:158][E: packages/core/src/permission.ts:160]
-
-V2 permission request 会发布 `permission.v2.asked` 和 `permission.v2.replied` 事件，request ID 使用 `per_` 前缀。[E: packages/schema/src/permission.ts:10][E: packages/schema/src/permission.ts:43][E: packages/schema/src/permission.ts:45]
-
-### V2 action catalog
-
-| V2 action | 产生者 | `resources` | `save` | 默认/门控语义 |
-|---|---|---|---|---|
-| `bash` | Bash tool。[E: packages/core/src/tool/bash.ts:143] | shell command 字符串。[E: packages/core/src/tool/bash.ts:144] | shell command 字符串。[E: packages/core/src/tool/bash.ts:145] | tool name 就是 `bash`。[E: packages/core/src/tool/bash.ts:18] |
-| `edit` | Edit tool。[E: packages/core/src/tool/edit.ts:153] | 待编辑文件路径。[E: packages/core/src/tool/edit.ts:154] | `"*"`。[E: packages/core/src/tool/edit.ts:155] | Edit tool name 是 `edit`。[E: packages/core/src/tool/edit.ts:22] |
-| `edit` | Write tool。[E: packages/core/src/tool/write.ts:80] | 写入目标文件路径。[E: packages/core/src/tool/write.ts:81] | `"*"`。[E: packages/core/src/tool/write.ts:82] | 命名陷阱：V2 `write` tool 的 permission action 不是 `write`，而是 `edit`。[E: packages/core/src/tool/write.ts:19] |
-| `edit` | ApplyPatch tool。[E: packages/core/src/tool/apply-patch.ts:117] | patch 影响的文件路径集合。[E: packages/core/src/tool/apply-patch.ts:118] | `"*"`。[E: packages/core/src/tool/apply-patch.ts:119] | 命名陷阱：V2 `apply_patch` tool 的 permission action 也是 `edit`。[E: packages/core/src/tool/apply-patch.ts:17] |
-| `external_directory` | Location mutation helper | `resolve` 在外部路径时返回 `Target.externalDirectory`，helper 再把它映射为 permission request 片段。[E: packages/core/src/location-mutation.ts:38][E: packages/core/src/location-mutation.ts:40][E: packages/core/src/location-mutation.ts:141] | workspace 外部路径。[E: packages/core/src/location-mutation.ts:137][E: packages/core/src/location-mutation.ts:145] | action/resource/save 都来自 `externalDirectory` 对象。[E: packages/core/src/location-mutation.ts:143][E: packages/core/src/location-mutation.ts:145][E: packages/core/src/location-mutation.ts:146] |
-| `glob` | Glob tool。[E: packages/core/src/tool/glob.ts:63] | glob pattern。[E: packages/core/src/tool/glob.ts:64] | `"*"`。[E: packages/core/src/tool/glob.ts:65] | 搜索类 action。 |
-| `grep` | Grep tool。[E: packages/core/src/tool/grep.ts:82] | grep pattern。[E: packages/core/src/tool/grep.ts:83] | `"*"`。[E: packages/core/src/tool/grep.ts:84] | 搜索类 action。 |
-| `question` | Question tool。[E: packages/core/src/tool/question.ts:65] | `"*"`。[E: packages/core/src/tool/question.ts:66] | assert object 未设置 `save`。[E: packages/core/src/tool/question.ts:64][E: packages/core/src/tool/question.ts:67] | build/plan 默认 allow question。[E: packages/core/src/plugin/agent.ts:127][E: packages/core/src/plugin/agent.ts:138] |
-| `read` | Read tool。[E: packages/core/src/tool/read.ts:73] | 目标文件路径。[E: packages/core/src/tool/read.ts:74] | `"*"`。[E: packages/core/src/tool/read.ts:75] | 默认 agent 允许 read，但 `.env` 与 `.env.*` ask，`.env.example` allow。[E: packages/core/src/plugin/agent.ts:114][E: packages/core/src/plugin/agent.ts:115][E: packages/core/src/plugin/agent.ts:117] |
-| `skill` | Skill tool。[E: packages/core/src/tool/skill.ts:79] | skill 名称。[E: packages/core/src/tool/skill.ts:80] | skill 名称。[E: packages/core/src/tool/skill.ts:81] | Skill tool name 是 `skill`。 |
-| `todowrite` | TodoWrite tool。[E: packages/core/src/tool/todowrite.ts:42] | `"*"`。[E: packages/core/src/tool/todowrite.ts:43] | `"*"`。[E: packages/core/src/tool/todowrite.ts:44] | general agent 默认 deny todowrite。[E: packages/core/src/plugin/agent.ts:156] |
-| `webfetch` | WebFetch tool。[E: packages/core/src/tool/webfetch.ts:139] | URL。[E: packages/core/src/tool/webfetch.ts:140] | `"*"`。[E: packages/core/src/tool/webfetch.ts:141] | explore agent 默认 allow webfetch。[E: packages/core/src/plugin/agent.ts:172] |
-| `websearch` | WebSearch tool。[E: packages/core/src/tool/websearch.ts:210] | query 字符串。[E: packages/core/src/tool/websearch.ts:211] | `"*"`。[E: packages/core/src/tool/websearch.ts:212] | explore agent 默认 allow websearch。[E: packages/core/src/plugin/agent.ts:173] |
-| `plan_enter` | Agent permission rule | `"*"`。[E: packages/core/src/plugin/agent.ts:128] | 不适用。 | build agent 默认 allow plan_enter。[E: packages/core/src/plugin/agent.ts:128] |
-| `plan_exit` | Agent permission rule | `"*"`。[E: packages/core/src/plugin/agent.ts:140] | 不适用。 | plan agent 默认 allow plan_exit。[E: packages/core/src/plugin/agent.ts:140] |
-| `*` | Agent permission rule | `"*"`。[E: packages/core/src/plugin/agent.ts:109] | 不适用。 | 默认 rules 先 allow all，再叠加更具体规则；explore/compaction/title/summary 也用 deny-all 基线。[E: packages/core/src/plugin/agent.ts:168][E: packages/core/src/plugin/agent.ts:191][E: packages/core/src/plugin/agent.ts:198][E: packages/core/src/plugin/agent.ts:198] |
-
-V2 builtins layer 当前装配 `apply_patch`、`bash`、`edit`、`glob`、`grep`、`question`、`read`、`skill`、`todowrite`、`webfetch`、`websearch`、`write`。[E: packages/core/src/tool/builtins.ts:31][E: packages/core/src/tool/builtins.ts:46] `task`、`LSP`、`repo_clone`、`repo_overview`、`plan_exit` 和 Rune/code mode 不在当前 built-in deps 列表内，因此不要把 V1 config key `task/lsp/list` 误认为已经是 V2 built-in action。[I]
-
-## V1/V2 差异速查
-
-| 维度 | V1 | V2 |
+| `action` | 特殊类别 | 主要触发位置 |
 |---|---|---|
-| rule 字段 | `permission + pattern + action`。[E: packages/schema/src/v1/permission.ts:19] | `action + resource + effect`。[E: packages/schema/src/permission.ts:59][E: packages/schema/src/permission.ts:60][E: packages/schema/src/permission.ts:61] |
-| 默认结果 | 无匹配时 `ask`。[E: packages/opencode/src/permission/index.ts:33] | 无匹配时 `ask`。[E: packages/core/src/permission.ts:83] |
-| 批量资源 | `Permission.ask` 接受 `patterns` 并逐个 evaluate。[E: packages/schema/src/v1/permission.ts:31][E: packages/opencode/src/permission/index.ts:72] | request 内置 `resources: string[]`。[E: packages/schema/src/permission.ts:28] |
-| 持久允许 | `always` 追加 approved ruleset。[E: packages/opencode/src/permission/index.ts:145][E: packages/opencode/src/permission/index.ts:146] | `always` 写入 saved permission 表。[E: packages/core/src/permission.ts:251][E: packages/core/src/permission/saved.ts:57] |
-| 保存粒度 | pattern rule。[E: packages/schema/src/v1/permission.ts:19] | `action + resource`，数据库有唯一索引。[E: packages/core/src/permission/sql.ts:15][E: packages/core/src/permission/sql.ts:19] |
-| 事件名 | `permission.asked` / `permission.replied`。[E: packages/schema/src/v1/permission.ts:61][E: packages/schema/src/v1/permission.ts:63] | `permission.v2.asked` / `permission.v2.replied`。[E: packages/schema/src/permission.ts:43][E: packages/schema/src/permission.ts:45] |
+| `read` | `pathActions` | `read.ts` [E: packages/core/src/tool/plugin/read.ts:85]、`edit.ts` [E: packages/core/src/tool/plugin/edit.ts:361]、`artifact.ts` [E: packages/core/src/tool/plugin/artifact.ts:125]、`machine.ts` [E: packages/core/src/tool/plugin/machine.ts:76]、`codemode/bun.ts`、`file-access.ts` |
+| `edit` | `pathActions` | `edit.ts` [E: packages/core/src/tool/plugin/edit.ts:301]、`write.ts` [E: packages/core/src/tool/plugin/write.ts:50]、`patch.ts` [E: packages/core/src/tool/plugin/patch.ts:71]、`file-write.ts`、`image-generate.ts`、`video-generate.ts`、`opencode.ts`、`plan.ts` |
+| `external_directory` | `pathActions` | `cd.ts` [E: packages/core/src/tool/plugin/cd.ts:66]、`glob.ts` [E: packages/core/src/tool/plugin/glob.ts:67]、`grep.ts` [E: packages/core/src/tool/plugin/grep.ts:104]、`shell/permissions.ts` [E: packages/core/src/shell/permissions.ts:43]、`patch.ts`、`image-generate.ts`、`video-generate.ts`、`machine.ts`、`opencode.ts` |
+| `shell` | 命令扫描 | `shell/permissions.ts` [E: packages/core/src/shell/permissions.ts:55]、`codemode/fetch.ts`；若扫描器无法解析且存在 `shell` deny 规则，直接抛出 `ShellPermissions.UnverifiableError` [E: packages/core/src/shell/permissions.ts:37] |
+| `glob` | 工具同名 | `glob.ts` [E: packages/core/src/tool/plugin/glob.ts:69] |
+| `grep` | 工具同名 | `grep.ts` [E: packages/core/src/tool/plugin/grep.ts:106] |
+| `execute` | Code Mode | `agent.ts`（`explore` 仅在 `full_codemode` 开启时允许 `execute`） [E: packages/core/src/plugin/agent.ts:101]、`tool.ts` |
+| `webfetch` | 站点级 `save` | `image-generate.ts` [E: packages/core/src/tool/plugin/image-generate.ts:136]、`video-generate.ts` [E: packages/core/src/tool/plugin/video-generate.ts:266]、`codemode/fetch.ts`；`Permission.site(url)` 仅允许保存 origin（含 `/*`），含凭据/通配符/空白的 URL 禁止保存 [E: packages/core/src/permission.ts:163] |
+| `websearch` | 工具同名 | `websearch.ts` [E: packages/core/src/tool/plugin/websearch.ts:61] |
+| `skill` | 技能读取 | `read.ts` [E: packages/core/src/tool/plugin/read.ts:79]、`skill.ts` [E: packages/core/src/tool/plugin/skill.ts:53] |
+| `subagent` | 子代理派发 | `subagent.ts` [E: packages/core/src/tool/plugin/subagent.ts:105]、`codemode-agents.ts` [E: packages/core/src/tool/plugin/codemode-agents.ts:395]、`automation.ts` |
+| `question` | 用户交互 | `question.ts` [E: packages/core/src/tool/plugin/question.ts:66]；`build`/`plan` 默认 allow，`general` 默认 deny |
+| `todowrite` | 实验工具 | `todo.ts` [E: packages/core/src/tool/plugin/todo.ts:61] |
+| `generate_image` | 媒体生成 | `image-generate.ts` [E: packages/core/src/tool/plugin/image-generate.ts:253] |
+| `generate_video` | 媒体生成 | `video-generate.ts` [E: packages/core/src/tool/plugin/video-generate.ts:342] |
+| `artifact_publish` | `explicitActions` | `artifact.ts` [E: packages/core/src/tool/plugin/artifact.ts:195]（禁止通配 `allow`） |
+| `machine_forward` | 远程端口转发 | `machine.ts` [E: packages/core/src/tool/plugin/machine.ts:240] |
+| `opencode_list_mcp_events` | MCP 事件 | `mcp-events.ts` [E: packages/core/src/tool/plugin/mcp-events.ts:44] |
+| `opencode_list_mcp_resources` | MCP 资源 | `mcp-resource.ts` [E: packages/core/src/tool/plugin/mcp-resource.ts:41] |
+| `opencode_read_mcp_resource` | MCP 资源 | `mcp-resource.ts` [E: packages/core/src/tool/plugin/mcp-resource.ts:82] |
+| `opencode_watch_mcp_event` | MCP 监听 | `automation.ts` [E: packages/core/src/automation.ts:1509] |
 
-## 设计动机与坑位
+> 注：V1 迁移（`packages/core/src/v1/config/migrate.ts`）会把旧动作名 `write`/`patch`/`apply_patch` 折叠为 `edit`，`task` → `subagent`，`bash` → `shell`，`experimental_image_generate` → `generate_image`，`experimental_video_generate` → `generate_video` [E: packages/core/src/v1/config/migrate.ts:29]。
 
-- V2 把 permission 名称改成 action/resource/effect，是为了让一个请求可以携带多个 resource 并在 `evaluateInput` 中统一折叠为单个 effect；`write`、`edit`、`apply_patch` 都复用 `edit` action 是工具层的事实。[E: packages/schema/src/permission.ts:28][E: packages/core/src/permission.ts:159][E: packages/core/src/permission.ts:160][E: packages/core/src/tool/edit.ts:153][E: packages/core/src/tool/write.ts:80][E: packages/core/src/tool/apply-patch.ts:117][I]
-- V2 Integration/Credential 是本地凭据注册表，不是云连接器；权限保存表的 `psv_` ID 和 integration/credential 的 ID 不应混淆。[I]
-- `packages/opencode/src/session/message-v2.ts` 属于 V1 与 AI SDK 消息转换层，不是本节点所说的 V2 permission/event-sourced session core；该文件直接 import V1 `Session` 与 AI SDK `convertToModelMessages`。[E: packages/opencode/src/session/message-v2.ts:3][E: packages/opencode/src/session/message-v2.ts:23]
+### 内置 Agent 默认权限
+
+- `build`：`question: * -> allow` [E: packages/core/src/plugin/agent.ts:67]。
+- `general`：`question: * -> deny` [E: packages/core/src/plugin/agent.ts:75]。
+- `explore`：`* -> deny`，显式 allow `shell`/`grep`/`glob`/`webfetch`/`websearch`/`read`/`external_directory`（`*.env`、`*.env.*` 为 `ask`，`*.env.example` 为 `allow`），`subagent -> deny`；仅 `full_codemode` 开启时允许 `execute` [E: packages/core/src/plugin/agent.ts:85]。
+- `plan`：`question -> allow`，`edit: * -> deny`，仅 `~/.opencode/plan/* -> allow` [E: packages/core/src/plugin/plan.ts:33]。
+- `title`、`summary`、`compaction`：`title`/`summary` 均为 `* -> deny` [E: packages/core/src/plugin/agent.ts:110]。
+- 缺失 agent 时的兜底：`missingAgentPermissions = [{ action: "*", resource: "*", effect: "deny" }]` [E: packages/core/src/permission.ts:31]。
+
+## 2. 评估管线与 `PermissionPolicy`
+
+`Permission.Service.evaluateInput()` 严格按如下顺序裁决 [E: packages/core/src/permission.ts:298]：
+
+1. **Base policy**：`PermissionPolicy.fromRules(agent.permissions, session.permissions)`（last-match-wins）；若任意资源判为 `deny` 直接拒绝 [E: packages/core/src/permission.ts:302]。
+2. **ManagedPolicy `tool.use` / `experimental.tool.auto`**：`tool.use` 的 `deny` 直接拒绝并附组织提示消息；`experimental.tool.auto` 的 `deny` 降级为强制 `ask`（`required: true`，不可被 saved rules 跳过） [E: packages/core/src/permission.ts:304] [E: packages/core/src/managed-policy.ts:71]。
+3. **Saved approvals 回退**：若未被 `experimental.permission.save` 禁用，用 `PermissionPolicy.fallback(base, savedPolicy)` 仅结算 `ask`（不覆盖 `deny`/`allow`） [E: packages/core/src/permission.ts:308]。
+4. **插件 Hook**：触发 `permission` / `evaluate` hook [E: packages/core/src/permission.ts:310]。
+5. **无人值守模式 (`Unattended`)**：若存在 `Permission.Unattended` 上下文规则，强制 `ask` 直接转为 `deny`；普通 `ask` 必须被 `Unattended` 显式 `allow` 才放行 [E: packages/core/src/permission.ts:320]。
+
+其他关键行为：
+- 多资源组合遵循格优先级 `deny > ask > allow` [E: packages/core/src/permission/policy.ts:169]。
+- `reply({ reply: "reject", message })` 会拒绝同 `sessionID` + 同 `source.messageID` 批次内所有挂起请求，有 `message` 时以 `CorrectedError` 反馈模型而非终止步骤 [E: packages/core/src/permission.ts:449]。
+- `nested(call, parent)` 让 Code Mode 内部子调用显示在父工具行上 [E: packages/core/src/permission.ts:268]。
+
+## 3. 受管策略 `ConfigPolicy.Action`（11 项）
+
+定义在 `packages/schema/src/config/policy.ts` [E: packages/schema/src/config/policy.ts:24]，`effect` 仅允许 `"allow" | "deny"` [E: packages/schema/src/config/policy.ts:5]。`ManagedPolicy.statements()` 将多份配置按「最早加载的优先级最高（放末尾 last-match-wins）」展开 [E: packages/core/src/managed-policy.ts:11]。
+
+| `action` | `resource` 格式 | `deny` 效果 |
+|---|---|---|
+| `provider.use` | provider ID | 禁用对应 provider |
+| `tool.use` | `<tool>:<input>`（如 `shell:git *`） | 硬拒绝工具调用（无法被用户覆盖） |
+| `experimental.tool.auto` | `<tool>:<input>` | 强制每次人工确认（禁用 Allow always 与自动放行） |
+| `experimental.permission.save` | `<tool>:<input>` | 禁止写入 Allow always 并忽略已有保存批准 |
+| `experimental.server.pair` | `*` | 关闭远程配对、已配对设备与远程访问隧道 |
+| `integration.connect` | integration ID | 禁止列出与连接该 integration |
+| `integration.use` | `<integration>#<account>` 或裸 ID | 控制账号/无账号来源的 integration 使用 [E: packages/core/src/managed-policy.ts:127] |
+| `mcp.use` | MCP server 名称 | 禁止使用指定 MCP server |
+| `skill.use` | skill ID | 禁止使用指定 skill |
+| `plugin.use` | plugin target | 禁止加载指定插件 |
+| `websearch.use` | web search provider ID（如 `opencode`/`exa`） | 禁止使用指定搜索后端 |
+
+兼容解码：旧版 `integration.use` 带 `mcp:` / `skill:` / `plugin:` 前缀时，在 Schema 解码阶段自动映射为 `mcp.use` / `skill.use` / `plugin.use` [E: packages/schema/src/config/policy.ts:48]。
+
+## 4. Saved Rules（`PermissionSaved.Service`）
+
+- 存储在 SQLite `permission` 表，主键 `id` 前缀 `psv_` [E: packages/schema/src/permission-saved.ts:8] [E: packages/core/src/permission/sql.ts:7]。
+- 唯一索引 `permission_project_action_resource_idx`（`(project_id, action, resource)`）；`add()` 使用 `onConflictDoNothing()`，`update()` 捕获唯一冲突抛出 `PermissionSaved.ConflictError` [E: packages/core/src/permission/saved.ts:68] [E: packages/core/src/permission/saved.ts:94]。
+- 当用户以 `"always"` 回复某请求时，若 `request.save` 非空则批量入库，并自动放行所有其他满足新规则且 `metadata.required !== true` 的挂起请求 [E: packages/core/src/permission.ts:472]。
 
 ## Sources
 
-- `packages/core/src/v1/config/permission.ts`
-- `packages/schema/src/v1/permission.ts`
-- `packages/core/src/v1/permission.ts`
-- `packages/opencode/src/permission/index.ts`
-- `packages/schema/src/permission.ts`
 - `packages/core/src/permission.ts`
+- `packages/core/src/permission/policy.ts`
 - `packages/core/src/permission/saved.ts`
-- `packages/core/src/permission/sql.ts`
-- `packages/core/src/tool/builtins.ts`
+- `packages/core/src/managed-policy.ts`
+- `packages/schema/src/permission.ts`
+- `packages/schema/src/permission-saved.ts`
+- `packages/schema/src/config/policy.ts`
 - `packages/core/src/plugin/agent.ts`
+- `packages/core/src/plugin/plan.ts`
+- `packages/core/src/shell/permissions.ts`
+- `packages/core/src/v1/config/migrate.ts`
 
 ## 相关
 
-- `execution.permissions-v1`
-- `execution.permissions-v2`
-- `ref.config-keys`
-- `ref.events`
+- [权限子系统 V2](../subsystems/execution/permissions-v2.md)
+- [Shell 执行 V2](../subsystems/execution/shell-v2.md)
+- [V2 配置 Schema](../surface/config/v2-schema.md)
+- [配置键全集目录](./config-keys.md)
+- [SQLite Drizzle 表与迁移目录](./db-schema.md)
+- [Branded ID 与前缀目录](./id-prefixes.md)

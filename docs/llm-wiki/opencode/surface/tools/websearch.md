@@ -1,123 +1,128 @@
 ---
 id: tool.websearch
-title: WebSearch 工具(Exa/Parallel)
+title: WebSearch 工具与内置搜索 Provider
 kind: tool
 tier: T1
-v: shared
-source: [packages/opencode/src/tool/websearch.ts, packages/opencode/src/tool/mcp-websearch.ts, packages/opencode/src/tool/websearch.txt, packages/opencode/src/tool/registry.ts, packages/opencode/src/effect/runtime-flags.ts, packages/core/src/tool/websearch.ts, packages/core/src/tool/builtins.ts]
-symbols: [WebSearchTool, selectWebSearchProvider, webSearchEnabled, McpWebSearch]
-related: [ref.tool-catalog]
+v: v2
+source:
+  - packages/core/src/tool/plugin/websearch.ts
+  - packages/core/src/websearch.ts
+  - packages/core/src/plugin/websearch/index.ts
+  - packages/core/src/plugin/websearch/provider.ts
+  - packages/core/src/plugin/websearch/mcp.ts
+  - packages/core/src/plugin/websearch/exa.ts
+  - packages/core/src/plugin/websearch/firecrawl.ts
+  - packages/core/src/plugin/websearch/parallel.ts
+  - packages/core/src/plugin/websearch/perplexity.ts
+  - packages/core/src/plugin/websearch/tavily.ts
+  - packages/core/src/plugin/websearch/tinyfish.ts
+  - packages/core/src/tool/model-policy.ts
+symbols: [WebSearchTool, WebSearch, WebSearchPlugins, WebSearchProvider, WebSearchMcp, NO_RESULTS, ProviderKey, Selection]
+related: [subsys.tools.v2, execution.permissions-v2, integrations.question, ref.permission-actions, ref.env-vars, ref.tool-catalog]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> WebSearch 工具是 opencode 的本地 web search provider 工具；V1 通过 registry gate 按 provider/flags 暴露，V2 core 内建保留 Exa/Parallel MCP-JSON 调用以实现 launch parity。
+> `websearch` 是通过可插拔 `WebSearch.Service` 统一接入 6 个内置搜索 provider（Exa、Firecrawl、Parallel、Perplexity、Tavily、TinyFish）及外部集成的联网检索工具，支持首次使用交互式同意/选择表单以及 `random` 模式下的限流/配额故障转移与会话亲和性。
 
 ## 能回答的问题
 
-- V1 `websearch` 什么时候会出现在工具列表里？
-- V1 `selectWebSearchProvider()` 如何在 Exa 与 Parallel 之间选择？
-- WebSearch 调 Exa/Parallel 的 MCP-JSON payload 长什么样？
-- V2 WebSearch 的字段限制与响应大小上限是什么？
-- V2 本地 WebSearch 与 provider-hosted web search 是同一个东西吗？
+- `websearch` 的 `codemode` 配置如何随 `full_codemode` 切换，以及在模型策略层如何被隐藏？
+- 首次调用尚未选定 provider 时，交互式同意弹窗（`forms.ask`）与锁/超时机制如何工作？
+- `WebSearch.Service` 在 `random` 模式下如何做会话粘性、冷却时间（429 / 402 / 432 / MCP `ToolError`）与自动 failover？
+- 6 个内置搜索 provider 各自的协议（MCP vs REST）、端点、环境变量与 keyless 支持情况如何？
 
-## V1
+## 1. Identity
 
-### 1 Identity
+| 属性 | 值 |
+|---|---|
+| Wire name | `websearch` [E: packages/core/src/tool/plugin/websearch.ts:13] |
+| Namespace | 无（顶层） |
+| Code Mode | `full_codemode` 开启时为 `{ pinned: true, idempotent: true }`，否则为 `false`（直连）[E: packages/core/src/tool/plugin/websearch.ts:52]、[E: packages/core/src/tool/plugin/websearch.ts:53]、[E: packages/core/src/tool/plugin/websearch.ts:54] |
+| 插件 ID | `opencode.tool.websearch` [E: packages/core/src/tool/plugin/websearch.ts:40] |
+| 门控条件 | 插件始终注册；`modelTools` 在 `input.websearch === false` 时从请求工具表中隐藏 `websearch` [E: packages/core/src/tool/model-policy.ts:10] |
 
-V1 `WebSearchTool` 通过 `Tool.define("websearch", ...)` 注册，`ToolRegistry` 初始化 `websearch` 并加入 builtin 列表。[E: packages/opencode/src/tool/websearch.ts:99][E: packages/opencode/src/tool/websearch.ts:100][E: packages/opencode/src/tool/registry.ts:109][E: packages/opencode/src/tool/registry.ts:220][E: packages/opencode/src/tool/registry.ts:243] 但 V1 registry 后续会过滤：只有 `webSearchEnabled(input.providerID, { exa: flags.enableExa, parallel: flags.enableParallel })` 为 true 时才把 `websearch` 暴露给模型。[E: packages/opencode/src/tool/registry.ts:293][E: packages/opencode/src/tool/registry.ts:294]
+工具 `description` 动态拼入 `new Date().getFullYear()` 以提示模型检索近期信息 [E: packages/core/src/tool/plugin/websearch.ts:23]。
 
-### 2 用途定位
+## 2. 用途定位
 
-V1 WebSearch 用于查找知识截止后或 current events 信息；prompt 会把当前年份插入 `{{year}}`，要求模型搜索 recent/current 信息时使用当前年份。[E: packages/opencode/src/tool/websearch.txt:2][E: packages/opencode/src/tool/websearch.txt:4][E: packages/opencode/src/tool/websearch.txt:13][E: packages/opencode/src/tool/websearch.ts:107]
+- 为超出训练截止期的事实、文档与实时事件提供联网检索。
+- 后端抽象为 Location 级 `WebSearch.Service`（`@opencode/WebSearch`）[E: packages/core/src/websearch.ts:72]、[E: packages/core/src/websearch.ts:248]，持久化选择保存在 KV 键 `websearch:provider`（支持具体 provider ID、`"random"` 或 `false` 禁用）[E: packages/core/src/websearch.ts:32]、[E: packages/core/src/websearch.ts:33]。
 
-### 3 输入 schema 表
+### 内置搜索 Provider 一览（`WebSearchPlugins`）[E: packages/core/src/plugin/websearch/index.ts:8]
 
-| 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
-|---|---|---:|---|---|---|
-| `query` | `string` | 是 | 无 | 无额外 schema 约束 | 搜索 query。[E: packages/opencode/src/tool/websearch.ts:11] |
-| `numResults` | optional `number` | 否 | Exa payload 默认 `8` | V1 schema 未限制最大值 | Exa 返回结果数量。[E: packages/opencode/src/tool/websearch.ts:12][E: packages/opencode/src/tool/websearch.ts:91] |
-| `livecrawl` | optional `"fallback" | "preferred"` | 否 | `"fallback"` | Exa live crawl mode。[E: packages/opencode/src/tool/websearch.ts:15][E: packages/opencode/src/tool/websearch.ts:92] |
-| `type` | optional `"auto" | "fast" | "deep"` | 否 | `"auto"` | Exa search type。[E: packages/opencode/src/tool/websearch.ts:19][E: packages/opencode/src/tool/websearch.ts:90] |
-| `contextMaxCharacters` | optional `number` | 否 | 无本地 fallback，provider 可自行默认[I] | V1 schema 未限制最大值 | Exa context 字符数上限。[E: packages/opencode/src/tool/websearch.ts:22][E: packages/opencode/src/tool/websearch.ts:93] |
+| Provider ID | 名称 | 协议 / 端点 | 环境变量 | 必须配置 Key | Keyless / 特殊行为 |
+|---|---|---|---|---|---|
+| `exa` | Exa | MCP `web_search_exa` (`https://mcp.exa.ai/mcp`) | `EXA_API_KEY` | 否 | Key 通过 URL query `exaApiKey` 传递；`numResults: 8` |
+| `firecrawl` | Firecrawl | MCP `firecrawl_search` (`https://mcp.firecrawl.dev/v2/mcp`) | `FIRECRAWL_API_KEY` | 否 | Bearer Key；`limit: 8` |
+| `parallel` | Parallel | MCP `web_search` (`https://search.parallel.ai/mcp`) | `PARALLEL_API_KEY` | 否 | Bearer Key；读取 `structuredContent.results` |
+| `perplexity` | Perplexity | REST POST (`https://api.perplexity.ai/search`) | `PERPLEXITY_API_KEY` | **是** (`requiresKey: true`) | 仅在有有效 API key 时列出；`max_results: 8` |
+| `tavily` | Tavily | REST POST (`https://api.tavily.com/search`) | `TAVILY_API_KEY` | 否 | 无 key 时发 `X-Tavily-Access-Mode: keyless` |
+| `tinyfish` | TinyFish | MCP `search` (`https://agent.tinyfish.ai/mcp`) | `TINYFISH_API_KEY` | 否 | 有 key 时需先 `initialize` 换取 `Mcp-Session-Id`；无 key 时发 `X-TinyFish-Access-Mode: keyless` |
 
-### 4 输出 & 大小/截断限制
+统一注册器 `WebSearchProvider.register` / `definePlugin` 负责把每个 provider 同时接入 `ctx.integration`（`key` 与 `env` 认证方式），并在 `requiresKey: true` 时订阅 `credential.switched` 动态 reload 列表 [E: packages/core/src/plugin/websearch/provider.ts:11]、[E: packages/core/src/plugin/websearch/provider.ts:18]、[E: packages/core/src/plugin/websearch/provider.ts:44]、[E: packages/core/src/plugin/websearch/provider.ts:59]、[E: packages/core/src/plugin/websearch/provider.ts:60]、[E: packages/core/src/plugin/websearch/provider.ts:75]。
 
-V1 provider call 返回的 text 直接作为 `output`，如果 provider 没有返回 text，则输出 `No search results found. Please try a different query.`。[E: packages/opencode/src/tool/websearch.ts:133][E: packages/opencode/src/tool/websearch.ts:136] `Tool.define` wrapper 仍会对 result output 做 V1 通用截断。[E: packages/opencode/src/tool/tool.ts:135][E: packages/opencode/src/tool/tool.ts:138]
+## 3. 输入 Schema
 
-### 5 权限
+定义于 `WebSearchTool.Input` [E: packages/core/src/tool/plugin/websearch.ts:27]：
 
-V1 execute 先记录 tool metadata（title 和 provider），然后 `ctx.ask` 请求 `permission: "websearch"`，`patterns` 是 query，`always` 是 `["*"]`；`ctx.ask.metadata` 包含 query、参数和 provider。[E: packages/opencode/src/tool/websearch.ts:117][E: packages/opencode/src/tool/websearch.ts:119][E: packages/opencode/src/tool/websearch.ts:120][E: packages/opencode/src/tool/websearch.ts:121][E: packages/opencode/src/tool/websearch.ts:122][E: packages/opencode/src/tool/websearch.ts:124][E: packages/opencode/src/tool/websearch.ts:125][E: packages/opencode/src/tool/websearch.ts:126][E: packages/opencode/src/tool/websearch.ts:127][E: packages/opencode/src/tool/websearch.ts:128][E: packages/opencode/src/tool/websearch.ts:129]
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `query` | `string` | 是 | 搜索查询词 |
 
-### 6 execute() 走读
+## 4. 输出 & 大小/截断限制
 
-1. `webSearchEnabled()` 的逻辑是：provider id 是 `opencode`，或 `ProviderV2.ID.make("opencode-go")`，或 Exa flag 开启，或 Parallel flag 开启。[E: packages/opencode/src/tool/registry.ts:58][E: packages/opencode/src/tool/registry.ts:60][E: packages/opencode/src/tool/registry.ts:61][E: packages/opencode/src/tool/registry.ts:62][E: packages/opencode/src/tool/registry.ts:63]
-2. V1 `RuntimeFlags` 把 `OPENCODE_EXPERIMENTAL`、`OPENCODE_ENABLE_EXA`、`OPENCODE_EXPERIMENTAL_EXA` 合成 `enableExa`，把 `OPENCODE_ENABLE_PARALLEL`、`OPENCODE_EXPERIMENTAL_PARALLEL` 合成 `enableParallel`。[E: packages/opencode/src/effect/runtime-flags.ts:10][E: packages/opencode/src/effect/runtime-flags.ts:31][E: packages/opencode/src/effect/runtime-flags.ts:33][E: packages/opencode/src/effect/runtime-flags.ts:34][E: packages/opencode/src/effect/runtime-flags.ts:35][E: packages/opencode/src/effect/runtime-flags.ts:36][E: packages/opencode/src/effect/runtime-flags.ts:37][E: packages/opencode/src/effect/runtime-flags.ts:38][E: packages/opencode/src/effect/runtime-flags.ts:39]
-3. `selectWebSearchProvider()` 先读 `OPENCODE_WEBSEARCH_PROVIDER` override；没有 override 时优先 parallel flag，再优先 exa flag，最后用 session checksum 奇偶在 `"exa"` 和 `"parallel"` 间分流。[E: packages/opencode/src/tool/websearch.ts:30][E: packages/opencode/src/tool/websearch.ts:31][E: packages/opencode/src/tool/websearch.ts:32][E: packages/opencode/src/tool/websearch.ts:33][E: packages/opencode/src/tool/websearch.ts:34][E: packages/opencode/src/tool/websearch.ts:36]
-4. Parallel provider 调 `McpWebSearch.call()` 的 tool name 是 `web_search`，payload 是 `objective`、`search_queries`、`session_id`、`model_name`，timeout 是 `25 seconds`。[E: packages/opencode/src/tool/websearch.ts:66][E: packages/opencode/src/tool/websearch.ts:67][E: packages/opencode/src/tool/websearch.ts:70][E: packages/opencode/src/tool/websearch.ts:73][E: packages/opencode/src/tool/websearch.ts:74][E: packages/opencode/src/tool/websearch.ts:75][E: packages/opencode/src/tool/websearch.ts:76][E: packages/opencode/src/tool/websearch.ts:78]
-5. Exa provider 调 `web_search_exa`，payload 是 query/type/numResults/livecrawl/contextMaxCharacters，timeout 也是 `25 seconds`。[E: packages/opencode/src/tool/websearch.ts:83][E: packages/opencode/src/tool/websearch.ts:86][E: packages/opencode/src/tool/websearch.ts:89][E: packages/opencode/src/tool/websearch.ts:90][E: packages/opencode/src/tool/websearch.ts:91][E: packages/opencode/src/tool/websearch.ts:92][E: packages/opencode/src/tool/websearch.ts:93][E: packages/opencode/src/tool/websearch.ts:95]
-6. `mcp-websearch.ts` 把 provider request 编码成 JSON-RPC 2.0 `tools/call`，HTTP Accept 是 `application/json, text/event-stream`，response 可以是 direct JSON 或 SSE `data: ` 行。[E: packages/opencode/src/tool/mcp-websearch.ts:31][E: packages/opencode/src/tool/mcp-websearch.ts:32][E: packages/opencode/src/tool/mcp-websearch.ts:58][E: packages/opencode/src/tool/mcp-websearch.ts:60][E: packages/opencode/src/tool/mcp-websearch.ts:62][E: packages/opencode/src/tool/mcp-websearch.ts:80][E: packages/opencode/src/tool/mcp-websearch.ts:35][E: packages/opencode/src/tool/mcp-websearch.ts:36]
+- **`Output`**：数组 `[{ url, title?, published?, content? }]` [E: packages/core/src/tool/plugin/websearch.ts:31]。
+- **`content`**：无结果时返回常量 `NO_RESULTS = "No search results found. Please try a different query."` [E: packages/core/src/tool/plugin/websearch.ts:14]；有结果时格式化为 `## [title](url)` + 可选 `Published: <ISO>` + 正文片段，并用空行连接。
+- **`metadata`**：`{ provider: result.providerID }`（请求失败时亦附带 `metadata: { provider }`）。
+- **响应与超时限制（`WebSearchMcp`）**：单次响应体上限 `MAX_RESPONSE_BYTES = 256 * 1024`（256 KiB）[E: packages/core/src/plugin/websearch/mcp.ts:9]，单次请求超时 `25s` [E: packages/core/src/plugin/websearch/mcp.ts:80]、[E: packages/core/src/plugin/websearch/mcp.ts:86]。
 
-## V2
+## 5. 权限
 
-### 1 Identity
+执行前调用 `permission.assert({ action: "websearch", resources: [input.query], save: ["*"], metadata: input, ...Permission.invocation(context) })` [E: packages/core/src/tool/plugin/websearch.ts:61]。
 
-V2 `WebSearchTool` name 是 `"websearch"`，`BuiltInTools.node` 把 `WebSearchTool.node` 放进内建工具 dependency list。[E: packages/core/src/tool/websearch.ts:18][E: packages/core/src/tool/builtins.ts:31][E: packages/core/src/tool/builtins.ts:45] V2 `BuiltInTools` 当前没有 V1 的 `webSearchEnabled()` 过滤[I]；该工具作为 core built-in 在 `tools.register({ [name]: Tool.make(...) })` 注册，然后在 execute 内选择 Exa/Parallel provider。[E: packages/core/src/tool/websearch.ts:200][E: packages/core/src/tool/websearch.ts:201][E: packages/core/src/tool/websearch.ts:207]
+## 6. `execute()` 走读
 
-### 2 用途定位
+1. **权限断言**：按 `input.query` 断言 `websearch` 权限。
+2. **执行搜索与 provider 选择回调**：调用 `websearch.query({ ...input, providerID }, { sessionID, onProvider })`，并通过 `context.progress({ provider })` 实时上报选中的搜索源。
+3. **未配置时交互式授权（`WebSearch.ProviderRequired`）**：[E: packages/core/src/tool/plugin/websearch.ts:76]
+   - 使用进程级 `providerSelectionLock`（信号量 1）串行化并发请求，避免同时弹出多个询问框 [E: packages/core/src/tool/plugin/websearch.ts:15]。
+   - 若他人已选好默认 provider 则直接重查；否则调用 `forms.ask` 询问允许（默认写入 `"random"`）、选择特定 provider（二次 `forms.ask`）或禁用（写入 `false` 并抛 `WebSearch.DisabledError`）[E: packages/core/src/tool/plugin/websearch.ts:84]、[E: packages/core/src/tool/plugin/websearch.ts:117]。
+   - 整段选择流程限时 `"1 minute"`，超时或取消按 `"Web search cancelled"` 失败。
+4. **`WebSearch.Service.query` 故障转移**：[E: packages/core/src/websearch.ts:162]、[E: packages/core/src/websearch.ts:198]
+   - 当 `choice === "random"` 时，按 `sessionID` 维护会话亲和性 `preferred`（订阅 `SessionEvent.Deleted` / `Moved` 清理）。
+   - 若发生 HTTP `429`（按 `retry-after` 秒数/日期，默认 `60s`）、HTTP `402`/`432`（`QUOTA_COOLDOWN = 15 min`）或 `WebSearchMcp.ToolError`（HTTP 200 但 MCP `isError: true`，如 keyless 配额耗尽，冷却 `15 min`），记录冷却并无缝切换到其他未尝试的 provider [E: packages/core/src/websearch.ts:205]、[E: packages/core/src/websearch.ts:215]、[E: packages/core/src/websearch.ts:228]、[E: packages/core/src/websearch.ts:232]、[E: packages/core/src/websearch.ts:240]。
+   - `401`/`403` 认证失败不会触发 failover，直接暴露错误。
+5. **错误文案映射**：`402` 且 `providerID === "opencode"` 返回专属充值提示 `hostedPaymentRequired` [E: packages/core/src/tool/plugin/websearch.ts:20]、[E: packages/core/src/tool/plugin/websearch.ts:196]；`429` / `401` 查 `httpErrors` 表 [E: packages/core/src/tool/plugin/websearch.ts:16]；`WebSearchMcp.ToolError` 直接保留 provider 错误文本 [E: packages/core/src/tool/plugin/websearch.ts:192]。
 
-V2 description 明确说这是 provider-independent local tool，后端是 Exa 或 Parallel；provider-hosted web search tools 是独立概念，由 model provider 执行。[E: packages/core/src/tool/websearch.ts:32][E: packages/core/src/tool/websearch.ts:34]
+## 7. 设计动机、边缘情况与陷阱
 
-### 3 输入 schema 表
-
-| 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
-|---|---|---:|---|---|---|
-| `query` | `string` | 是 | 无 | 无额外 schema 约束 | 搜索 query。[E: packages/core/src/tool/websearch.ts:41] |
-| `numResults` | optional positive int | 否 | Exa payload 默认 `8` | `<= 20` | 结果数量。[E: packages/core/src/tool/websearch.ts:22][E: packages/core/src/tool/websearch.ts:42][E: packages/core/src/tool/websearch.ts:224] |
-| `livecrawl` | optional `"fallback" | "preferred"` | 否 | `"fallback"` | Exa live crawl mode。[E: packages/core/src/tool/websearch.ts:45][E: packages/core/src/tool/websearch.ts:225] |
-| `type` | optional `"auto" | "fast" | "deep"` | 否 | `"auto"` | Exa search type。[E: packages/core/src/tool/websearch.ts:49][E: packages/core/src/tool/websearch.ts:223] |
-| `contextMaxCharacters` | optional positive int | 否 | 无本地 fallback，provider 可自行默认[I] | `<= 50000` | Exa context 字符数上限。[E: packages/core/src/tool/websearch.ts:23][E: packages/core/src/tool/websearch.ts:52][E: packages/core/src/tool/websearch.ts:226] |
-
-### 4 输出 & 大小/截断限制
-
-V2 output schema 是 `{ provider, text }`，`toModelOutput` 只把 `output.text` 发成 text content。[E: packages/core/src/tool/websearch.ts:187][E: packages/core/src/tool/websearch.ts:188][E: packages/core/src/tool/websearch.ts:189][E: packages/core/src/tool/websearch.ts:205] V2 MCP response body 在 parse 前限制为 `MAX_RESPONSE_BYTES = 256 * 1024`，超限会失败。[E: packages/core/src/tool/websearch.ts:24][E: packages/core/src/tool/websearch.ts:173][E: packages/core/src/tool/websearch.ts:175][E: packages/core/src/tool/websearch.ts:176]
-
-### 5 权限
-
-V2 WebSearch 使用 `PermissionV2.Service.assert`，`action` 是 `websearch`，`resources` 是 query，`save` 是 `["*"]`，metadata 合并 input 与 provider。[E: packages/core/src/tool/websearch.ts:11][E: packages/core/src/tool/websearch.ts:197][E: packages/core/src/tool/websearch.ts:209][E: packages/core/src/tool/websearch.ts:210][E: packages/core/src/tool/websearch.ts:211][E: packages/core/src/tool/websearch.ts:212][E: packages/core/src/tool/websearch.ts:213]
-
-### 6 execute() 走读
-
-1. `defaultConfigLayer` 读取 `OPENCODE_WEBSEARCH_PROVIDER` override、Exa/Parallel enable flags 与 API keys。[E: packages/core/src/tool/websearch.ts:73][E: packages/core/src/tool/websearch.ts:75][E: packages/core/src/tool/websearch.ts:76][E: packages/core/src/tool/websearch.ts:79][E: packages/core/src/tool/websearch.ts:80][E: packages/core/src/tool/websearch.ts:81][E: packages/core/src/tool/websearch.ts:82]
-2. `selectProvider()` 规则与 V1 对齐：override 优先，然后 Parallel flag、Exa flag，最后按 session checksum 奇偶分流。[E: packages/core/src/tool/websearch.ts:88][E: packages/core/src/tool/websearch.ts:93][E: packages/core/src/tool/websearch.ts:94][E: packages/core/src/tool/websearch.ts:95][E: packages/core/src/tool/websearch.ts:96]
-3. V2 MCP request 也是 JSON-RPC 2.0 `tools/call`，POST body 里包含 `params: { name: tool, arguments: value }`。[E: packages/core/src/tool/websearch.ts:137][E: packages/core/src/tool/websearch.ts:139][E: packages/core/src/tool/websearch.ts:141][E: packages/core/src/tool/websearch.ts:161][E: packages/core/src/tool/websearch.ts:164][E: packages/core/src/tool/websearch.ts:168]
-4. Exa URL 会在有 `EXA_API_KEY` 时附加 `exaApiKey` query param；Parallel 会发送 User-Agent，并在有 `PARALLEL_API_KEY` 时发送 Bearer Authorization。[E: packages/core/src/tool/websearch.ts:145][E: packages/core/src/tool/websearch.ts:148][E: packages/core/src/tool/websearch.ts:240][E: packages/core/src/tool/websearch.ts:241]
-5. execute 的 failure-channel error 会映射成 `ToolFailure({ message: "Unable to search the web for <query>" })`。[E: packages/core/src/tool/websearch.ts:248]
-
-## V1 vs V2 差异
-
-| 维度 | V1 | V2 |
-|---|---|---|
-| 门控 | `webSearchEnabled()` 要求 provider 是 `opencode` 或 `opencode-go`，或 Exa/Parallel flag 开启。[E: packages/opencode/src/tool/registry.ts:58][E: packages/opencode/src/tool/registry.ts:60][E: packages/opencode/src/tool/registry.ts:61] | V2 builtins 注册 websearch；源码没有 V1 registry 的 provider gate。[E: packages/core/src/tool/builtins.ts:45][E: packages/core/src/tool/websearch.ts:199][I] |
-| Provider 选择 | `selectWebSearchProvider()` 使用 env override、flags、session checksum。[E: packages/opencode/src/tool/websearch.ts:31][E: packages/opencode/src/tool/websearch.ts:32][E: packages/opencode/src/tool/websearch.ts:33][E: packages/opencode/src/tool/websearch.ts:34][E: packages/opencode/src/tool/websearch.ts:36] | `selectProvider()` 使用 config override、flags、session checksum。[E: packages/core/src/tool/websearch.ts:93][E: packages/core/src/tool/websearch.ts:94][E: packages/core/src/tool/websearch.ts:95][E: packages/core/src/tool/websearch.ts:96] |
-| 字段限制 | V1 `numResults` 与 `contextMaxCharacters` 是 optional number，没有 max schema check。[E: packages/opencode/src/tool/websearch.ts:12][E: packages/opencode/src/tool/websearch.ts:22] | V2 限制 `numResults <= 20`、`contextMaxCharacters <= 50000`。[E: packages/core/src/tool/websearch.ts:22][E: packages/core/src/tool/websearch.ts:42][E: packages/core/src/tool/websearch.ts:52] |
-| Parallel payload | V1 会传 `model_name`。[E: packages/opencode/src/tool/websearch.ts:76] | V2 Parallel payload 只含 `objective`、`search_queries`、`session_id`，不含 model name。[E: packages/core/src/tool/websearch.ts:234][E: packages/core/src/tool/websearch.ts:235][E: packages/core/src/tool/websearch.ts:236][I] |
-
-## 设计动机·edge·历史
-
-V2 WebSearch 的 description 把它称为 provider-independent local tool，并明确 provider-hosted web search 是 separate，这说明 V2 暂时保留产品后端直连，而不是把所有 web search 统一进 provider route。[E: packages/core/src/tool/websearch.ts:32][E: packages/core/src/tool/websearch.ts:34][I]
+- **HTTP 200 隐藏配额错误**：MCP 协议把 keyless 配额耗尽等工具错误包在 HTTP 200 + `isError: true` 中；`WebSearchMcp.call` 将其转为 `WebSearchMcp.ToolError` 以便 `random` 模式识别并进入 15 分钟冷却与 failover [E: packages/core/src/plugin/websearch/mcp.ts:18]、[E: packages/core/src/plugin/websearch/mcp.ts:91]。
+- **SSE 混杂通知解析**：部分 MCP 搜索端点会在同一流先发送通知或请求，`extractResult` 只采纳含 `id` 且不含 `method` 的 JSON-RPC 响应，并补发 `\n\n` 处理缺少结尾分隔符的响应体。
+- **并发请求不重复弹窗**：`providerSelectionLock` 与锁内的二次 `websearch.default()` 检查确保并行发起的多个 `websearch` 调用只向用户弹一次许可表单。
+- **Code Mode 置顶**：在 `full_codemode` 下将 `websearch` 设为 `{ pinned: true, idempotent: true }`，让简单问题无需先搜索 catalog 就能直接调用。
 
 ## Sources
 
-- packages/opencode/src/tool/websearch.ts
-- packages/opencode/src/tool/mcp-websearch.ts
-- packages/opencode/src/tool/websearch.txt
-- packages/opencode/src/tool/registry.ts
-- packages/opencode/src/effect/runtime-flags.ts
-- packages/core/src/tool/websearch.ts
-- packages/core/src/tool/builtins.ts
+- `packages/core/src/tool/plugin/websearch.ts`
+- `packages/core/src/websearch.ts`
+- `packages/core/src/plugin/websearch/index.ts`
+- `packages/core/src/plugin/websearch/provider.ts`
+- `packages/core/src/plugin/websearch/mcp.ts`
+- `packages/core/src/plugin/websearch/exa.ts`
+- `packages/core/src/plugin/websearch/firecrawl.ts`
+- `packages/core/src/plugin/websearch/parallel.ts`
+- `packages/core/src/plugin/websearch/perplexity.ts`
+- `packages/core/src/plugin/websearch/tavily.ts`
+- `packages/core/src/plugin/websearch/tinyfish.ts`
+- `packages/core/src/tool/model-policy.ts`
 
 ## 相关
 
-- [全工具字段 catalog](../../reference/tool-catalog.md)
+- [工具子系统 V2](../../subsystems/tools/v2.md)
+- [权限子系统 V2](../../subsystems/execution/permissions-v2.md)
+- [Question 与 Form 子系统](../../subsystems/integrations/question.md)
+- [权限动作参考](../../reference/permission-actions.md)
+- [环境变量参考](../../reference/env-vars.md)
+- [工具目录](../../reference/tool-catalog.md)

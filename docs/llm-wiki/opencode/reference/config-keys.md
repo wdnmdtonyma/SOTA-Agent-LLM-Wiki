@@ -1,218 +1,174 @@
 ---
 id: ref.config-keys
-title: Config key 全 catalog(V1 + V2)
-kind: reference
+title: OpenCode 2.x 配置键全集与 V1 迁移映射
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/core/src/v1/config/
-  - packages/core/src/config/
+  - packages/schema/src/config.ts
+  - packages/schema/src/config/agent.ts
+  - packages/schema/src/config/command.ts
+  - packages/schema/src/config/compaction.ts
+  - packages/schema/src/config/experimental.ts
+  - packages/schema/src/config/flag.ts
+  - packages/schema/src/config/formatter.ts
+  - packages/schema/src/config/identity.ts
+  - packages/schema/src/config/lsp.ts
+  - packages/schema/src/config/mcp.ts
+  - packages/schema/src/config/media.ts
+  - packages/schema/src/config/model.ts
+  - packages/schema/src/config/plugin.ts
+  - packages/schema/src/config/policy.ts
+  - packages/schema/src/config/provider.ts
+  - packages/schema/src/config/reference.ts
+  - packages/schema/src/config/shell.ts
+  - packages/schema/src/config/tool-output.ts
+  - packages/schema/src/config/warming.ts
+  - packages/schema/src/config/watcher.ts
+  - packages/schema/src/config/websearch.ts
+  - packages/schema/src/config/worktree.ts
   - packages/core/src/v1/config/migrate.ts
-  - packages/opencode/src/config/v2-compat.ts
-  - packages/opencode/src/config/config.ts
-status: verified
 symbols:
-  - ConfigV1.Info
   - Config.Info
-  - ConfigMigrateV1.migrate
-  - ConfigV2Compat.lower
+  - Config.Patch
+  - ConfigExperimental.Info
+  - ConfigFlag.registry
+  - ConfigProvider.Info
+  - ConfigMigrateV1
+related:
+  - config.v2-schema
+  - config.v2-integrations
+  - config.v1-core
+  - config.migration
+  - persistence.config-loading
+  - ref.env-vars
+  - ref.permission-actions
 evidence: explicit
-updated: 7945de2089
+status: verified
+updated: b1bb6ba41f
 ---
 
-> 这份节点是机器可读的 config key 总账：V1 是当前 V1 CLI/agent surface 的配置 schema，V2 是 `@opencode/v2` core 的 `Config.Info` schema。
+> `packages/schema/src/config.ts` 定义 OpenCode 2.x 顶层 **`Config.Info` 共 32 个配置键**，下辖 21 个 `packages/schema/src/config/*.ts` 子模块（含 `experimental` 下的 **11 个显式非 Flag 键 + 21 个 `ConfigFlag.registry` 布尔开关**）；`packages/core/src/v1/config/migrate.ts` 负责把 V1 的 agent/command/mcp/provider/model/permission 键结构迁移到 2.x Schema。
 
 ## 能回答的问题
 
-- V1 `opencode.json` 支持哪些顶层 key，哪些是 deprecated？
-- V2 `Config.Info` 支持哪些顶层 key，哪些是从 V1 重命名迁移来的？
-- agent、provider、mcp、lsp、formatter、attachment、compaction 等嵌套对象有哪些字段？
-- V1→V2 迁移怎样处理 `permission/tools/write/patch`、`mode/agent`、`plugin/plugins`？
+- `Config.Info` 的全部 32 个顶层键及类型是什么？
+- `agents`、`commands`、`compaction`、`formatter`、`lsp`、`mcp`、`media`、`providers`、`identities`、`warming`、`worktree` 等子对象包含哪些字段？
+- `experimental` 区块有哪些非 Flag 配置项与废弃兼容项？
+- V1 配置（如 `tools`/`permission`/`task`/`bash`/`subtask`/`enabled`/`npm`/`api`/`setCacheKey`/`enterpriseUrl`/`interleaved`/`context_over_200k`）如何映射到 2.x 字段？
 
-## V1
+## 1. 顶层 `Config.Info` 全部 32 键（`packages/schema/src/config.ts`）
 
-V1 schema 的主入口是 `ConfigV1.Info`，顶层还定义了 well-known `config` 与 `remote_config` 两个包装字段。[E: packages/core/src/v1/config/config.ts:32][E: packages/core/src/v1/config/config.ts:23][E: packages/core/src/v1/config/config.ts:24] V2 loader 会用 V1 schema decode 旧配置，并在 `ConfigMigrateV1.isV1(input)` 命中时迁移到 V2 schema。[E: packages/core/src/config.ts:145][E: packages/core/src/config.ts:156][E: packages/core/src/config.ts:157]
+| # | 键名 | 类型 / 子 Schema | 行号 | 说明 |
+|---:|---|---|---:|---|
+| 1 | `$schema` | `string?` | [E: packages/schema/src/config.ts:28] | JSON Schema URI |
+| 2 | `shell` | `string?` | [E: packages/schema/src/config.ts:31] | 默认 shell 路径 |
+| 3 | `model` | `ConfigModel.Selection?` | [E: packages/schema/src/config.ts:34] | `"provider/model#variant"` 或 `{ providerID, model, variant? }` |
+| 4 | `default_agent` | `string?` | [E: packages/schema/src/config.ts:37] | 默认主代理 ID |
+| 5 | `update` | `"disable" \| "notify" \| "auto"?` | [E: packages/schema/src/config.ts:40] | 自动更新策略 |
+| 6 | `share` | `"manual" \| "auto" \| "disabled"?` | [E: packages/schema/src/config.ts:43] | 会话分享策略 |
+| 7 | `enterprise` | `{ url? }?` | [E: packages/schema/src/config.ts:46] | 企业服务地址 |
+| 8 | `username` | `string?` | [E: packages/schema/src/config.ts:53] | 自定义用户名 |
+| 9 | `timezone` | `string?` | [E: packages/schema/src/config.ts:56] | 默认时区 |
+| 10 | `automations` | `boolean?` | [E: packages/schema/src/config.ts:59] | 是否启用自动化任务 |
+| 11 | `permissions` | `Permission.Ruleset?` | [E: packages/schema/src/config.ts:63] | 全局权限规则数组（`{ action, resource, effect }`） |
+| 12 | `policies` | `ConfigPolicy.Info[]?` | [E: packages/schema/src/config.ts:66] | 顶层受管策略（11 种 `ConfigPolicy.Action`） |
+| 13 | `agents` | `Record<string, ConfigAgent.Info>?` | [E: packages/schema/src/config.ts:69] | Agent 覆盖与自定义 |
+| 14 | `snapshots` | `boolean?` | [E: packages/schema/src/config.ts:72] | 文件快照开关 |
+| 15 | `watcher` | `ConfigWatcher.Info?` | [E: packages/schema/src/config.ts:75] | 文件监视忽略规则 |
+| 16 | `formatter` | `ConfigFormatter.Info?` | [E: packages/schema/src/config.ts:78] | 格式化器开关或映射 |
+| 17 | `lsp` | `ConfigLSP.Info?` | [E: packages/schema/src/config.ts:81] | LSP 开关或 server 映射 |
+| 18 | `media` | `ConfigMedia.Info?` | [E: packages/schema/src/config.ts:84] | 图像缩放与大小限制 |
+| 19 | `tool_output` | `ConfigToolOutput.Info?` | [E: packages/schema/src/config.ts:87] | 工具输出行数/字节截断上限 |
+| 20 | `mcp` | `ConfigMCP.Info?` | [E: packages/schema/src/config.ts:90] | MCP 超时与服务器表 |
+| 21 | `compaction` | `ConfigCompaction.Info?` | [E: packages/schema/src/config.ts:93] | 上下文压缩策略 |
+| 22 | `skills` | `string[]?` | [E: packages/schema/src/config.ts:96] | 额外 skill 搜索路径 |
+| 23 | `commands` | `Record<string, ConfigCommand.Info>?` | [E: packages/schema/src/config.ts:99] | 自定义斜杠命令 |
+| 24 | `instructions` | `string[]?` | [E: packages/schema/src/config.ts:102] | 额外指令文件列表 |
+| 25 | `references` | `ConfigReference.Info?` | [E: packages/schema/src/config.ts:105] | Git/本地参考仓库映射 |
+| 26 | `websearch` | `false \| { provider: "random" \| WebSearch.ID }?` | [E: packages/schema/src/config.ts:108] | Web 搜索开关与提供商 |
+| 27 | `plugins` | `(string \| { package, options? })[]?` | [E: packages/schema/src/config.ts:111] | 插件清单 |
+| 28 | `worktree` | `ConfigWorktree.Info?` | [E: packages/schema/src/config.ts:114] | Worktree 父目录 |
+| 29 | `warming` | `boolean \| ConfigWarming.Info?` | [E: packages/schema/src/config.ts:117] | 提示词缓存保活 |
+| 30 | `providers` | `Record<string, ConfigProvider.Info>?` | [E: packages/schema/src/config.ts:120] | Provider 与模型覆写 |
+| 31 | `identities` | `Record<string, ConfigIdentity.Info>?` | [E: packages/schema/src/config.ts:121] | 企业 OIDC/command 身份源 |
+| 32 | `experimental` | `ConfigExperimental.Info?` | [E: packages/schema/src/config.ts:125] | 实验设置与 21 个 Flag |
 
-### V1 top-level keys
+另外导出轻量局部补丁 Schema `Config.Patch`：`{ shell?, agents?: Record<NonEmptyString, { model? }>, experimental? }` [E: packages/schema/src/config.ts:132]。
 
-| Key | Type/shape | Status | Evidence |
+## 2. 子 Schema 键全集（`packages/schema/src/config/*.ts`）
+
+| 子模块 | 完整字段列表 |
+|---|---|
+| `agent.ts` | `model`, `request`（`headers`, `body`）, `system`, `description`, `mode`（`subagent \| primary \| all`）, `hidden`, `color`（`#RRGGBB`，非法值解码忽略）, `steps`, `disabled`, `permissions` [E: packages/schema/src/config/agent.ts:12] |
+| `command.ts` | `template`（必填）, `description`, `agent`, `model`, `subagent`, `subtask`（deprecated alias） [E: packages/schema/src/config/command.ts:7] |
+| `compaction.ts` | `auto`, `background`（默认 `true`）, `keep`（`{ tokens? }`）, `buffer`（`"1%".."99%"` 或 `NonNegativeInt`） [E: packages/schema/src/config/compaction.ts:16] |
+| `formatter.ts` | `boolean \| Record<string, Entry>`；`Entry`: `disabled`, `command`, `environment`, `extensions` [E: packages/schema/src/config/formatter.ts:6] |
+| `identity.ts` | `oidc`: `name`, `issuer`, `client_id`, `client_secret`, `scope`, `token`（`access \| id`）, `callback_port`, `redirect_uri`；`command`: `name`, `command: string[]` [E: packages/schema/src/config/identity.ts:13] [E: packages/schema/src/config/identity.ts:40] |
+| `lsp.ts` | `boolean \| Record<string, { disabled: true } \| Server>`；`Server`: `command`, `extensions`, `disabled`, `env`, `initialization` [E: packages/schema/src/config/lsp.ts:10] |
+| `mcp.ts` | `timeout`, `servers`（`Record<string, Mcp.ServerConfig>`） [E: packages/schema/src/config/mcp.ts:19] |
+| `media.ts` | `image`: `auto_resize`, `max_width`, `max_height`, `max_base64_bytes` [E: packages/schema/src/config/media.ts:6] |
+| `model.ts` | 短串 `^[^/#]+/[^#]+(?:#[^#]+)?$` 或 `{ providerID, model, variant? }` [E: packages/schema/src/config/model.ts:19] |
+| `plugin.ts` | `string \| { package, options? }` 数组 [E: packages/schema/src/config/plugin.ts:6] |
+| `policy.ts` | `{ action: ConfigPolicy.Action (11 项), resource, effect: "allow" \| "deny" }`（参见 [权限 Action 目录](./permission-actions.md)） [E: packages/schema/src/config/policy.ts:24] |
+| `provider.ts` | Provider 级：`canonical`, `name`, `env`, `package`, `compatibility`, `settings`, `headers`, `body`, `identity`, `discovery`（`format: openai \| openrouter \| litellm`, `path?`）, `models`；Model 级：`modelID`, `type`, `family`, `name`, `releaseDate`, `compatibility`, `package`, `realtime`, `settings`, `headers`, `body`, `capabilities`（含 `reasoning`）, `variants`（禁止覆写 `cache`）, `cost`, `disabled`, `limit` [E: packages/schema/src/config/provider.ts:91] [E: packages/schema/src/config/provider.ts:130] |
+| `reference.ts` | `Record<string, string \| Git \| Local>`；`Git`: `repository`, `branch`, `description`, `hidden`；`Local`: `path`, `description`, `hidden` [E: packages/schema/src/config/reference.ts:6] |
+| `shell.ts` | `ConfigShell.Option`: `path`, `name`, `acceptable`（运行时选项结构） [E: packages/schema/src/config/shell.ts:5] |
+| `tool-output.ts` | `max_lines`, `max_bytes` [E: packages/schema/src/config/tool-output.ts:6] |
+| `warming.ts` | `boolean \| { prompt?, interval?: "auto" \| Duration, duration?: Duration }`（默认 `"auto"` / `"30 minutes"`） [E: packages/schema/src/config/warming.ts:6] |
+| `watcher.ts` | `ignore: string[]?` [E: packages/schema/src/config/watcher.ts:6] |
+| `websearch.ts` | `false \| { provider: "random" \| WebSearch.ID }` [E: packages/schema/src/config/websearch.ts:6] |
+| `worktree.ts` | `directory`（必填非空字符串） [E: packages/schema/src/config/worktree.ts:5] |
+
+## 3. `ConfigExperimental.Info`（11 个显式键 + 21 个 Flag 键）
+
+21 个布尔 Flag 键由 `Record.map(ConfigFlag.registry, ...)` 自动展开（完整清单见 [环境变量与 Flag 目录](./env-vars.md)） [E: packages/schema/src/config/experimental.ts:25]；其余 **11** 个显式键如下：
+
+| 键名 | 类型 | 状态 / 默认 | 源码 |
 |---|---|---|---|
-| `$schema` | string | active | [E: packages/core/src/v1/config/config.ts:33] |
-| `shell` | string | active | [E: packages/core/src/v1/config/config.ts:36] |
-| `logLevel` | `DEBUG|INFO|WARN|ERROR` | V1-only / migration detector | [E: packages/core/src/v1/config/config.ts:37][E: packages/core/src/v1/config/migrate.ts:11] |
-| `server` | server object | V1-only / migration detector | [E: packages/core/src/v1/config/config.ts:38][E: packages/core/src/v1/config/migrate.ts:12] |
-| `command` | record of command config | renamed to V2 `commands` | [E: packages/core/src/v1/config/config.ts:41][E: packages/core/src/v1/config/migrate.ts:63] |
-| `skills` | paths/urls config | active, migrated to string array | [E: packages/core/src/v1/config/config.ts:44][E: packages/core/src/v1/config/migrate.ts:62] |
-| `references` | named local/git references | active | [E: packages/core/src/v1/config/config.ts:45] |
-| `reference` | same shape as `references` | deprecated alias | [E: packages/core/src/v1/config/config.ts:48][E: packages/core/src/v1/config/config.ts:49] |
-| `watcher.ignore` | string array | active | [E: packages/core/src/v1/config/config.ts:51] |
-| `snapshot` | boolean | renamed to V2 `snapshots` | [E: packages/core/src/v1/config/config.ts:52][E: packages/core/src/v1/config/migrate.ts:47] |
-| `plugin` | plugin spec array | renamed to V2 `plugins` | [E: packages/core/src/v1/config/config.ts:56][E: packages/core/src/v1/config/migrate.ts:66] |
-| `share` | `manual|auto|disabled` | active | [E: packages/core/src/v1/config/config.ts:57] |
-| `autoshare` | boolean | deprecated; migrates to `share: "auto"` | [E: packages/core/src/v1/config/config.ts:61][E: packages/core/src/v1/config/config.ts:62][E: packages/core/src/v1/config/migrate.ts:42] |
-| `autoupdate` | boolean or `notify` | active | [E: packages/core/src/v1/config/config.ts:64] |
-| `disabled_providers` | string array | V1 provider gating | [E: packages/core/src/v1/config/config.ts:68] |
-| `enabled_providers` | string array | V1 provider allow-list | [E: packages/core/src/v1/config/config.ts:71] |
-| `model` | `provider/model` string | active | [E: packages/core/src/v1/config/config.ts:74] |
-| `small_model` | `provider/model` string | V1-only / migration detector | [E: packages/core/src/v1/config/config.ts:77][E: packages/core/src/v1/config/migrate.ts:20] |
-| `default_agent` | agent name | active | [E: packages/core/src/v1/config/config.ts:80] |
-| `subagent_depth` | non-negative int | V1-only; V1 CLI `ConfigV2Compat.lower` 会把 V2 `experimental.subagent_depth` 降到这个顶层 key | [E: packages/core/src/v1/config/config.ts:84] [E: packages/opencode/src/config/v2-compat.ts:196] [E: packages/opencode/src/config/v2-compat.ts:204] |
-| `username` | string | active | [E: packages/core/src/v1/config/config.ts:87] |
-| `mode` | record of agent config | deprecated alias for `agent`; migrates as primary agents | [E: packages/core/src/v1/config/config.ts:90][E: packages/core/src/v1/config/config.ts:95][E: packages/core/src/v1/config/migrate.ts:100] |
-| `agent` | built-in/custom agent map | active | [E: packages/core/src/v1/config/config.ts:96] |
-| `provider` | provider config map | renamed to V2 `providers` | [E: packages/core/src/v1/config/config.ts:110][E: packages/core/src/v1/config/migrate.ts:70] |
-| `mcp` | MCP server map | active, migrated with field renames | [E: packages/core/src/v1/config/config.ts:113][E: packages/core/src/v1/config/migrate.ts:127] |
-| `formatter` | formatter config | active | [E: packages/core/src/v1/config/config.ts:116] |
-| `lsp` | LSP config | active | [E: packages/core/src/v1/config/config.ts:120] |
-| `instructions` | string array | active | [E: packages/core/src/v1/config/config.ts:124] |
-| `layout` | layout enum | deprecated | [E: packages/core/src/v1/config/config.ts:127] |
-| `permission` | V1 permission config | migrated to V2 `permissions` | [E: packages/core/src/v1/config/config.ts:128][E: packages/core/src/v1/config/migrate.ts:45] |
-| `tools` | record of boolean | migrated to V2 permission rules | [E: packages/core/src/v1/config/config.ts:129][E: packages/core/src/v1/config/migrate.ts:74] |
-| `attachment` | attachment processing config | renamed to V2 `attachments` | [E: packages/core/src/v1/config/config.ts:130][E: packages/core/src/v1/config/migrate.ts:51] |
-| `enterprise.url` | string | active | [E: packages/core/src/v1/config/config.ts:134] |
-| `tool_output.max_lines` | positive int | active | [E: packages/core/src/v1/config/config.ts:138] |
-| `tool_output.max_bytes` | positive int | active | [E: packages/core/src/v1/config/config.ts:141] |
-| `compaction.auto` | boolean | active | [E: packages/core/src/v1/config/config.ts:151] |
-| `compaction.prune` | boolean | active | [E: packages/core/src/v1/config/config.ts:154] |
-| `compaction.tail_turns` | non-negative int | V1 shape | [E: packages/core/src/v1/config/config.ts:157] |
-| `compaction.preserve_recent_tokens` | non-negative int | migrates to V2 `compaction.keep.tokens` | [E: packages/core/src/v1/config/config.ts:161][E: packages/core/src/v1/config/migrate.ts:58] |
-| `compaction.reserved` | non-negative int | migrates to V2 `compaction.buffer` | [E: packages/core/src/v1/config/config.ts:164][E: packages/core/src/v1/config/migrate.ts:60] |
-| `experimental.disable_paste_summary` | boolean | V1 experimental | [E: packages/core/src/v1/config/config.ts:171] |
-| `experimental.batch_tool` | boolean | V1 experimental | [E: packages/core/src/v1/config/config.ts:172] |
-| `experimental.openTelemetry` | boolean | V1 experimental | [E: packages/core/src/v1/config/config.ts:173] |
-| `experimental.primary_tools` | string array | V1 experimental | [E: packages/core/src/v1/config/config.ts:176] |
-| `experimental.continue_loop_on_deny` | boolean | V1 experimental | [E: packages/core/src/v1/config/config.ts:179] |
-| `experimental.mcp_timeout` | positive int | migrates into V2 MCP timeout when present | [E: packages/core/src/v1/config/config.ts:182][E: packages/core/src/v1/config/migrate.ts:133] |
-| `experimental.policies` | policy array | migrated to V2 experimental policies | [E: packages/core/src/v1/config/config.ts:185][E: packages/core/src/v1/config/migrate.ts:69] |
+| `portable_shell_scanner` | `boolean?` | Deprecated（内建扫描器已常开） | [E: packages/schema/src/config/experimental.ts:11] |
+| `codemode_vm` | `boolean?` | Deprecated（Code Mode 恒运行在 VM） | [E: packages/schema/src/config/experimental.ts:14] |
+| `session_tools` | `boolean?` | Deprecated（本地会话已常开） | [E: packages/schema/src/config/experimental.ts:17] |
+| `all_flags` | `boolean?` | 除 `optInOnly` 外全部启用（等价 `OPENCODE_FLAGS=all`） | [E: packages/schema/src/config/experimental.ts:20] |
+| `video_generate` | `boolean \| { model?, duration? }` | `generate_video` 工具默认模型与时长 | [E: packages/schema/src/config/experimental.ts:33] |
+| `part_rows` | `boolean?` | 默认 `true`；写入独立 `session_part` 行 | [E: packages/schema/src/config/experimental.ts:50] |
+| `image_generate` | `boolean \| { model? }` | `generate_image` 工具默认模型 | [E: packages/schema/src/config/experimental.ts:54] |
+| `subagent_depth` | `NonNegativeInt?` | 默认 `2` | [E: packages/schema/src/config/experimental.ts:68] |
+| `location_idle_timeout` | `DurationFromString \| false` | 默认 `"60 minutes"` | [E: packages/schema/src/config/experimental.ts:71] |
+| `machine_relays` | `RelayUrl[] \| false` | Iroh 中继 URL，`false`/`[]` 仅直连 UDP | [E: packages/schema/src/config/experimental.ts:77] |
+| `policies` | `ConfigPolicy.Info[]?` | Deprecated（改用顶层 `policies`） | [E: packages/schema/src/config/experimental.ts:83] |
 
-### V1 nested catalog
+## 4. V1 → V2 迁移键映射表（`packages/core/src/v1/config/migrate.ts`）
 
-| Object | Fields | Evidence |
-|---|---|---|
-| `agent.<name>` | `model`, `variant`, `temperature`, `top_p`, `prompt`, deprecated `tools`, `disable`, `description`, `mode`, `hidden`, `options`, `color`, `steps`, deprecated `maxSteps`, `permission` | [E: packages/core/src/v1/config/agent.ts:14][E: packages/core/src/v1/config/agent.ts:15][E: packages/core/src/v1/config/agent.ts:18][E: packages/core/src/v1/config/agent.ts:19][E: packages/core/src/v1/config/agent.ts:20][E: packages/core/src/v1/config/agent.ts:21][E: packages/core/src/v1/config/agent.ts:24][E: packages/core/src/v1/config/agent.ts:25][E: packages/core/src/v1/config/agent.ts:26][E: packages/core/src/v1/config/agent.ts:27][E: packages/core/src/v1/config/agent.ts:30][E: packages/core/src/v1/config/agent.ts:31][E: packages/core/src/v1/config/agent.ts:34][E: packages/core/src/v1/config/agent.ts:37][E: packages/core/src/v1/config/agent.ts:38] |
-| `attachment` | `image.auto_resize`, `image.max_width`, `image.max_height`, `image.max_base64_bytes` | [E: packages/core/src/v1/config/attachment.ts:6][E: packages/core/src/v1/config/attachment.ts:7][E: packages/core/src/v1/config/attachment.ts:10][E: packages/core/src/v1/config/attachment.ts:13][E: packages/core/src/v1/config/attachment.ts:16][E: packages/core/src/v1/config/attachment.ts:23] |
-| `command.<name>` | command `template`, `description`, `agent`, `model`, `variant`, and `subtask` fields | [E: packages/core/src/v1/config/command.ts:6][E: packages/core/src/v1/config/command.ts:7][E: packages/core/src/v1/config/command.ts:8][E: packages/core/src/v1/config/command.ts:9][E: packages/core/src/v1/config/command.ts:10][E: packages/core/src/v1/config/command.ts:11] |
-| `formatter` | formatter `disabled`, `command`, `environment`, `extensions` fields | [E: packages/core/src/v1/config/formatter.ts:6][E: packages/core/src/v1/config/formatter.ts:7][E: packages/core/src/v1/config/formatter.ts:8][E: packages/core/src/v1/config/formatter.ts:9] |
-| `lsp` | language-server command/env/extensions/initialization fields plus built-in server IDs | [E: packages/core/src/v1/config/lsp.ts:12][E: packages/core/src/v1/config/lsp.ts:13][E: packages/core/src/v1/config/lsp.ts:14][E: packages/core/src/v1/config/lsp.ts:15][E: packages/core/src/v1/config/lsp.ts:16][E: packages/core/src/v1/config/lsp.ts:22] |
-| `mcp` | local, OAuth, and remote server shapes | [E: packages/core/src/v1/config/mcp.ts:6][E: packages/core/src/v1/config/mcp.ts:26][E: packages/core/src/v1/config/mcp.ts:44] |
-| `permission` | `read/edit/glob/grep/list/bash/task/external_directory/todowrite/question/webfetch/websearch/lsp/doom_loop/skill` plus unknown string keys | [E: packages/core/src/v1/config/permission.ts:19][E: packages/core/src/v1/config/permission.ts:20][E: packages/core/src/v1/config/permission.ts:21][E: packages/core/src/v1/config/permission.ts:22][E: packages/core/src/v1/config/permission.ts:23][E: packages/core/src/v1/config/permission.ts:24][E: packages/core/src/v1/config/permission.ts:25][E: packages/core/src/v1/config/permission.ts:26][E: packages/core/src/v1/config/permission.ts:27][E: packages/core/src/v1/config/permission.ts:28][E: packages/core/src/v1/config/permission.ts:29][E: packages/core/src/v1/config/permission.ts:30][E: packages/core/src/v1/config/permission.ts:31][E: packages/core/src/v1/config/permission.ts:32][E: packages/core/src/v1/config/permission.ts:33][E: packages/core/src/v1/config/permission.ts:35] |
-| `plugin` | string package or tuple with options | [E: packages/core/src/v1/config/plugin.ts:5][E: packages/core/src/v1/config/plugin.ts:8] |
-| `provider.<id>` | `api`, `name`, `env`, `id`, `npm`, `whitelist`, `blacklist`, `options`（含 `timeout` / `headerTimeout` / `chunkTimeout`，后两者是 `PositiveInt \| false`，文档 default 300000）, `models` | [E: packages/core/src/v1/config/provider.ts:83][E: packages/core/src/v1/config/provider.ts:84][E: packages/core/src/v1/config/provider.ts:85][E: packages/core/src/v1/config/provider.ts:86][E: packages/core/src/v1/config/provider.ts:87][E: packages/core/src/v1/config/provider.ts:88][E: packages/core/src/v1/config/provider.ts:89][E: packages/core/src/v1/config/provider.ts:101][E: packages/core/src/v1/config/provider.ts:108][E: packages/core/src/v1/config/provider.ts:117][E: packages/core/src/v1/config/provider.ts:130] |
-| `provider.<id>.models.<model>` | `id`, `name`, `family`, `release_date`, `attachment`, `reasoning`, `temperature`, `tool_call`, `interleaved`, `cost`, `limit`, `modalities`, `experimental`, `status`, `provider`, `options`, `headers`, `variants` | [E: packages/core/src/v1/config/provider.ts:14][E: packages/core/src/v1/config/provider.ts:15][E: packages/core/src/v1/config/provider.ts:16][E: packages/core/src/v1/config/provider.ts:17][E: packages/core/src/v1/config/provider.ts:18][E: packages/core/src/v1/config/provider.ts:19][E: packages/core/src/v1/config/provider.ts:20][E: packages/core/src/v1/config/provider.ts:21][E: packages/core/src/v1/config/provider.ts:22][E: packages/core/src/v1/config/provider.ts:31][E: packages/core/src/v1/config/provider.ts:47][E: packages/core/src/v1/config/provider.ts:54][E: packages/core/src/v1/config/provider.ts:62][E: packages/core/src/v1/config/provider.ts:63][E: packages/core/src/v1/config/provider.ts:64][E: packages/core/src/v1/config/provider.ts:67][E: packages/core/src/v1/config/provider.ts:68][E: packages/core/src/v1/config/provider.ts:69] |
-| `server` | `port`, `hostname`, `mdns`, `mdnsDomain`, `cors` | [E: packages/core/src/v1/config/server.ts:6][E: packages/core/src/v1/config/server.ts:7][E: packages/core/src/v1/config/server.ts:10][E: packages/core/src/v1/config/server.ts:11][E: packages/core/src/v1/config/server.ts:12][E: packages/core/src/v1/config/server.ts:15] |
-| `skills` | `paths` and `urls` arrays | [E: packages/core/src/v1/config/skills.ts:5][E: packages/core/src/v1/config/skills.ts:6][E: packages/core/src/v1/config/skills.ts:9] |
-
-## V2
-
-V2 schema 的主入口是 `Config.Info` class，而不是 V1 `Schema.Struct` export。[E: packages/core/src/config.ts:29] V2 loader 会在读取文件时保留原始属性顺序，并在发现 V1 shape 时先调用迁移函数。[E: packages/core/src/config.ts:143][E: packages/core/src/config.ts:156][E: packages/core/src/config.ts:157]
-
-### V2 top-level keys
-
-| Key | Type/shape | V1 relation | Evidence |
+| V1 来源 | V1 键 / 值 | 2.x 目标键 / 值 | 锚点 |
 |---|---|---|---|
-| `$schema` | string | same | [E: packages/core/src/config.ts:30] |
-| `shell` | string | same | [E: packages/core/src/config.ts:33] |
-| `model` | string | same | [E: packages/core/src/config.ts:36] |
-| `default_agent` | string | same | [E: packages/core/src/config.ts:39] |
-| `autoupdate` | boolean or `notify` | same | [E: packages/core/src/config.ts:42] |
-| `share` | `manual|auto|disabled` | same, V1 `autoshare` migrates here | [E: packages/core/src/config.ts:47][E: packages/core/src/v1/config/migrate.ts:42] |
-| `enterprise.url` | string | same | [E: packages/core/src/config.ts:51] |
-| `username` | string | same | [E: packages/core/src/config.ts:57] |
-| `permissions` | V2 permission ruleset | from V1 `permission/tools` | [E: packages/core/src/config.ts:60][E: packages/core/src/v1/config/migrate.ts:45] |
-| `agents` | record of V2 agent config | from V1 `agent/mode` | [E: packages/core/src/config.ts:63][E: packages/core/src/v1/config/migrate.ts:46] |
-| `snapshots` | boolean | from V1 `snapshot` | [E: packages/core/src/config.ts:66][E: packages/core/src/v1/config/migrate.ts:47] |
-| `watcher` | watcher config | same concept | [E: packages/core/src/config.ts:69] |
-| `formatter` | formatter config | same concept | [E: packages/core/src/config.ts:72] |
-| `lsp` | LSP config | same concept | [E: packages/core/src/config.ts:75] |
-| `attachments` | attachment config | from V1 `attachment` | [E: packages/core/src/config.ts:78][E: packages/core/src/v1/config/migrate.ts:51] |
-| `tool_output` | tool output thresholds | same concept | [E: packages/core/src/config.ts:81] |
-| `mcp` | V2 MCP object with global `timeout` and named `servers` | from V1 `mcp` map plus `experimental.mcp_timeout` | [E: packages/core/src/config.ts:84][E: packages/core/src/config/mcp.ts:46][E: packages/core/src/config/mcp.ts:47][E: packages/core/src/v1/config/migrate.ts:127][E: packages/core/src/v1/config/migrate.ts:135] |
-| `compaction` | compaction config | reshaped from V1 | [E: packages/core/src/config.ts:87][E: packages/core/src/v1/config/migrate.ts:54] |
-| `skills` | string array | from V1 `skills.paths + skills.urls` | [E: packages/core/src/config.ts:90][E: packages/core/src/v1/config/migrate.ts:62] |
-| `commands` | command record | from V1 `command` | [E: packages/core/src/config.ts:93][E: packages/core/src/v1/config/migrate.ts:63] |
-| `instructions` | string array | same | [E: packages/core/src/config.ts:96] |
-| `references` | named local/git references | from V1 `references` or deprecated `reference` | [E: packages/core/src/config.ts:99][E: packages/core/src/v1/config/migrate.ts:65] |
-| `plugins` | plugin list | from V1 `plugin` | [E: packages/core/src/config.ts:102][E: packages/core/src/v1/config/migrate.ts:66] |
-| `experimental` | V2 experimental object | currently carries migrated policies | [E: packages/core/src/config.ts:105][E: packages/core/src/v1/config/migrate.ts:69] |
-| `providers` | provider config map | from V1 `provider` | [E: packages/core/src/config.ts:106][E: packages/core/src/v1/config/migrate.ts:70] |
-
-### V2 nested catalog
-
-| Object | Fields | Evidence |
-|---|---|---|
-| `agents.<name>` | `model`, `variant`, `request`, `system`, `description`, `mode`, `hidden`, `color`, `steps`, `disabled`, `permissions` | [E: packages/core/src/config/agent.ts:14][E: packages/core/src/config/agent.ts:15][E: packages/core/src/config/agent.ts:16][E: packages/core/src/config/agent.ts:17][E: packages/core/src/config/agent.ts:18][E: packages/core/src/config/agent.ts:19][E: packages/core/src/config/agent.ts:20][E: packages/core/src/config/agent.ts:21][E: packages/core/src/config/agent.ts:22][E: packages/core/src/config/agent.ts:23][E: packages/core/src/config/agent.ts:24] |
-| `attachments` | `image.auto_resize`, `image.max_width`, `image.max_height`, `image.max_base64_bytes` | [E: packages/core/src/config/attachments.ts:6][E: packages/core/src/config/attachments.ts:7][E: packages/core/src/config/attachments.ts:8][E: packages/core/src/config/attachments.ts:9][E: packages/core/src/config/attachments.ts:10][E: packages/core/src/config/attachments.ts:14] |
-| `commands.<name>` | slash command `template`, `description`, `agent`, `model`, `variant`, and `subtask` fields | [E: packages/core/src/config/command.ts:6][E: packages/core/src/config/command.ts:7][E: packages/core/src/config/command.ts:8][E: packages/core/src/config/command.ts:9][E: packages/core/src/config/command.ts:10][E: packages/core/src/config/command.ts:11] |
-| `compaction` | `auto`, `prune`, `keep.tokens`, `buffer` | [E: packages/core/src/config/compaction.ts:11][E: packages/core/src/config/compaction.ts:12][E: packages/core/src/config/compaction.ts:13][E: packages/core/src/config/compaction.ts:7][E: packages/core/src/config/compaction.ts:14] |
-| `experimental` | public config field is `policies`; each policy embeds a domain `action` validated by `PolicyAction` | [E: packages/core/src/config/experimental.ts:9][E: packages/core/src/config/experimental.ts:13][E: packages/core/src/config/experimental.ts:17] |
-| `formatter` | formatter `disabled`, `command`, `environment`, `extensions` fields | [E: packages/core/src/config/formatter.ts:6][E: packages/core/src/config/formatter.ts:7][E: packages/core/src/config/formatter.ts:8][E: packages/core/src/config/formatter.ts:9] |
-| `lsp` | LSP server command/env/extensions/initialization fields | [E: packages/core/src/config/lsp.ts:10][E: packages/core/src/config/lsp.ts:11][E: packages/core/src/config/lsp.ts:12][E: packages/core/src/config/lsp.ts:13][E: packages/core/src/config/lsp.ts:14] |
-| `mcp` | global timeout plus named local/remote/OAuth server shapes under `servers` | [E: packages/core/src/config/mcp.ts:6][E: packages/core/src/config/mcp.ts:15][E: packages/core/src/config/mcp.ts:26][E: packages/core/src/config/mcp.ts:34][E: packages/core/src/config/mcp.ts:46][E: packages/core/src/config/mcp.ts:47] |
-| `plugins` | string package or object spec with options | [E: packages/core/src/config/plugin.ts:6][E: packages/core/src/config/plugin.ts:7][E: packages/core/src/config/plugin.ts:10] |
-| `providers.<id>` | `name`, `env`, `api`, `request`, `models` | [E: packages/core/src/config/provider.ts:65][E: packages/core/src/config/provider.ts:66][E: packages/core/src/config/provider.ts:67][E: packages/core/src/config/provider.ts:68][E: packages/core/src/config/provider.ts:69][E: packages/core/src/config/provider.ts:70] |
-| `providers.<id>.models.<model>` | `family`, `name`, `api`, `capabilities`, `request`, `variants`, `cost`, `disabled`, `limit` | [E: packages/core/src/config/provider.ts:48][E: packages/core/src/config/provider.ts:49][E: packages/core/src/config/provider.ts:50][E: packages/core/src/config/provider.ts:51][E: packages/core/src/config/provider.ts:52][E: packages/core/src/config/provider.ts:56][E: packages/core/src/config/provider.ts:60][E: packages/core/src/config/provider.ts:61][E: packages/core/src/config/provider.ts:62] |
-| `references` | local directory and git repository reference shapes | [E: packages/core/src/config/reference.ts:5][E: packages/core/src/config/reference.ts:12][E: packages/core/src/config/reference.ts:21] |
-| `tool_output` | `max_lines`, `max_bytes` | [E: packages/core/src/config/tool-output.ts:7][E: packages/core/src/config/tool-output.ts:8] |
-| `watcher` | `ignore` | [E: packages/core/src/config/watcher.ts:6] |
-
-## V1 CLI `ConfigV2Compat`
-
-V1 活跑 loader 在 decode `ConfigV1.Info` 之前会先跑 `ConfigV2Compat.lower`：把部分 V2 形状的 key 降成 V1 schema，而不是走 `ConfigMigrateV1.migrate` 那条 V1→V2 方向。[E: packages/opencode/src/config/config.ts:189] [E: packages/opencode/src/config/v2-compat.ts:91]
-
-| V2-shaped input | V1 output | Rule |
-|---|---|---|
-| `snapshots` | `snapshot` | Boolean 写入 legacy key。[E: packages/opencode/src/config/v2-compat.ts:135] [E: packages/opencode/src/config/v2-compat.ts:137] |
-| `media` | `attachment` | Media config 降成 V1 attachment。[E: packages/opencode/src/config/v2-compat.ts:139] [E: packages/opencode/src/config/v2-compat.ts:141] |
-| `skills` string array | `skills.paths` + `skills.urls` | http(s) URL 进 urls，其余进 paths。[E: packages/opencode/src/config/v2-compat.ts:155] [E: packages/opencode/src/config/v2-compat.ts:158] |
-| `compaction.keep.tokens` | `compaction.preserve_recent_tokens` | Nested keep 降成 V1 字段。[E: packages/opencode/src/config/v2-compat.ts:172] [E: packages/opencode/src/config/v2-compat.ts:177] |
-| `compaction.buffer` | `compaction.reserved` | Nested buffer 降成 V1 字段。[E: packages/opencode/src/config/v2-compat.ts:180] [E: packages/opencode/src/config/v2-compat.ts:182] |
-| `experimental.subagent_depth` | top-level `subagent_depth` | V2 experimental 字段降到 V1 顶层 key。[E: packages/opencode/src/config/v2-compat.ts:196] [E: packages/opencode/src/config/v2-compat.ts:204] |
-| `agents` | `agent` | V2 agent map 降成 V1 `agent`；`request.headers` 标 unsupported。[E: packages/opencode/src/config/v2-compat.ts:208] [E: packages/opencode/src/config/v2-compat.ts:221] |
-| `commands` | `command` | V2 command map 降成 V1 `command`。[E: packages/opencode/src/config/v2-compat.ts:229] [E: packages/opencode/src/config/v2-compat.ts:241] |
-| `mcp.servers` / `mcp.timeout` | flat `mcp` map + `experimental.mcp_timeout` | Envelope 展平；`lowerTimeout` 只在 `catalog === execution` 且无 `startup` 时写成单一 request timeout。[E: packages/opencode/src/config/v2-compat.ts:248] [E: packages/opencode/src/config/v2-compat.ts:362] [E: packages/opencode/src/config/v2-compat.ts:309] |
-| `permissions` | rejected | 顶层或 agent 上的 V2 `permissions` 直接抛 `InvalidError`，要求改用 V1 `permission` 或跑 opencode2。[E: packages/opencode/src/config/v2-compat.ts:106] [E: packages/opencode/src/config/v2-compat.ts:111] |
-| `plugins` / `providers` / `websearch` / `warming` | unsupported diagnostic | 这些 V2 key 不会降进 V1 schema。[E: packages/opencode/src/config/v2-compat.ts:117] [E: packages/opencode/src/config/v2-compat.ts:118] |
-
-## Migration ledger
-
-| V1 key/input | V2 output | Rule |
-|---|---|---|
-| `permission.<action>` | `permissions[]` | String rules become `{ action, resource: "*", effect }`; object rules become one rule per resource.[E: packages/core/src/v1/config/migrate.ts:85][E: packages/core/src/v1/config/migrate.ts:88] |
-| `tools.write` / `tools.patch` | `permissions[].action = "edit"` | Migration normalizes `write` and `patch` to `edit`.[E: packages/core/src/v1/config/migrate.ts:94] |
-| `mode.<name>` | `agents.<name>.mode = "primary"` | Deprecated modes are merged into agents as primary agents.[E: packages/core/src/v1/config/migrate.ts:100] |
-| `agent.<name>.temperature/top_p/options` | `agents.<name>.request.body` | Request body is assembled from options plus temperature/top_p.[E: packages/core/src/v1/config/migrate.ts:107][E: packages/core/src/v1/config/migrate.ts:108][E: packages/core/src/v1/config/migrate.ts:109][E: packages/core/src/v1/config/migrate.ts:110][E: packages/core/src/v1/config/migrate.ts:115] |
-| `agent.<name>.prompt` | `agents.<name>.system` | Prompt text becomes V2 system prompt.[E: packages/core/src/v1/config/migrate.ts:116] |
-| `agent.<name>.disable` | `agents.<name>.disabled` | Field rename.[E: packages/core/src/v1/config/migrate.ts:122] |
-| `attachment` | `attachments` | Field rename.[E: packages/core/src/v1/config/migrate.ts:51] |
-| `snapshot` | `snapshots` | Field rename.[E: packages/core/src/v1/config/migrate.ts:47] |
-| `plugin` | `plugins` | String plugins stay strings; tuple plugins become `{ package, options }`.[E: packages/core/src/v1/config/migrate.ts:66][E: packages/core/src/v1/config/migrate.ts:67] |
-| `skills.paths + skills.urls` | `skills` | Both arrays are concatenated.[E: packages/core/src/v1/config/migrate.ts:62] |
-| `reference` | `references` | Deprecated singular falls back if plural missing.[E: packages/core/src/v1/config/migrate.ts:65] |
-
-## 设计动机与坑位
-
-- V2 config key names are mostly pluralized for collections: `agents`、`attachments`、`commands`、`plugins`、`providers`、`snapshots`。[E: packages/core/src/config.ts:63][E: packages/core/src/config.ts:78][E: packages/core/src/config.ts:93][E: packages/core/src/config.ts:102][E: packages/core/src/config.ts:106][E: packages/core/src/config.ts:66][I]
-- `command` 在 V1 是 singular top-level key，但 V2 schema 当前使用 `commands`；任何只按 `command` 写入 V2 config 的 agent 都会丢失 V2 schema 对齐。[E: packages/core/src/v1/config/config.ts:41][E: packages/core/src/config.ts:93]
-- `permission` 是 V1 key，`permissions` 是 V2 key；不要把 V1 `tools` boolean gating 当成 V2 tool registry，迁移代码只把它转成 permission rule。[E: packages/core/src/v1/config/config.ts:129][E: packages/core/src/v1/config/migrate.ts:77][E: packages/core/src/v1/config/migrate.ts:78][E: packages/core/src/v1/config/migrate.ts:80][E: packages/core/src/v1/config/migrate.ts:94]
+| 权限动作 | `write` / `patch` / `apply_patch` | `edit` | [E: packages/core/src/v1/config/migrate.ts:30] |
+| 权限动作 | `task` / `bash` | `subagent` / `shell` | [E: packages/core/src/v1/config/migrate.ts:31] |
+| 权限动作 | `experimental_image_generate` / `experimental_video_generate` | `generate_image` / `generate_video` | [E: packages/core/src/v1/config/migrate.ts:38] |
+| Agent | `options` + `temperature` + `top_p` | `request.body` | [E: packages/core/src/v1/config/migrate.ts:43] |
+| Agent | `prompt` / `disable` / `permission` / `model`+`variant` | `system` / `disabled` / `permissions` / `model`（含 `#variant`） | [E: packages/core/src/v1/config/migrate.ts:49] |
+| Agent | 非 `#RRGGBB` 主题色名 | 回退 `"#aaaaaa"` | [E: packages/core/src/v1/config/migrate.ts:57] |
+| Command | `subtask` / `model`+`variant` | `subagent` / `model` | [E: packages/core/src/v1/config/migrate.ts:65] |
+| MCP | `enabled` / `timeout: number` | `disabled = !enabled` / `{ startup, catalog, execution }` | [E: packages/core/src/v1/config/migrate.ts:91] |
+| MCP OAuth | `clientId` / `clientSecret` / `callbackPort` / `redirectUri` | `client_id` / `client_secret` / `callback_port` / `redirect_uri` | [E: packages/core/src/v1/config/migrate.ts:107] |
+| Provider ID | `azure-cognitive-services` / `google-vertex-anthropic` | `azure` / `google-vertex`（后者仅给 Claude 模型挂 `@ai-sdk/google-vertex/anthropic`） | [E: packages/core/src/v1/config/migrate.ts:189] |
+| Provider | `npm` / `api` / `setCacheKey` / `enterpriseUrl` | `package`（原生或 `aisdk(...)`） / `settings.baseURL` / `compatibility.supportsPromptCacheKey` / 丢弃（已存凭据） | [E: packages/core/src/v1/config/migrate.ts:128] |
+| Model | `id` / `tool_call` / `modalities` / `status: "deprecated"` | `modelID` / `capabilities.tools` / `capabilities.{input,output}` / `disabled: true` | [E: packages/core/src/v1/config/migrate.ts:199] |
+| Model | `options.thinking.blockBinding: false` / `interleaved` | `compatibility.supportsThinkingBlockBinding: false` / `Model.compatibility(interleaved)` | [E: packages/core/src/v1/config/migrate.ts:196] |
+| Model | `cost.context_over_200k` / `variants.<id>.disabled` | `cost[]` 追加 `tier: { type: "context", size: 200_000 }` / 丢弃 `disabled` | [E: packages/core/src/v1/config/migrate.ts:226] |
 
 ## Sources
 
-- `packages/core/src/v1/config/config.ts`
-- `packages/core/src/v1/config/agent.ts`
-- `packages/core/src/v1/config/provider.ts`
-- `packages/core/src/v1/config/mcp.ts`
-- `packages/core/src/v1/config/lsp.ts`
-- `packages/core/src/v1/config/permission.ts`
-- `packages/core/src/config.ts`
-- `packages/core/src/config/`
+- `packages/schema/src/config.ts`
+- `packages/schema/src/config/*.ts`（21 个子模块）
 - `packages/core/src/v1/config/migrate.ts`
-- `packages/opencode/src/config/v2-compat.ts`
-- `packages/opencode/src/config/config.ts`
 
 ## 相关
 
-- `config.v1-core`
-- `config.v1-providers-mcp-lsp`
-- `config.v2-schema`
-- `config.migration`
-- `ref.permission-actions`
+- [V2 配置 Schema](../surface/config/v2-schema.md)
+- [V2 集成与 MCP 配置](../surface/config/v2-integrations.md)
+- [V1 核心配置](../surface/config/v1-core.md)
+- [V1 → V2 配置迁移](../surface/config/migration.md)
+- [配置加载子系统](../subsystems/persistence/config-loading.md)
+- [环境变量与 Flag 目录](./env-vars.md)
+- [权限 Action 目录](./permission-actions.md)

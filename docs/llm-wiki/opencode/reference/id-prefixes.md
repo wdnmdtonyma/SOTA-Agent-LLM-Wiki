@@ -1,121 +1,121 @@
 ---
 id: ref.id-prefixes
-title: ID 前缀 catalog + project-ID hashing
-kind: reference
+title: Branded ID 与前缀目录
+kind: catalog
 tier: T3
-v: shared
+v: v2
 source:
-  - packages/core/src/id/id.ts
   - packages/schema/src/identifier.ts
-  - packages/core/src/project.ts
-  - packages/schema/src/project-id.ts
-  - packages/core/src/util/hash.ts
-  - packages/core/src/session/schema.ts
-  - packages/schema/src/session-message.ts
-  - packages/core/src/integration.ts
+  - packages/schema/src/artifact.ts
+  - packages/schema/src/automation.ts
+  - packages/schema/src/blob-store.ts
+  - packages/schema/src/credential.ts
+  - packages/schema/src/event.ts
+  - packages/schema/src/form.ts
+  - packages/schema/src/generate.ts
   - packages/schema/src/integration.ts
-status: verified
+  - packages/schema/src/permission-saved.ts
+  - packages/schema/src/permission.ts
+  - packages/schema/src/pty.ts
+  - packages/schema/src/session-id.ts
+  - packages/schema/src/session-message.ts
+  - packages/schema/src/shell.ts
+  - packages/schema/src/workspace-id.ts
+  - packages/schema/src/v1/permission.ts
+  - packages/schema/src/v1/session.ts
 symbols:
-  - Identifier
-  - Project.ID
-  - Session.ID
-  - SessionMessageID
-  - Integration.AttemptID
+  - Identifier.ascending
+  - Identifier.descending
+  - Identifier.create
+  - Automation.isRunSession
+related:
+  - ref.db-schema
+  - ref.data-model
+  - ref.auth-combinators
+  - ref.permission-actions
+  - persistence.database
 evidence: explicit
-updated: 7945de2089
+status: verified
+updated: b1bb6ba41f
 ---
 
-> 这份节点是 ID wire format 的小总账：哪些前缀是 core `Identifier` 管理的，哪些是 domain-specific 本地 ID，以及 project ID 如何由 Git root/remote 派生。
+> `packages/schema/src/` 共定义 **48 个 `Schema.brand(...)` 品牌类型**，其中 **18 个**通过 `Identifier.ascending()` / `Identifier.descending()` 生成带下划线前缀的 26 字符有序 ID（另有派生会话前缀 `ses_aut_`），其余 **30 个**为无生成前缀的语义/游标/货币/路径品牌类型。
 
 ## 能回答的问题
 
-- `ses_...`、`msg_...`、`evt_...` 这类 ID 的格式是什么？
-- core `Identifier.given` 如何验证前缀？
-- 10 个 canonical prefix 是哪些？
-- project ID 为什么有时不是带下划线的 prefixed ID，而是 hash？
+- `Identifier.ascending()` 与 `Identifier.descending()` 如何编码时间戳、12-bit 计数器与 Base62 随机后缀？
+- 哪些 ID 按时间升序生成（`ascending`），哪些按时间降序生成（`descending`）？
+- 全部 18 个带前缀 ID 与 30 个无前缀 `Schema.brand` 各自位于哪个源码文件？
+- 自动化运行子会话如何使用派生前缀 `ses_aut_` 标识？
 
-## V2
+## 1. 有序 ID 生成算法（`packages/schema/src/identifier.ts`）
 
-### ID format
+- 总后缀长度 `length = 26`：前 **12 位十六进制**编码 `BigInt(lastTime) * 0x1000n + BigInt(counter)`（`descending` 时按位取反 `~current`），后 **14 位**由 `crypto.getRandomValues` 映射到 Base62 字符表 `0-9A-Za-z` [E: packages/schema/src/identifier.ts:3] [E: packages/schema/src/identifier.ts:19]。
+- 同毫秒溢出保护：单毫秒内创建数触及 `0xfff`（4095）时主动推进 `lastTime++` 并重置 `counter = 0`，避免计数器溢出进下一毫秒时间戳位 [E: packages/schema/src/identifier.ts:25]。
 
-core `Identifier` 的 canonical prefix 表包含 10 个条目：`job`、`evt`、`ses`、`msg`、`per`、`que`、`prt`、`pty`、`tool`、`wrk`。[E: packages/core/src/id/id.ts:4][E: packages/core/src/id/id.ts:5][E: packages/core/src/id/id.ts:6][E: packages/core/src/id/id.ts:7][E: packages/core/src/id/id.ts:8][E: packages/core/src/id/id.ts:9][E: packages/core/src/id/id.ts:10][E: packages/core/src/id/id.ts:11][E: packages/core/src/id/id.ts:12][E: packages/core/src/id/id.ts:13] ID body 长度常量是 26；schema `identifier.create` 组合 timestamp/counter，descending ID 会先做 bitwise inversion，随后把 6 bytes 序列化成 12 hex 字符，再追加 `length - 12` 个随机 base62 字符。[E: packages/schema/src/identifier.ts:1][E: packages/schema/src/identifier.ts:14][E: packages/schema/src/identifier.ts:21][E: packages/schema/src/identifier.ts:22][E: packages/schema/src/identifier.ts:23][E: packages/schema/src/identifier.ts:28][E: packages/schema/src/identifier.ts:29] 因此 prefixed ID 的可见长度是 prefix 长度、一个 `_`、再加 26 个 body 字符。[I]
+## 2. 全部 18 个带生成前缀的 Branded ID
 
-当 `given` 传给 `Identifier.ascending(prefix, given?)` 或 `Identifier.descending(prefix, given?)` 时，私有 `generateID` 会要求 value 以该 type 的 prefix 开头；实现检查的是 `startsWith(prefix)` 本身，而不是完整 `prefix_` 分隔符。[E: packages/core/src/id/id.ts:16][E: packages/core/src/id/id.ts:20][E: packages/core/src/id/id.ts:24][E: packages/core/src/id/id.ts:29][E: packages/core/src/id/id.ts:30]
+| # | 前缀 | 排序 | Brand 名 | 源码锚点 | 备注 |
+|---:|---|---|---|---|---|
+| 1 | `art_` | `ascending` | `Artifact.ID` | [E: packages/schema/src/artifact.ts:13] | 工件 ID |
+| 2 | `aut_` | `ascending` | `Automation.ID` | [E: packages/schema/src/automation.ts:14] | 自动化任务 ID |
+| 3 | `blob_` | `descending` | `Blob.ID` | [E: packages/schema/src/blob-store.ts:17] | `blob_v2` 记录 ID |
+| 4 | `con_` | `ascending` | `Integration.AttemptID` | [E: packages/schema/src/integration.ts:94] | 登录/命令授权尝试 ID |
+| 5 | `cred_` | `ascending` | `Credential.ID` | [E: packages/schema/src/credential.ts:13] | 集成凭据 ID |
+| 6 | `evt_` | `ascending` | `Event.ID` | [E: packages/schema/src/event.ts:12] | 持久化事件 ID |
+| 7 | `frm_` | `ascending` | `Form.ID` | [E: packages/schema/src/form.ts:14] | 校验 `isStartingWith("frm_")` |
+| 8 | `msg_` | `ascending` | `Session.Message.ID` | [E: packages/schema/src/session-message.ts:26] | V2 会话消息 ID |
+| 9 | `msg_` | `ascending` | `SessionV1.MessageID` | [E: packages/schema/src/v1/session.ts:19] | V1 兼容消息 ID |
+| 10 | `per_` | `ascending` | `Permission.ID` | [E: packages/schema/src/permission.ts:13] | V2 权限请求 ID（校验 `isStartingWith("per")`） |
+| 11 | `per_` | `ascending` | `PermissionV1.ID` | [E: packages/schema/src/v1/permission.ts:12] | V1 兼容权限 ID |
+| 12 | `prt_` | `ascending` | `SessionV1.PartID` | [E: packages/schema/src/v1/session.ts:25] | V1 兼容 Part ID |
+| 13 | `psv_` | `ascending` | `PermissionSaved.ID` | [E: packages/schema/src/permission-saved.ts:11] | 已保存 Allow always 规则 ID |
+| 14 | `pty_` | `ascending` | `PtyID` | [E: packages/schema/src/pty.ts:16] | 终端 PTY 会话 ID |
+| 15 | `ses_` | `descending` | `SessionID` | [E: packages/schema/src/session-id.ts:9] | 会话 ID（倒序便于列表最新优先） |
+| 16 | `sh_` | `ascending` | `Shell.ID` | [E: packages/schema/src/shell.ts:16] | Shell 执行实例 ID |
+| 17 | `video_` | `descending` | `Generate.VideoID` | [E: packages/schema/src/generate.ts:99] | 异步视频生成任务 ID |
+| 18 | `wrk_` | `ascending` | `Workspace.ID` | [E: packages/schema/src/workspace-id.ts:9] | Workspace ID（权限路径中也作为环境前缀 `wrk_…:`） |
 
-`timestamp(id)` 从下划线前读 prefix，再取 body 前 12 个 hex 字符并除以 `0x1000`。[E: packages/core/src/id/id.ts:40][E: packages/core/src/id/id.ts:41][E: packages/core/src/id/id.ts:42][E: packages/core/src/id/id.ts:43][E: packages/core/src/id/id.ts:44]
+### 派生前缀
 
-### Canonical prefix catalog
+- `ses_aut_`：`Automation.isRunSession(sessionID)` 通过 `sessionID.startsWith("ses_aut_")` 判定某会话是否由自动化任务拉起 [E: packages/schema/src/automation.ts:88]。
 
-| Type | Prefix | 常见 domain | Evidence |
-|---|---|---|---|
-| `job` | `job_` | background job | [E: packages/core/src/id/id.ts:4] |
-| `event` | `evt_` | EventV2 event ID | [E: packages/core/src/id/id.ts:5][E: packages/core/src/event.ts:14][E: packages/schema/src/event.ts:9][E: packages/schema/src/event.ts:11] |
-| `session` | `ses_` | session ID | [E: packages/core/src/id/id.ts:6][E: packages/core/src/session/schema.ts:5][E: packages/schema/src/session.ts:13] |
-| `message` | `msg_` | message ID | [E: packages/core/src/id/id.ts:7][E: packages/schema/src/session-message.ts:12][E: packages/schema/src/session-message.ts:14] |
-| `permission` | `per_` | V2 permission request ID | [E: packages/core/src/id/id.ts:8][E: packages/core/src/permission.ts:17][E: packages/schema/src/permission.ts:10][E: packages/schema/src/permission.ts:12] |
-| `question` | `que_` | question request ID | [E: packages/core/src/id/id.ts:9][E: packages/core/src/question.ts:9][E: packages/schema/src/question.ts:10][E: packages/schema/src/question.ts:13] |
-| `part` | `prt_` | message part ID | [E: packages/core/src/id/id.ts:10] |
-| `pty` | `pty_` | PTY connection/session | [E: packages/core/src/id/id.ts:11] |
-| `tool` | `tool_` | tool call identity | [E: packages/core/src/id/id.ts:12] |
-| `workspace` | `wrk_` | control-plane workspace | [E: packages/core/src/id/id.ts:13][E: packages/core/src/workspace.ts:5][E: packages/schema/src/workspace.ts:6] |
+## 3. 其余 30 个无生成前缀的 `Schema.brand` 类型
 
-### Domain-specific IDs outside canonical table
+| 类别 | Brand 名 | 源码文件 |
+|---|---|---|
+| 实体/资源 ID | `Agent.ID`、`Agent.Name`、`Artifact.ProviderID`、`Environment.ID`、`Integration.ID`、`Integration.MethodID`、`Model.ID`、`Model.VariantID`、`Model.Family`、`Plugin.ID`、`Project.ID`、`Provider.ID`、`Push.DeviceID`、`Skill.ID`、`Skill.Name`、`Snapshot.ID`、`Tool.CallID`、`WebSearch.ID`、`Worktree.StrategyID` | `agent.ts`, `artifact.ts`, `environment.ts`, `integration-id.ts`, `model.ts`, `plugin.ts`, `project-id.ts`, `provider.ts`, `push.ts`, `skill.ts`, `snapshot.ts`, `tool.ts`, `websearch.ts`, `worktree.ts` |
+| 事件与指令键 | `Event.Seq`、`Event.Version`、`Instruction.Key`、`Instruction.Hash` | `event.ts`, `instruction.ts` |
+| 分页游标 | `Blob.ListCursor`、`SessionAsset.ListCursor`、`SessionsCursor` | `blob-store.ts`, `session-asset.ts`, `session.ts` |
+| 金额与路径 | `Money.USD`、`Money.USDPerMillionTokens`、`RelativePath`、`AbsolutePath` | `money.ts`, `schema.ts` |
 
-| ID | Prefix | Source | 备注 |
-|---|---|---|---|
-| Credential ID | `cred_` | [E: packages/schema/src/credential.ts:11] | credential table primary key uses local helper, not `id/id.ts` prefix table。 |
-| Saved permission ID | `psv_` | [E: packages/schema/src/permission-saved.ts:10] | saved allow rule ID differs from interactive `per_` permission request ID。 |
-| Integration attempt ID | `con_` | [E: packages/schema/src/integration.ts:102][E: packages/schema/src/integration.ts:104][E: packages/core/src/integration.ts:428] | 命名陷阱：attempt prefix 仍是 `con_`，但 current service is `packages/core/src/integration.ts` 的 local OAuth attempt helper，不是云连接器。[I] |
-
-## Project ID hashing and fallback
-
-`Project.ID` 是 branded string，唯一内置常量是 `"global"`。[E: packages/core/src/project.ts:14][E: packages/schema/src/project-id.ts:4][E: packages/schema/src/project-id.ts:6] 这意味着 project ID 不必是 `xxx_` prefixed ID；git project 的 ID 可能来自 remote hash、repo-local cache，或直接来自 git root commit。[E: packages/core/src/project.ts:115][I]
-
-Project resolve 流程：
-
-1. 如果不是 git repository，`resolve` 返回 `Project.ID.global` 并把 directory 设为 filesystem root。[E: packages/core/src/project.ts:110][E: packages/core/src/project.ts:112]
-2. 如果是 git repository，先读取 repo-local cache 到 `previous`，然后按 `remote(repo) ?? previous ?? root(repo)` 选择 ID。[E: packages/core/src/project.ts:114][E: packages/core/src/project.ts:115]
-3. `remote(repo)` 读取 git remote URL，normalize 后返回 `Hash.fast("git-remote:" + normalized)`。[E: packages/core/src/project.ts:74][E: packages/core/src/project.ts:76][E: packages/core/src/project.ts:78]
-4. URL normalize 会拒绝 `file:` URL、处理 SCP-style URL、lowercase host、去掉结尾 `.git` 或 slash。[E: packages/core/src/project.ts:87][E: packages/core/src/project.ts:90][E: packages/core/src/project.ts:91][E: packages/core/src/project.ts:99][E: packages/core/src/project.ts:102]
-5. `root(repo)` 使用第一个 git root commit hash 作为 fallback project ID，不再额外 hash。[E: packages/core/src/project.ts:106][E: packages/core/src/project.ts:107]
-6. `Hash.fast` 当前实现是 sha1 hex digest。[E: packages/core/src/util/hash.ts:4][E: packages/core/src/util/hash.ts:5]
-
-`commit` 会把 project ID 写入 repo-local cache 文件名 `opencode`，后续 resolve 可用该缓存维持稳定 ID。[E: packages/core/src/project.ts:125]
-
-## V1
-
-V1 live code 仍有自己历史上的 `Identifier.create("evt","ascending")` 用法，例如 GlobalBus 在 payload 没有 id 时填入事件 ID。[E: packages/opencode/src/bus/global.ts:2][E: packages/opencode/src/bus/global.ts:15][E: packages/opencode/src/bus/global.ts:16] 但本节点的 10 prefix canonical 表来自 `packages/core/src/id/id.ts`，不要把 V1 legacy helper 的所有 prefix 假定为 V2 canonical。[I]
+> 计数核验：18 个带生成前缀 + 30 个无生成前缀 = **48 个 `Schema.brand(...)` 定义**（覆盖 `packages/schema/src/` 全目录）。
 
 ## Sources
 
-- `packages/core/src/id/id.ts`
 - `packages/schema/src/identifier.ts`
-- `packages/core/src/util/identifier.ts`
-- `packages/core/src/session/schema.ts`
-- `packages/schema/src/session.ts`
-- `packages/schema/src/session-message.ts`
-- `packages/core/src/event.ts`
-- `packages/schema/src/event.ts`
-- `packages/core/src/project.ts`
-- `packages/schema/src/project-id.ts`
-- `packages/core/src/util/hash.ts`
-- `packages/core/src/permission.ts`
-- `packages/schema/src/permission.ts`
-- `packages/core/src/question.ts`
-- `packages/schema/src/question.ts`
-- `packages/core/src/workspace.ts`
-- `packages/schema/src/workspace.ts`
-- `packages/core/src/credential.ts`
+- `packages/schema/src/artifact.ts`
+- `packages/schema/src/automation.ts`
+- `packages/schema/src/blob-store.ts`
 - `packages/schema/src/credential.ts`
-- `packages/core/src/integration.ts`
+- `packages/schema/src/event.ts`
+- `packages/schema/src/form.ts`
+- `packages/schema/src/generate.ts`
 - `packages/schema/src/integration.ts`
-- `packages/core/src/permission/saved.ts`
 - `packages/schema/src/permission-saved.ts`
-- `packages/opencode/src/bus/global.ts`
+- `packages/schema/src/permission.ts`
+- `packages/schema/src/pty.ts`
+- `packages/schema/src/session-id.ts`
+- `packages/schema/src/session-message.ts`
+- `packages/schema/src/shell.ts`
+- `packages/schema/src/workspace-id.ts`
+- `packages/schema/src/v1/permission.ts`
+- `packages/schema/src/v1/session.ts`
 
 ## 相关
 
-- `persistence.project-instance-location`
-- `spine.v2-event-sourcing`
-- `ref.events`
-- `ref.db-schema`
+- [SQLite Drizzle 表与迁移目录](./db-schema.md)
+- [数据模型参考](./data-model.md)
+- [鉴权组合子与 Schema](./auth-combinators.md)
+- [权限 Action 目录](./permission-actions.md)
+- [数据库子系统](../subsystems/persistence/database.md)

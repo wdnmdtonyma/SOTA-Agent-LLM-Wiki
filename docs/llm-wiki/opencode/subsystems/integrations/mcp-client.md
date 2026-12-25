@@ -1,196 +1,200 @@
 ---
 id: integrations.mcp-client
-title: MCP client integration
+title: MCP Client 子系统（池化、OAuth、Events、Skills 与反向 Socket）
 kind: subsystem
 tier: T2
-v: v1
-status: verified
-updated: 7945de2089
+v: v2
 source:
-  - packages/opencode/src/mcp/index.ts
-  - packages/core/src/open.ts
-  - packages/opencode/src/mcp/browser.ts
-  - packages/opencode/src/mcp/catalog.ts
-  - packages/opencode/src/mcp/oauth-provider.ts
-  - packages/opencode/src/mcp/auth.ts
-  - packages/opencode/src/mcp/oauth-callback.ts
-  - packages/opencode/src/session/tools.ts
-  - packages/opencode/src/session/prompt.ts
-  - packages/opencode/src/server/routes/instance/httpapi/groups/mcp.ts
-  - packages/opencode/src/server/routes/instance/httpapi/handlers/mcp.ts
-  - packages/core/src/v1/config/mcp.ts
-  - packages/opencode/package.json
-  - package.json
-  - patches/@modelcontextprotocol%2Fsdk@1.29.0.patch
-  - packages/opencode/test/mcp/transport.test.ts
-  - packages/opencode/test/mcp/session-recovery.test.ts
-  - packages/opencode/test/fixture/mcp-session-recovery.ts
-  - packages/opencode/test/mcp/catalog.test.ts
-  - packages/opencode/test/mcp/oauth-provider.test.ts
+  - packages/core/src/mcp/index.ts
+  - packages/core/src/mcp/client.ts
+  - packages/core/src/mcp/connection.ts
+  - packages/core/src/mcp/pool.ts
+  - packages/core/src/mcp/lifecycle.ts
+  - packages/core/src/mcp/resilience.ts
+  - packages/core/src/mcp/oauth.ts
+  - packages/core/src/mcp/stdio.ts
+  - packages/core/src/mcp/socket-client.ts
+  - packages/core/src/mcp/target.ts
+  - packages/core/src/mcp/errors.ts
+  - packages/core/src/mcp/event-stream.ts
+  - packages/core/src/mcp/instructions.ts
+  - packages/core/src/plugin/mcp-codemode-defaults.ts
+  - packages/core/src/plugin/mcp-skill.ts
+  - packages/client/src/mcp.ts
 symbols:
-  - MCP.Service
-  - MCP.Status
-  - MCP.Resource
-  - MCP.McpTool
-  - McpBrowser.Service
-  - McpCatalog.convertTool
-  - McpOAuthProvider.createMcpOAuthProvider
-  - McpAuth.Service
-  - MCPOAuthCallback.waitForCallback
+  - Mcp
+  - McpClient
+  - McpConnection
+  - McpPool
+  - McpLifecycle
+  - McpResilience
+  - McpOAuth
+  - McpStdio
+  - McpSocketClient
+  - McpTarget
+  - McpError
+  - McpInstructions
+  - McpCodeModeDefaultsPlugin
+  - McpSkillPlugin
+  - connectClientMcp
 related:
-  - subsys.tools.v1
-  - config.v1-providers-mcp-lsp
+  - tool.mcp-tools
+  - subsys.tools.codemode
+  - integrations.integration-v2
+  - integrations.skills
+  - integrations.commands
+  - integrations.question
+  - integrations.artifacts-automations
+  - model-layer.credential-v2
+  - session-v2.context-instructions
+  - config.v2-integrations
+  - ref.events
 evidence: explicit
+status: verified
+updated: b1bb6ba41f
 ---
 
-> MCP client 是 V1 当前活跑的外部工具、prompt、resource 接入层；它管理 local stdio、remote StreamableHTTP/SSE、OAuth token、工具名归一化、以及把 MCP 工具注入 `SessionTools`。
+> OpenCode 2.x 的 MCP 子系统（`@opencode/MCP`）以双协议时代（`2026-07-28` modern 与 legacy `initialize`）为核心，提供跨 `Location` 连接池（`McpPool`）、面向 `Environment` 抽象的 `McpStdio`、支持 CIMD/DCR/共享身份的 `McpOAuth`、持久化工具目录快照（`McpResilience`）、MCP Events（SEP-3415）/ MCP Skills（SEP-2640）/ MCP Apps 扩展，以及客户端反向 WebSocket MCP（`McpSocketClient` + `@opencode/client` `connectClientMcp`）。
 
 ## 能回答的问题
 
-- V1 opencode 如何连接 local MCP server、remote MCP server，以及 remote OAuth server。
-- MCP 工具如何变成 AI SDK tool，工具 key 为什么不是原始 MCP tool name。
-- OAuth callback 为什么默认监听 `19876`，动态 client registration、PKCE verifier、state 存在哪里。
-- MCP timeout 为什么源码常量是 30 秒，但 V1 config schema 文档字符串仍写 5 秒。
-- V1 MCP HTTP 管理接口是不是 Hono。
+- `Mcp.Service` 如何把配置解析、`McpLifecycle` 纯状态机、`McpPool` 连接池、持久化目录与 `Integration`/`Credential` 热重连串在一起？
+- 哪些连接会被 `McpPool` 跨 `Location` 共享，以及遭遇 legacy 协议或握手拒绝后如何永久降级为私有连接？
+- `McpClient.connect()` 如何实现 `auto` 协议探测、`?codemode=false` 拨号重试、`x-mcp-header` 镜像（SEP-2243）、Session 过期自动重连与 `ReplyLostError`/`RequestInterruptedError` 防重放语义？
+- `McpOAuth` 如何选择 `static`/`cimd`/`dcr` 注册策略、处理 `REFRESH_AHEAD` 与 401 失效化、以及兼容 Entra/JumpCloud/awork/Clerk 等特殊 OAuth 实现？
+- MCP Events（`follow` / `subscribe`）、MCP Skills（`McpSkillPlugin`）与反向客户端 MCP（`/api/experimental/client-mcp`）各自如何工作？
 
-## 职责
+## 职责边界
 
-`packages/opencode/src/mcp/index.ts` 定义 `MCP.Service`，接口暴露 status、tools、prompts、resources、prompt/resource lookup、OAuth auth/removeAuth、动态 add/remove 等方法。[E: packages/opencode/src/mcp/index.ts:164] `MCP.tools()` 现在返回保留 native definition/client/timeout 的 `McpTool`，并明确由 consumer 复制、适配成自己的 tool format [E: packages/opencode/src/mcp/index.ts:157] [E: packages/opencode/src/mcp/index.ts:159] [E: packages/opencode/src/mcp/index.ts:160] [E: packages/opencode/src/mcp/index.ts:161] [E: packages/opencode/src/mcp/index.ts:168]。service state 从 `cfg.mcp ?? {}` 初始化并连接 server；tool-list-change notification 会重新拉取 defs 并发布 `mcp.tools.changed`。[E: packages/opencode/src/mcp/index.ts:494] [E: packages/opencode/src/mcp/index.ts:496] [E: packages/opencode/src/mcp/index.ts:505] [E: packages/opencode/src/mcp/index.ts:462] [E: packages/opencode/src/mcp/index.ts:465] [E: packages/opencode/src/mcp/index.ts:470] 服务状态枚举区分 `connected`、`disabled`、`failed`、`needs_auth`、`needs_client_registration`，因此调用方可以把连接失败、显式禁用、OAuth 待处理分开呈现。[E: packages/opencode/src/mcp/index.ts:83]
+| 模块 | 作用域 / 文件 | 职责与关键符号 |
+|---|---|---|
+| 编排入口 | Location · `packages/core/src/mcp/index.ts` | `Mcp.Service`：配置 reconcile、服务器/附着栈管理、`tools`/`prompts`/`resources`/`skills`/`events`/`follow`/`subscribe`、`elicitation` 转 `Form` |
+| 协议客户端 | `packages/core/src/mcp/client.ts` | `McpClient.connect`：封装 `@modelcontextprotocol/client`、协议协商、工具校验规范化、SEP-3415 Events、SEP-2640 Skills、SEP-2243 `x-mcp-header` |
+| 单连接管理 | `packages/core/src/mcp/connection.ts` | `McpConnection.make`：重连、回调串行化、`recovering`（过期重连重试一次）与目录快照刷新 |
+| 跨 Location 连接池 | Global · `packages/core/src/mcp/pool.ts` | `McpPool.Service`：引用计数复用连接、按 `key()` 区分指纹、私有降级与 `endpointLoads` 互斥锁 |
+| 状态机与容错 | `lifecycle.ts`, `resilience.ts`, `errors.ts`, `event-stream.ts` | `McpLifecycle.Phase`、`McpResilience`（30 天 KV 工具快照与退避）、`McpError`（无 SDK 依赖）、`reopen` 退避 |
+| 传输与目标解析 | `stdio.ts`, `socket-client.ts`, `target.ts` | `McpStdio.make`（经 `Environment.spawner`）、`McpSocketClient.make`（反向 WS）、`McpTarget.dialUrl`/`withoutDialParams` |
+| OAuth | `packages/core/src/mcp/oauth.ts` | `McpOAuth.authorize` / `connectProvider` / `identityProvider` / `loggedFetch` / `discoverMetadata` |
+| 指令与插件 | `instructions.ts`, `plugin/mcp-codemode-defaults.ts`, `plugin/mcp-skill.ts` | `McpInstructions`（`core/mcp-guidance`）、PostHog/`executor.sh` Code Mode 默认项、`McpSkillPlugin`（`opencode.mcp.skill`） |
+| 反向客户端 SDK | `packages/client/src/mcp.ts` | `connectClientMcp`：连入 `ws(s)://.../api/experimental/client-mcp` 暴露客户端工具 |
 
-`packages/opencode/src/mcp/catalog.ts` 是 MCP catalog adapter：`defs` 读取 tools，`prompts/resources` 读取对应 capability，`fetch` 会把 server name 和 item name sanitize/qualify。[E: packages/opencode/src/mcp/catalog.ts:38] [E: packages/opencode/src/mcp/catalog.ts:121] [E: packages/opencode/src/mcp/catalog.ts:129] [E: packages/opencode/src/mcp/catalog.ts:102] `packages/opencode/src/mcp/oauth-provider.ts` 是 MCP SDK `OAuthClientProvider` 的本地实现，负责 redirect URI、client metadata、动态注册信息、token、PKCE code verifier、CSRF state。[E: packages/opencode/src/mcp/oauth-provider.ts:35] [E: packages/opencode/src/mcp/oauth-provider.ts:43] [E: packages/opencode/src/mcp/oauth-provider.ts:81] [E: packages/opencode/src/mcp/oauth-provider.ts:112] [E: packages/opencode/src/mcp/oauth-provider.ts:127] [E: packages/opencode/src/mcp/oauth-provider.ts:144] `redirectToAuthorization` 在调用 `onRedirect` 前要求 `authorizationUrl.protocol` 只能是 `http:` 或 `https:`，其它协议直接 throw。[E: packages/opencode/src/mcp/oauth-provider.ts:128] [E: packages/opencode/src/mcp/oauth-provider.ts:132]
+（除另注明外，上表路径均位于 `packages/core/src/mcp/` 或 `packages/core/src/`。）
 
-MCP 管理 API 是 Effect `HttpApi`，不是 Hono：route group 文件直接 `import { HttpApi }` 并用 `HttpApi.make("mcp")` 构造 group。[E: packages/opencode/src/server/routes/instance/httpapi/groups/mcp.ts:4] [E: packages/opencode/src/server/routes/instance/httpapi/groups/mcp.ts:41]
+## 核心数据模型
 
-## 关键文件
+### 1. 纯生命周期状态机（`McpLifecycle.Phase`）
 
-| 文件 | 角色 |
-| --- | --- |
-| `packages/opencode/src/mcp/index.ts` | V1 MCP service、transport lifecycle、status、auth flow、HTTP handler 后端依赖。 |
-| `packages/core/src/open.ts` | 共享 `openUrl(input)`：只接受可 parse 且 protocol 为 `http:`/`https:` 的 URL，否则 `Promise.reject`；通过后再 `open(url.href)`。[E: packages/core/src/open.ts:3] [E: packages/core/src/open.ts:5] [E: packages/core/src/open.ts:7] |
-| `packages/opencode/src/mcp/browser.ts` | OAuth browser adapter。`McpBrowser.Service.open` 调用 `openUrl(url)` 而不是直接 `import open from "open"`。[E: packages/opencode/src/mcp/browser.ts:2] [E: packages/opencode/src/mcp/browser.ts:16] 500ms 后认为启动成功；`error` 与非零 `exit` 作为 Effect error。[E: packages/opencode/src/mcp/browser.ts:20] [E: packages/opencode/src/mcp/browser.ts:25] [E: packages/opencode/src/mcp/browser.ts:28] `openUrl` 返回后立刻 `onExit(subprocess.exitCode)`，覆盖 Windows/WSL 上 launcher 已退出、`exit` 事件可能不再触发的情况。[E: packages/opencode/src/mcp/browser.ts:32] |
-| `packages/opencode/src/mcp/catalog.ts` | MCP tool/prompt/resource listing 和 AI SDK dynamic tool conversion。 |
-| `packages/opencode/src/mcp/oauth-provider.ts` | MCP SDK OAuth provider，本地 token/client info/state/verifier 接口。 |
-| `packages/opencode/src/mcp/auth.ts` | `mcp-auth.json` 读写、文件锁、token expiry 判断。 |
-| `packages/opencode/src/mcp/oauth-callback.ts` | 本地 OAuth callback server 和 pending auth map。 |
-| `packages/opencode/src/session/tools.ts` | 把 MCP tools 合并进 session 可用工具集合，并把 MCP content 转成 opencode output/attachment。 |
-| `packages/opencode/src/session/prompt.ts` | 把 MCP resource reference materialize 成 prompt file part。 |
-| `packages/core/src/v1/config/mcp.ts` | V1 MCP config schema；schema 注释里的 timeout 默认值已经和实现不一致。 |
-| `patches/@modelcontextprotocol%2Fsdk@1.29.0.patch` | pinned MCP SDK 兼容层：callTool typings、分页 tool metadata、session recovery、active-request guard、StreamableHTTP SSE reconnect 判定与 OAuth refresh-token scope。 |
-| `packages/opencode/test/mcp/transport.test.ts` | 固定 JSON-RPC error response 不应触发 SSE reconnect loop。 |
-| `packages/opencode/test/mcp/session-recovery.test.ts` + fixture | 以真实 local HTTP transport 固定旧 session 404 后 reinitialize + retry 一次。 |
-| `packages/opencode/test/mcp/catalog.test.ts` | 固定 paginated tool discovery 后第一页 output schema validator 仍保留。 |
-| `packages/opencode/test/mcp/oauth-provider.test.ts` | 固定 authorization server/client 都支持 refresh token 时追加 `offline_access`。 |
+禁止非法状态组合 [E: packages/core/src/mcp/lifecycle.ts:20-29]：
 
-## 数据模型
+- `Starting`（`started`, `settled: Latch`, `retained?`, `retry?`）
+- `Idle`（`retained?`；仅当 `connection.client` 存在时 `status()` 投影为 `"connected"`）[E: packages/core/src/mcp/index.ts:161-162]
+- `Disabled`（不可携带 `retained` 或 `retry`）
+- `NeedsAuth`（`error`, `retained?`；不可携带 `retry`）
+- `Failed`（`error`, `retained?`, `retry?`）
 
-`MCP.Status` 是以 `status` 为 discriminator 的 union：`connected`、`disabled`、`failed`、`needs_auth`、`needs_client_registration`；只有 `failed` 与 `needs_client_registration` 在 schema 上带 `error` 字段。[E: packages/opencode/src/mcp/index.ts:83] [E: packages/opencode/src/mcp/index.ts:89] [E: packages/opencode/src/mcp/index.ts:95] [E: packages/opencode/src/mcp/index.ts:106]
+### 2. 错误语义分级（`McpError`）
 
-`MCP.Resource` 包含 `client`、`name`、`uri`、`mimeType`、`description`，用于把 MCP resource 暴露给 prompt materialization 和 API 层。[E: packages/opencode/src/mcp/index.ts:52] [E: packages/opencode/src/mcp/index.ts:57]
+独立模块不引入 MCP SDK，避免拖慢启动 [E: packages/core/src/mcp/errors.ts:7]：
 
-本地 auth 存储在 `Global.Path.data/mcp-auth.json`，flock key 是 `mcp-auth:${filepath}`。[E: packages/opencode/src/mcp/auth.ts:37] [E: packages/opencode/src/mcp/auth.ts:38] 每个 auth entry 可以存 `tokens`、`clientInfo`、`codeVerifier`、`oauthState`、`serverUrl`。[E: packages/opencode/src/mcp/auth.ts:25] 写入 JSON 文件时 mode 是 `0o600`，这是凭据文件的最小权限约束。[E: packages/opencode/src/mcp/auth.ts:80]
+- `NeedsAuthError` / `InvalidConfigError` / `ConnectError`（带 `refusal?: "answered" | "missing"`）[E: packages/core/src/mcp/errors.ts:9-28]
+- `SessionExpiredError`（legacy `Mcp-Session-Id` 失效，可自动重连重试一次）[E: packages/core/src/mcp/errors.ts:32-36]
+- `RequestInterruptedError` 与 `ReplyLostError`：**请求已发出可能已被执行，禁止自动重试**，在 `Mcp.callTool()` 中明确提示检查后再调用 [E: packages/core/src/mcp/errors.ts:44-61] [E: packages/core/src/mcp/index.ts:1430-1467]
+- `SkillMismatchError`（`unlisted` / `size` / `digest` / `frontmatter`）[E: packages/core/src/mcp/errors.ts:66-69]
 
-V1 config schema 中 local MCP server 有 `type: "local"`、`command`、`environment`、`enabled`、`timeout` 字段。[E: packages/core/src/v1/config/mcp.ts:6] remote MCP server 有 `type: "remote"`、`url`、`enabled`、`headers`、`oauth`、`timeout` 字段。[E: packages/core/src/v1/config/mcp.ts:44]
+### 3. 退避与快照常量
+
+- 曾连接后的断线重连 `nextRetry`：`1_000 ms` 指数退避封顶 `10_000 ms` [E: packages/core/src/mcp/resilience.ts:24-31]。
+- 冷启动从未连上 `nextColdStartRetry`：`2_000 ms * 4^(n-1)`（`2s, 8s, 32s, 128s, 512s, 2048s`，最多 6 次后停止重试）[E: packages/core/src/mcp/resilience.ts:35-42]。
+- 持久化工具目录快照 KV 前缀 `mcp/tools/`，TTL `30 天`（`McpResilience.prune` 由 `McpPool` 缓存执行一次）[E: packages/core/src/mcp/resilience.ts:45-46] [E: packages/core/src/mcp/resilience.ts:124-140]；`savedKey()` 仅哈希影响工具/指令列表的字段，跳过 `timeout`/`protocol`/`oauth`/`disabled`/`pool` [E: packages/core/src/mcp/resilience.ts:55-91]。
+- 步骤启动宽限窗 `STARTUP_GRACE_MS = 2_000` ms（仅阻塞首次启动或手动重连，不阻塞后台重试）[E: packages/core/src/mcp/index.ts:174] [E: packages/core/src/mcp/index.ts:1412-1420]。
 
 ## 控制流
 
-### 启动与连接
+### 1. 启动、`reconcile` 与池化（`McpPool`）
 
-1. `MCP.Service` 启动时读取 `cfg.mcp ?? {}` 并遍历静态配置项，初始化 `status`、`clients`、`defs`；state 里的 `config` 初始为空，后续动态 `add()` 路径会写入 `s.config[name]`，静态配置通过 `cfg` fallback 读取。[E: packages/opencode/src/mcp/index.ts:494] [E: packages/opencode/src/mcp/index.ts:496] [E: packages/opencode/src/mcp/index.ts:497] [E: packages/opencode/src/mcp/index.ts:505] [E: packages/opencode/src/mcp/index.ts:643] [E: packages/opencode/src/mcp/index.ts:662]
-2. disabled server 直接进入 `disabled` 状态，不创建 transport。[E: packages/opencode/src/mcp/index.ts:514]
-3. local server 把 config 中的 `command` 数组解构成 `cmd` 和 `args`，再创建 `StdioClientTransport`。[E: packages/opencode/src/mcp/index.ts:344] [E: packages/opencode/src/mcp/index.ts:347]
-4. local stdio transport 会继承并扩展环境变量；当命令本体是 `opencode` 时，额外设置 `BUN_BE_BUN=1`。[E: packages/opencode/src/mcp/index.ts:354]
-5. remote server 先 parse URL，再构造 `StreamableHTTPClientTransport` 和 `SSEClientTransport` 两个候选 transport，尝试顺序是 StreamableHTTP 再 SSE。[E: packages/opencode/src/mcp/index.ts:242] [E: packages/opencode/src/mcp/index.ts:269] [E: packages/opencode/src/mcp/index.ts:278]
-6. 所有 transport 都通过 `connectTransport` 创建 MCP SDK `Client`，client name 是 `opencode`，version 来自 `InstallationVersion`，并用 `withTimeout(client.connect(...), timeout)` 包住连接。[E: packages/opencode/src/mcp/index.ts:75] [E: packages/opencode/src/mcp/index.ts:76] [E: packages/opencode/src/mcp/index.ts:218] [E: packages/opencode/src/mcp/index.ts:226]
-7. server 连接成功后，如果 server capability 包含 tools，service 只拉取 `McpCatalog.defs` 作为 cached tool defs；prompts/resources 由 `MCP.prompts()` 和 `MCP.resources()` 后续按 connected clients 懒收集。[E: packages/opencode/src/mcp/index.ts:391] [E: packages/opencode/src/mcp/index.ts:521] [E: packages/opencode/src/mcp/index.ts:716] [E: packages/opencode/src/mcp/index.ts:720]
-8. finalizer 关闭所有 MCP clients；如果 transport 是 stdio，还会杀掉 stdio 进程的 descendant processes。[E: packages/opencode/src/mcp/index.ts:531] [E: packages/opencode/src/mcp/index.ts:541] [E: packages/opencode/src/mcp/index.ts:550]
+1. `Mcp.layer` 初始化 `servers` 并行子 scope（关闭时并行终止所有 server，避免单个慢 server 拖过重启超时）与后建的 `callbacks` runtime（先于 `servers` 销毁，确保关闭时回调不再发布事件）[E: packages/core/src/mcp/index.ts:471-481]。
+2. `reconcile()` 首次启动时先向 `Integration` 注册 OAuth 方法（ID 为 `"mcp_" + sha1(name + "\0" + url).slice(0, 16)`，若配置了 `identity` 且为 `oidc` 则注册共享身份登录），再并发从 KV 加载历史快照，最后异步发起连接不阻塞 `Location` 启动 [E: packages/core/src/mcp/index.ts:625-662] [E: packages/core/src/mcp/index.ts:1222-1255]。
+3. `pooled` 判定条件：`identity === undefined && config.protocol !== "legacy"`，且 remote 默认开启（除非 `pool: false`）、local 仅在 `pool === true && environment.local === true` 时开启 [E: packages/core/src/mcp/index.ts:914-919]。
+4. `McpPool.key()` 对所有影响行为的字段（含 `headers` / `client_secret` / `environment` 的 `SharedCache.fingerprint` 指纹与 `credential` ID）做 `canonicalJson` [E: packages/core/src/mcp/pool.ts:82-135]。
+5. 共享连接（`shared: true`）不声明 `roots` 且**仅接受 `2026-07-28` modern 协议**；若握手发现是 legacy 协议或远端拒绝（`refusal === "answered"`），则记入进程级 `unpoolable` Map，后续该 key 直接走私有连接 [E: packages/core/src/mcp/connection.ts:288-303] [E: packages/core/src/mcp/pool.ts:213-234] [E: packages/core/src/mcp/pool.ts:397-412]。
+6. 未共享的远端连接在握手时通过 `endpointLoads.withLock(url)` 串行化，避免多个 `Location` 同时启动打爆同一端点 [E: packages/core/src/mcp/connection.ts:300-303]。
+7. 共享连接绑定每个 `Location` 的 `claim` Scope 与 `released` Latch，一旦该 `Location` 释放持有权，其打开的事件流立即中断；最后一个 holder 离开时立刻中断启动并关闭底层连接 [E: packages/core/src/mcp/pool.ts:280-286] [E: packages/core/src/mcp/pool.ts:331-341]。
+8. 监听 `Credential.Event.Switched`：凭据切换后调用 `switchCredential()` 清理旧账号的 retained 工具并换上新账号快照与连接 [E: packages/core/src/mcp/index.ts:806-812] [E: packages/core/src/mcp/index.ts:1271-1291]。
 
-### Tool listing 与执行
+### 2. 协议协商、`?codemode=false` 与请求恢复（`McpClient`）
 
-1. `McpCatalog.defs` 先调用 `client.listTools`，如果标准 SDK schema 因 `outputSchema` 不兼容而失败，会退回 tolerant request schema。[E: packages/opencode/src/mcp/catalog.ts:38] [E: packages/opencode/src/mcp/catalog.ts:152] [E: packages/opencode/src/mcp/catalog.ts:155]
-2. `McpCatalog.convertTool` 复制 MCP `inputSchema`，覆盖 `type: "object"`、`properties` 和 `additionalProperties: false`，然后交给 `ai.dynamicTool`。[E: packages/opencode/src/mcp/catalog.ts:42] [E: packages/opencode/src/mcp/catalog.ts:45] [E: packages/opencode/src/mcp/catalog.ts:47] [E: packages/opencode/src/mcp/catalog.ts:50]
-3. dynamic tool 执行时调用 `client.callTool`，开启 `resetTimeoutOnProgress: true`，并传入 abort signal 和 timeout。[E: packages/opencode/src/mcp/catalog.ts:54] [E: packages/opencode/src/mcp/catalog.ts:61]
-4. catalog `fetch` helper 对 prompts 这类 named items 使用 `${sanitize(client)}:${sanitize(item.name)}` key；传入 `key` 函数时（resources 用 uri）则用 escape 过 `:`/`%` 的原始 client name + `:` + key(item)。escape 的是 client 名，不是 URI 本身；返回对象保留原始 `client` 字段。[E: packages/opencode/src/mcp/catalog.ts:103] [E: packages/opencode/src/mcp/catalog.ts:105] [E: packages/opencode/src/mcp/catalog.ts:108] [E: packages/opencode/src/mcp/catalog.ts:109]
-5. `MCP.Service.tools()` 使用 `${sanitize(clientName)}_${sanitize(toolName)}` 作为最终 MCP tool key，但 value 只是 `{ def, client, timeout }` native entry，不再在 MCP service 内构造 AI SDK tool。[E: packages/opencode/src/mcp/index.ts:666] [E: packages/opencode/src/mcp/index.ts:667] [E: packages/opencode/src/mcp/index.ts:682] [E: packages/opencode/src/mcp/index.ts:684] [E: packages/opencode/src/mcp/catalog.ts:119]
-6. `sanitize` 只保留 `a-zA-Z0-9_-`，其它字符都替换成 `_`。[E: packages/opencode/src/mcp/catalog.ts:117]
-7. `SessionTools` 在普通模式遍历 native entries，调用 `McpCatalog.convertTool(entry.def, entry.client, entry.timeout)` 才转成 AI SDK dynamic tool；experimental code mode 会在这个直接 MCP 注入点之前返回。[E: packages/opencode/src/session/tools.ts:388] [E: packages/opencode/src/session/tools.ts:390] [E: packages/opencode/src/session/tools.ts:391]
-8. MCP tool 的 permission key 是最终 tool key，permission pattern 固定是 `*`。[E: packages/opencode/src/session/tools.ts:408]
-9. MCP result content 中 text 进入 output，`image` 转成 file attachment；带 `blob` 的 `resource` 只有 mime 属于 pdf/gif/jpeg/png/webp 且不超过 10 MiB 才进 attachments，否则写成 omitted text；text output 的截断结果写入 metadata 的 `truncated` 和可选 `outputPath`。[E: packages/opencode/src/session/tools.ts:33] [E: packages/opencode/src/session/tools.ts:429] [E: packages/opencode/src/session/tools.ts:430] [E: packages/opencode/src/session/tools.ts:436] [E: packages/opencode/src/session/tools.ts:442] [E: packages/opencode/src/session/tools.ts:448] [E: packages/opencode/src/session/tools.ts:464] [E: packages/opencode/src/session/tools.ts:467] [E: packages/opencode/src/session/tools.ts:468]
+1. **拨号重写（`McpTarget.dialUrl`）**：默认给远端 URL 追加 `?codemode=false` 以让自带 Code Mode 的服务（如 Cloudflare）暴露原始工具；跳过已知拒绝未知查询参数的域名（`*.googleapis.com`、`zohomcp.*`、`mcp.dropbox.com`、`agenttools.wolfram.com`、`mcp.launchdarkly.com` 及 loopback 地址）[E: packages/core/src/mcp/target.ts:61-97]。若拨号返回 HTTP 400/404，自动以原始 configured URL 重试一次 [E: packages/core/src/mcp/client.ts:696-702]。
+2. **`auto` 探测回退**：默认 `ProbeTimeout = 5_000` ms；stdio 遭遇 `ConnectionClosed` / `EraNegotiationFailed` 时重生为 `legacy`；HTTP 遭遇 `RequestTimeout` / `EraNegotiationFailed`（如 Spring AI 对未知探针返回 500）且未超 `deadline` 时回退 `legacy` [E: packages/core/src/mcp/client.ts:69-71] [E: packages/core/src/mcp/client.ts:655-691]。
+3. **工具列表清洗与缓存绕过**：`client.listTools(..., { cacheMode: "bypass" })` 绕过 SDK 内置缓存；逐个校验并按 `canonicalize()`（保留 `const`/`default`/`example`/`examples`/`enum` 内序，对 `required` 排序）归一化以保证与 KV 快照键序一致、保护 prompt prefix cache [E: packages/core/src/mcp/client.ts:77-92] [E: packages/core/src/mcp/client.ts:1049-1091]。`callTool` 传入 `outputSchema: undefined` 跳过 SDK 输出校验以免 204 等响应被误判失败 [E: packages/core/src/mcp/client.ts:1142-1143]。
+4. **SEP-2243 `x-mcp-header` 与 `HEADER_MISMATCH (-32020)`**：仅允许出现在纯 `properties` 路径可达的 `string`/`integer`/`boolean` 属性上；非可见 ASCII 或形似哨兵的值以 `=?base64?...?=` 编码写入 `Mcp-Param-<header>`；调用工具/事件流/轮询收到 `-32020` 时自动重拉列表并重试一次 [E: packages/core/src/mcp/client.ts:73] [E: packages/core/src/mcp/client.ts:843-847] [E: packages/core/src/mcp/client.ts:1152-1155] [E: packages/core/src/mcp/client.ts:1357-1450]。
+5. **Legacy Session 过期恢复**：仅当 `session.transport?.sessionId !== undefined` 时，把 404（非 `-32601`）或特定 400（`"Server not initialized"` / `"No valid session ID provided"`）识别为 `SessionExpiredError`，由 `McpConnection.recovering` 重连并重试一次；并发被关闭的在途请求抛 `RequestInterruptedError` 不重发 [E: packages/core/src/mcp/client.ts:615-632] [E: packages/core/src/mcp/connection.ts:231-249]。
+6. **主动终止**：closing 期间设 `auth.closing = true`（复用末次 token 不触发可能丢失轮转 refresh token 的刷新），并在 `client.close()` 前以 `1_000 ms` 超时发送 legacy `terminateSession()` DELETE [E: packages/core/src/mcp/client.ts:584-592] [E: packages/core/src/mcp/client.ts:713-736]。
+7. **List Change 监听**：modern 协议自动持有 SDK 的 `subscriptions/listen` 流并在断开后按 `reopen`（1s→30s jitter）重连且全量重拉（遇到 `ProtocolError` 拒绝则停止重试）[E: packages/core/src/mcp/client.ts:1174-1213]。
 
-### OAuth
+### 3. `McpStdio`、`McpSocketClient` 与 `attach`
 
-1. OAuth 默认 callback port 是 `19876`，默认 path 是 `/mcp/oauth/callback`。[E: packages/opencode/src/mcp/oauth-provider.ts:11] [E: packages/opencode/src/mcp/oauth-provider.ts:12]
-2. provider 的 redirect URL 优先使用 config 中的 `redirectUri`，否则根据 callback port/path 生成本地 URL。[E: packages/opencode/src/mcp/oauth-provider.ts:35]
-3. OAuth client metadata 声明 redirect URIs、client name、grant types、response type、token endpoint auth method 和 scope。[E: packages/opencode/src/mcp/oauth-provider.ts:43]
-4. 如果配置里有 static `clientId`，provider 直接返回 static client info；否则会读取本地保存的 dynamic client info；过期 client info 会被忽略，让 MCP SDK 重新注册。[E: packages/opencode/src/mcp/oauth-provider.ts:55] [E: packages/opencode/src/mcp/oauth-provider.ts:66] [E: packages/opencode/src/mcp/oauth-provider.ts:68]
-5. `startAuth` 只对 remote MCP server 有效；local server 或显式 `oauth: false` 的 remote server 会报错；未提供 object OAuth config 时，`oauthConfig` 为 undefined 且流程继续构造 auth provider。[E: packages/opencode/src/mcp/index.ts:806] [E: packages/opencode/src/mcp/index.ts:808] [E: packages/opencode/src/mcp/index.ts:809] [E: packages/opencode/src/mcp/index.ts:814] [E: packages/opencode/src/mcp/index.ts:829]
-6. `startAuth` 启动 callback server、生成 state，并仅用 `StreamableHTTPClientTransport` 发起 auth discovery。[E: packages/opencode/src/mcp/index.ts:822] [E: packages/opencode/src/mcp/index.ts:824] [E: packages/opencode/src/mcp/index.ts:846]
-7. 如果 unauthorized error 携带 captured authorization URL，service 保存 pending transport 并返回 auth URL 给调用端。[E: packages/opencode/src/mcp/index.ts:863] [E: packages/opencode/src/mcp/index.ts:864] [E: packages/opencode/src/mcp/index.ts:865]
-8. `authenticate` 在无 auth URL 时会直接尝试保存 client；有 auth URL 时先调用 `McpBrowser.Service.open`（内部 `openUrl`），打开失败只发布 `BrowserOpenFailed` 而不取消 callback 等待，然后校验 state 并进入 `finishAuth`。[E: packages/opencode/src/mcp/index.ts:898] [E: packages/opencode/src/mcp/index.ts:901] [E: packages/opencode/src/mcp/index.ts:903] [E: packages/opencode/src/mcp/index.ts:907] [E: packages/opencode/src/mcp/index.ts:909] [E: packages/opencode/src/mcp/index.ts:915] [E: packages/opencode/src/mcp/browser.ts:16]
-9. `finishAuth` 从 pending transport 取回 transport，调用 MCP SDK `finishAuth(code)`，随后清理 verifier 和 pending transport，再重建 server client。[E: packages/opencode/src/mcp/index.ts:920] [E: packages/opencode/src/mcp/index.ts:924] [E: packages/opencode/src/mcp/index.ts:936] [E: packages/opencode/src/mcp/index.ts:937] [E: packages/opencode/src/mcp/index.ts:941]
+- **`McpStdio`**：通过 `Environment.spawner.spawn` 在目标执行平面（本地或远程沙箱）启动进程，避免宿主环境变量跨界泄漏；以 `OUTGOING_CAPACITY = 64` 有界队列写入 stdin，单帧上限 `MAX_FRAME_BYTES = 16 MiB`，保留末 `1_000` 字符 stderr 用于异常退出归因；关闭时等 2s 后 `SIGTERM`，再等 2s `SIGKILL` [E: packages/core/src/mcp/stdio.ts:12-20] [E: packages/core/src/mcp/stdio.ts:96-117] [E: packages/core/src/mcp/stdio.ts:165-217]。
+- **`McpSocketClient` + `connectClientMcp`**：方向反转——客户端主动连入 `ws(s)://.../api/experimental/client-mcp?name=...&location[directory]=...` 并充当 MCP server，OpenCode 服务端以 `attach()` 充当 MCP client。同一 `name` 多次 attach 时按**栈**管理（最新连接服务并遮蔽同名配置 server，关闭后栈顶自动接管并限时 5s 重拉工具）[E: packages/core/src/mcp/socket-client.ts:33-35] [E: packages/core/src/mcp/index.ts:174] [E: packages/core/src/mcp/index.ts:1114-1180] [E: packages/client/src/mcp.ts:64-105]。客户端重连退避 `500 ms → 10_000 ms`，仅在收到 `notifications/initialized` 后重置退避 [E: packages/client/src/mcp.ts:55-81]。
 
-### Pinned SDK compatibility patch
+### 4. `McpOAuth` 注册、刷新与兼容
 
-当前 target 的 dependency 固定为 `@modelcontextprotocol/sdk@1.29.0`，根 `patchedDependencies` 把它绑定到仓库 patch。[E: packages/opencode/package.json:83][E: package.json:159] 更新区间中间曾尝试 SDK v2，但 target 已恢复 legacy SDK compatibility；不能把历史中间态写成当前依赖状态。[I]
+1. **发现与回环监听**：先对目标 URL 发 5 秒超时的 `initialize` 探测提取 `WWW-Authenticate`；复用顺序为 `callback_port → redirect_uri 端口 → 上次注册端口 → 临时端口 0`；同时注册 `127.0.0.1` 与 `localhost` 两个 redirect URI 以兼容 Clerk 改写；容忍 issuer 尾斜杠差异与 Microsoft Entra 的 `{tenantid}` 模板 [E: packages/core/src/mcp/oauth.ts:170-189] [E: packages/core/src/mcp/oauth.ts:660-725]。
+2. **注册优先级**：`static`（配置 `client_id`）→ `cimd`（`https://opencode.ai/oauth/opencode/client.json`，要求无自定义 `redirect_uri`、服务端声明支持且允许 `none` 认证方法）→ `dcr`（动态客户端注册）[E: packages/core/src/mcp/oauth.ts:39] [E: packages/core/src/mcp/oauth.ts:713-720]。
+3. **Google 与 awork/Entra/Samokat 兼容**：对 `accounts.google.com` 自动补 `access_type=offline` [E: packages/core/src/mcp/oauth.ts:264-265]；将 token endpoint 响应里误放在 `code` 字段的 OAuth 错误改写为 `error` [E: packages/core/src/mcp/oauth.ts:547-554]；遇到 `InvalidScope` 时无 `scope` 重试刷新 [E: packages/core/src/mcp/oauth.ts:588-592]。
+4. **刷新与失效化语义**：`REFRESH_AHEAD = 30 seconds` 提前刷新失败不登出且记住 `spent` token 直至 401；**仅在 401 后**刷新遭遇 `InvalidGrant`/`InvalidClient`/`UnauthorizedClient` 才调用 `Credential.invalidated()` 就地失效化（不删除行，避免静默切换到另一个已保存账号）[E: packages/core/src/mcp/oauth.ts:49-54] [E: packages/core/src/mcp/oauth.ts:404-462]。`loggedFetch` 仅向 MCP 服务器自身 origin 附加 `target.config.headers`（如 Cloudflare Access），不会泄漏到授权服务器 [E: packages/core/src/mcp/oauth.ts:73-77]。
+5. **共享身份（`identityProvider`）**：若配置了 `identity`，每次请求从 `Identity.Service` 取 token；未登录或被拒直接转 `UnauthorizedError → needs_auth` [E: packages/core/src/mcp/oauth.ts:496-515]。
 
-patch 先增加两组 declaration-only `callTool` overload；没有对应 JS runtime hunk，所以这只修 TypeScript compatibility。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:9][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:22]
+### 5. MCP Events、MCP Skills、Elicitation 与插件
 
-runtime compatibility 有五组。第一，client connect 把 initialize 抽成可重入 `_initialize()`，并在 transport 报 session expired 时重新握手；fixture test 固定第一次 session-bound ping 404 后，以 replacement session 重做 initialize/initialized/ping。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:35][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:36][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:73][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:81][E: packages/opencode/test/mcp/session-recovery.test.ts:5][E: packages/opencode/test/mcp/session-recovery.test.ts:18][E: packages/opencode/test/mcp/session-recovery.test.ts:24][E: packages/opencode/test/fixture/mcp-session-recovery.ts:14][E: packages/opencode/test/fixture/mcp-session-recovery.ts:18][E: packages/opencode/test/fixture/mcp-session-recovery.ts:30][E: packages/opencode/test/fixture/mcp-session-recovery.ts:37]
-
-第二，分页 `listTools` 只在第一页清空 validator/task metadata cache，后续 cursor 页追加；catalog test 证明第一页的 output validator 在发现第二页后仍生效。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:122][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:136][E: packages/opencode/test/mcp/catalog.test.ts:53][E: packages/opencode/test/mcp/catalog.test.ts:57][E: packages/opencode/test/mcp/catalog.test.ts:83][E: packages/opencode/test/mcp/catalog.test.ts:99][E: packages/opencode/test/mcp/catalog.test.ts:101]
-
-第三，StreamableHTTP 收到带旧 session id 的 404 时只做一次 recovery、等待 reinitialize，再 retry 仍活跃的 request；并发 request 等待同一个 recovery promise。Protocol 层把 response-handler membership 注入 `isRequestActive`，transport 在等待 recovery 后检查它，避免 timeout/cancel 后继续 retry。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:159][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:167][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:181][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:183][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:185][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:196][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:210][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:216][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:249][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:253]
-
-第四，JSON-RPC error response 也标记本次 SSE request 已收到 response，不再被误判成断流而自动重连。transport test 构造 error event 和 aggressive reconnect options，执行 request 后断言总 request 数仍为 1。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:145][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:149][E: packages/opencode/test/mcp/transport.test.ts:12][E: packages/opencode/test/mcp/transport.test.ts:15][E: packages/opencode/test/mcp/transport.test.ts:24][E: packages/opencode/test/mcp/transport.test.ts:28][E: packages/opencode/test/mcp/transport.test.ts:32][E: packages/opencode/test/mcp/transport.test.ts:37]
-
-第五，OAuth scope selection 依次取 requested/resource/client scope；authorization server 支持 `offline_access` 且 client grant types 支持 refresh token 时追加该 scope，authorization URL 的 consent 判定改成精确 token match。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:297][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:302][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:320][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:325][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:333][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:334][E: packages/opencode/test/mcp/oauth-provider.test.ts:64][E: packages/opencode/test/mcp/oauth-provider.test.ts:64][E: packages/opencode/test/mcp/oauth-provider.test.ts:76][E: packages/opencode/test/mcp/oauth-provider.test.ts:81][E: packages/opencode/test/mcp/oauth-provider.test.ts:84][E: packages/opencode/test/mcp/oauth-provider.test.ts:100]
+- **MCP Events（SEP-3415）**：仅在 `2026-07-28` 且扩展 `io.modelcontextprotocol/events` 启用时可用。优先 `events/stream`（push），无 push 时回退 `events/poll`（客户端强制 `POLL_INTERVAL_FLOOR_MS = 3_000` ms）；push 流按 `3 * heartbeatMs`（授时前 90s）看门狗判死；恢复时默认 `maxAgeMs = 1 hour`，保留最近 `SEEN_EVENTS = 100` 个去重 ID，游标上限 `MAX_CURSOR = 4096`；`subscribe()` 以 `mcpsub_<sha256[:24]>` 幂等去重并把事件发布为 `experimental.mcp.event` [E: packages/core/src/mcp/client.ts:130-143] [E: packages/core/src/mcp/client.ts:814-955] [E: packages/core/src/mcp/index.ts:189] [E: packages/core/src/mcp/index.ts:364-441] [E: packages/core/src/mcp/index.ts:1580-1607]。
+- **MCP Skills（SEP-2640）**：`McpSkillPlugin`（`opencode.mcp.skill`）把列出的技能注册为 `<server>:<name>`（同名用末尾路径段加 `.` 区分，必要时附 hash），拒绝 `dynamic` 与缺少 `SKILL.md` 的条目；支持 `<server>:<SKILL.md uri>` 通过 `skills/get` 按需确认；所有文件读取均经 SDK 校验 size/digest/frontmatter 后按 `(server, uri, file, digest)` 缓存于内存 [E: packages/core/src/plugin/mcp-skill.ts:20-54] [E: packages/core/src/plugin/mcp-skill.ts:166-244]。
+- **Elicitation**：MCP elicitation 绑定哨兵会话 `GLOBAL_ELICITATION_SESSION_ID = "global"`，支持 `url`（`external` 字段，legacy 兼容 `notifications/elicitation/complete`）与 `form` 模式（过滤机器式标题如 `"string with format email"`）；在 `McpPool` 共享连接上，带 `origin.options.signal` 的请求级 elicitation 路由回发起的 `Location`，无归属 elicitation 向所有 holder `raceAll` 竞速 [E: packages/core/src/mcp/index.ts:181] [E: packages/core/src/mcp/index.ts:830-901] [E: packages/core/src/mcp/client.ts:552-562] [E: packages/core/src/mcp/pool.ts:199-210]。
+- **`McpCodeModeDefaultsPlugin`**：未显式配置 `codemode` 时，对 `executor.sh/<id>/mcp` 和本地 `executor mcp` 设 `codemode = false`（避免嵌套两层 Code Mode）；对 PostHog MCP 注入 `x-posthog-mcp-mode: tools` header（不改 URL 以免破坏凭据键）[E: packages/core/src/plugin/mcp-codemode-defaults.ts:10-37]。
+- **`McpInstructions`**：仅当某个 server 在当前会话的 direct 工具或 Code Mode 目录中至少有一个可见工具时，才把该 server 指令渲染进 `core/mcp-guidance` [E: packages/core/src/mcp/instructions.ts:62-97]。
 
 ## 设计动机与权衡
 
-V1 MCP client 明确偏向“尽量接上”：remote 传输同时支持 StreamableHTTP 和 SSE fallback，这是为了兼容不同 MCP server 的传输实现。[E: packages/opencode/src/mcp/index.ts:269] [I] OAuth client 信息支持 dynamic registration，本地 auth 读写也通过 `flock.withLock(lockKey)` 包裹，这让用户能长期复用 MCP server 登录状态。[E: packages/opencode/src/mcp/oauth-provider.ts:81] [E: packages/opencode/src/mcp/auth.ts:73] [E: packages/opencode/src/mcp/auth.ts:81] [I]
+- **每请求 `perRequest.elicitation` 与 SDK 补丁**：依赖对 `@modelcontextprotocol/client` 的补丁传递 `mcpReq.origin`、放开 `listTools` 校验以及暴露 `ResponseStreamEnded`，换取共享连接安全路由、坏工具不拖垮全列表、以及不误重试可能已执行的工具调用 [E: packages/core/src/mcp/client.ts:552-557] [E: packages/core/src/mcp/client.ts:607-608] [E: packages/core/src/mcp/client.ts:1052-1053]。
+- **凭据切换保留旧账号隔离**：`switchCredential()` 先停止并替换快照，绝不让上一个账号的 retained 工具在新账号或 `needs_auth` 状态下残留 [E: packages/core/src/mcp/index.ts:806-812]。
+- **未设 `cwd` 的本地 server 不池化**：无固定 `cwd` 时各项目目录会被编入池键并记 warning 提醒，避免不同目录共享错误工作目录 [E: packages/core/src/mcp/pool.ts:383-393]。
 
-工具 catalog 使用 tolerant schema 是兼容性取舍：一些 MCP server 返回的 `outputSchema` 不满足 SDK validator，opencode 会先走标准 SDK，失败后用更宽松 schema 再列 tools。[E: packages/opencode/src/mcp/catalog.ts:152] [E: packages/opencode/src/mcp/catalog.ts:155] 这让工具可见性优先于严格 schema 校验[I]，但执行阶段仍通过 MCP SDK `callTool`。[E: packages/opencode/src/mcp/catalog.ts:54]
+## Gotchas
 
-新的 `McpBrowser` 是一个可替换的 Effect service，`MCP.node` 将它列为显式 dependency [E: packages/opencode/src/mcp/index.ts:210] [E: packages/opencode/src/mcp/index.ts:1001]。这把 OAuth 的外部浏览器 side effect 从 transport/auth state machine 分离，同时保留 browser-open failure event [I]。
-
-MCP 工具名同时携带 client name 和 tool name，是为了避免多个 server 暴露同名工具时发生冲突。[I] prompts/resources catalog 用冒号，最终 session tool key 用下划线，说明“内部资源标识”和“模型可见工具名”是两个命名层。[E: packages/opencode/src/mcp/catalog.ts:103] [E: packages/opencode/src/mcp/index.ts:684] [E: packages/opencode/src/mcp/catalog.ts:119]
-
-## 易踩坑
-
-- MCP OAuth 不会打开任意 protocol 的 authorization URL：`redirectToAuthorization` 拒绝非 `http:`/`https:`。[E: packages/opencode/src/mcp/oauth-provider.ts:128]
-- timeout 实现默认值是 `30_000` 毫秒。[E: packages/opencode/src/mcp/index.ts:39] V1 config schema 对 local/remote timeout 的描述仍写 default `5000`。[E: packages/core/src/v1/config/mcp.ts:21] [E: packages/core/src/v1/config/mcp.ts:57] 以当前源码运行行为为准，schema 文案是陈旧说明。[I]
-- remote 连接顺序是 StreamableHTTP 然后 SSE fallback，不是只支持 SSE。[E: packages/opencode/src/mcp/index.ts:269] [E: packages/opencode/src/mcp/index.ts:278]
-- `packages/opencode/src/mcp/index.ts` 的 HTTP 管理接口通过 Effect HttpApi route group 暴露，不是 Hono。[E: packages/opencode/src/server/routes/instance/httpapi/groups/mcp.ts:4]
-- MCP server notification `ToolListChanged` 会触发重新 fetch defs 并发布 `mcp.tools.changed`，所以工具集合可能在 session 运行期间变化。[E: packages/opencode/src/mcp/index.ts:462] [E: packages/opencode/src/mcp/index.ts:465] [E: packages/opencode/src/mcp/index.ts:470]
-- prompt resource materialization 在 `session/prompt.ts`，它把 `source.type === "resource"` 的 file part 通过 `mcp.readResource(clientName, uri)` 读成 prompt text/binary notes；这不是 MCP tool execution 路径。[E: packages/opencode/src/session/prompt.ts:703] [E: packages/opencode/src/session/prompt.ts:715] [I]
-- 404 session recovery 只在 request 携带旧 `mcp-session-id`、不是 initialized notification、且尚未 retry 时触发；它不是所有 404 的通用 retry policy。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:196][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:210]
-- patch 同时增加 `callTool` overload 只是 TypeScript compatibility；不能把 declaration 修补误写成新的 runtime tool protocol。[E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:9][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:22]
-- session-recovery test 只固定单 request 的 404→reinitialize→retry；并发共享 recovery promise、active-request timeout/cancel guard 与第二次 404 不再 recovery 目前由 patch code 直证，没有专门 test。[E: packages/opencode/test/mcp/session-recovery.test.ts:5][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:160][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:210]
-- pagination test 直接证明 output validator 跨页保留；known/required task metadata cache 的同样追加行为来自共用 `cacheToolMetadata` implementation，而不是独立断言。[E: packages/opencode/test/mcp/catalog.test.ts:101][E: patches/@modelcontextprotocol%2Fsdk@1.29.0.patch:122][I]
+- `Mcp.remove()` 故意保留 `Credential` 中的 OAuth 凭据（按 `name + "\0" + url` 键控），便于重新添加时免重登 [E: packages/core/src/mcp/index.ts:1104-1108]。
+- `Mcp.connect` 与 `disconnect` 会经 `transition()` 派发到 `root` scope 下运行并 `Fiber.join`，防止 HTTP 客户端中途断开把状态卡死在半途 [E: packages/core/src/mcp/index.ts:491-496]。
+- `McpClient.connect` 对 `command === "opencode"` 的本地 server 默认注入 `BUN_BE_BUN: "1"` [E: packages/core/src/mcp/client.ts:648]。
+- 远端 server 在从未连上过时收到 404/410 会被判定 `gone` 并清空 KV 工具快照且不再重试；但一旦 `entry.connected` 为真，后续 404/410 会被视为服务端重启丢失会话而保留工具并重试 [E: packages/core/src/mcp/index.ts:956-972]。
+- `Mcp.callTool` 对 `ReplyLostError` 与 `RequestInterruptedError` 均明确拒绝自动重发，避免非幂等工具被执行两次 [E: packages/core/src/mcp/index.ts:1430-1467]。
 
 ## Sources
 
-- packages/opencode/src/mcp/index.ts
-- packages/core/src/open.ts
-- packages/opencode/src/mcp/browser.ts
-- packages/opencode/src/mcp/catalog.ts
-- packages/opencode/src/mcp/oauth-provider.ts
-- packages/opencode/src/mcp/auth.ts
-- packages/opencode/src/mcp/oauth-callback.ts
-- packages/opencode/src/session/tools.ts
-- packages/opencode/src/session/prompt.ts
-- packages/opencode/src/server/routes/instance/httpapi/groups/mcp.ts
-- packages/opencode/src/server/routes/instance/httpapi/handlers/mcp.ts
-- packages/core/src/v1/config/mcp.ts
-- packages/opencode/package.json
-- package.json
-- patches/@modelcontextprotocol%2Fsdk@1.29.0.patch
-- packages/opencode/test/mcp/transport.test.ts
-- packages/opencode/test/mcp/session-recovery.test.ts
-- packages/opencode/test/fixture/mcp-session-recovery.ts
-- packages/opencode/test/mcp/catalog.test.ts
-- packages/opencode/test/mcp/oauth-provider.test.ts
+- `packages/core/src/mcp/index.ts`
+- `packages/core/src/mcp/client.ts`
+- `packages/core/src/mcp/connection.ts`
+- `packages/core/src/mcp/pool.ts`
+- `packages/core/src/mcp/lifecycle.ts`
+- `packages/core/src/mcp/resilience.ts`
+- `packages/core/src/mcp/oauth.ts`
+- `packages/core/src/mcp/stdio.ts`
+- `packages/core/src/mcp/socket-client.ts`
+- `packages/core/src/mcp/target.ts`
+- `packages/core/src/mcp/errors.ts`
+- `packages/core/src/mcp/event-stream.ts`
+- `packages/core/src/mcp/instructions.ts`
+- `packages/core/src/plugin/mcp-codemode-defaults.ts`
+- `packages/core/src/plugin/mcp-skill.ts`
+- `packages/client/src/mcp.ts`
 
 ## 相关
 
-- subsys.tools.v1
-- config.v1-providers-mcp-lsp
+- [MCP 工具面](../../surface/tools/mcp-tools.md)
+- [Code Mode](../tools/codemode.md)
+- [Integration v2](integration-v2.md)
+- [Skills](skills.md)
+- [Commands](commands.md)
+- [Question / Form](question.md)
+- [Artifacts & Automations](artifacts-automations.md)
+- [Credential v2](../model-layer/credential-v2.md)
+- [Context Instructions](../session-v2/context-instructions.md)
+- [Config v2 Integrations](../../surface/config/v2-integrations.md)
+- [事件目录](../../reference/events.md)

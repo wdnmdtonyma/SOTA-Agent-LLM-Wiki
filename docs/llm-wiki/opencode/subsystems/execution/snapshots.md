@@ -1,81 +1,102 @@
 ---
 id: execution.snapshots
-title: Snapshots & Revert(shadow git)
+title: 文件系统快照、回滚与轮次 Diff
 kind: subsystem
 tier: T2
-v: v1
+v: v2
 source:
-  - packages/opencode/src/snapshot/index.ts
-  - packages/opencode/src/session/revert.ts
+  - packages/core/src/snapshot.ts
+  - packages/core/src/session/revert.ts
+  - packages/core/src/session/diff.ts
 symbols:
   - Snapshot.Service
-  - Snapshot.track
-  - Snapshot.patch
-  - Snapshot.restore
-  - Snapshot.revert
-  - SessionRevert.revert
+  - Snapshot.ID
+  - Snapshot.Error
+  - Snapshot.noopLayer
+  - SessionRevert.stage
+  - SessionRevert.clear
+  - SessionRevert.commit
+  - SessionDiff.turn
+  - SessionDiff.TurnRangeError
 related:
   - execution.git
-  - session-v1.store
+  - session-v2.search-revert-transfer
+  - spine.v2-event-sourcing
+  - persistence.database
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> V1 snapshots 是一个 shadow git 子系统：每个 worktree 对应 `Global.Path.data/snapshot/<project-id>/<hash(worktree)>` 下的独立 git dir，通过 `--git-dir`/`--work-tree` 和 `objects/info/alternates` 记录、diff、restore、revert 用户会话修改。
+> `Snapshot.Service` 为本地 Git 仓库维护一个与用户 `.git` 完全隔离的内容寻址对象库，在每步前后捕获文件树快照；`SessionRevert` 与 `SessionDiff.turn` 基于这些树 ID 实现会话级回滚暂存/恢复以及按轮次（turn）区间计算文件变更 diff。
 
 ## 能回答的问题
 
-- opencode 的 snapshot 为什么不是直接用源仓 `.git`？
-- `objects/info/alternates` 在 snapshot 中起什么作用？
-- `track`、`patch`、`restore`、`revert` 分别做什么？
-- session revert 如何决定删哪些消息和还原哪些文件？
-- snapshot 对 ignored/large files 有哪些处理？
+- 为什么快照存储放在 `<global.data>/snapshot/<projectID>/<hash(worktree)>`，以及在什么情况下快照会被自动关闭？
+- `Snapshot.capture`、`files`、`diff` 和 `restore` 如何协同源仓库的 `.gitignore` 规则？
+- `SessionRevert.stage`、`clear` 与 `commit` 如何在不丢失“撤销回滚前现场”的情况下反复调整回滚边界？
+- `SessionDiff.turn` 如何划分 turn 边界（有无 `idle` marker 两种情况），为什么跨 Location 切换的区间会被拒绝？
 
 ## 职责边界
 
-`Snapshot.Service` 暴露 `init`、`cleanup`、`track`、`patch`、`restore`、`revert`、`diff`、`diffFull` [E: packages/opencode/src/snapshot/index.ts:36] [E: packages/opencode/src/snapshot/index.ts:37] [E: packages/opencode/src/snapshot/index.ts:38] [E: packages/opencode/src/snapshot/index.ts:39] [E: packages/opencode/src/snapshot/index.ts:40] [E: packages/opencode/src/snapshot/index.ts:41] [E: packages/opencode/src/snapshot/index.ts:42] [E: packages/opencode/src/snapshot/index.ts:44]。状态按 instance 生成：`directory` 是当前 directory，`worktree` 是 project worktree，`gitdir` 是 `Global.Path.data/snapshot/<project-id>/<Hash.fast(worktree)>`，`vcs` 来自 project [E: packages/opencode/src/snapshot/index.ts:66] [E: packages/opencode/src/snapshot/index.ts:69] [E: packages/opencode/src/snapshot/index.ts:70] [E: packages/opencode/src/snapshot/index.ts:71] [E: packages/opencode/src/snapshot/index.ts:72]。服务只在 `state.vcs === "git"` 且 config `snapshot !== false` 时启用 [E: packages/opencode/src/snapshot/index.ts:167] [E: packages/opencode/src/snapshot/index.ts:168] [E: packages/opencode/src/snapshot/index.ts:169]。
+- `Snapshot.Service`（Location 级）是无会话语义的快照原语：在非本地环境（`!environment.local`）下直接退化为 `noop`；仅对 `location.vcs?.type === "git"` 且未通过 `State` 配置禁用时激活 [E: packages/core/src/snapshot.ts:86] [E: packages/core/src/snapshot.ts:131]。
+- 底层 Git 索引/树/对象打包操作全部委托给 `Git.Service`（详见 [Git 与 VCS 适配](./git.md)） [E: packages/core/src/snapshot.ts:89]。
+- `SessionRevert` 与 `SessionDiff` 是会话层编排模块：前者读写 `SessionMessageTable` 并发布 `SessionEvent.RevertEvent.*` 事件，后者只读 SQLite `seq` 与 JSON 提取字段定位快照区间并调用目标 Location 的 `Snapshot.Service` [E: packages/core/src/session/revert.ts:65] [E: packages/core/src/session/diff.ts:53] [E: packages/core/src/session/diff.ts:98]。
 
-## Shadow git 结构
+## 关键文件
 
-操作 shadow index/worktree 的主要 snapshot git 命令通过 `args(cmd)` 注入 `--git-dir state.gitdir --work-tree state.worktree` [E: packages/opencode/src/snapshot/index.ts:75]。初始化和源仓探测是例外：`git init`/config 写入直接指定 `state.gitdir`，`git-common-dir` 和 `check-ignore` 会针对源 worktree 运行 [E: packages/opencode/src/snapshot/index.ts:106] [E: packages/opencode/src/snapshot/index.ts:110] [E: packages/opencode/src/snapshot/index.ts:112] [E: packages/opencode/src/snapshot/index.ts:113] [E: packages/opencode/src/snapshot/index.ts:201] [E: packages/opencode/src/snapshot/index.ts:202] [E: packages/opencode/src/snapshot/index.ts:325] [E: packages/opencode/src/snapshot/index.ts:326] [E: packages/opencode/src/snapshot/index.ts:328]。这让 snapshot 使用独立 index/tree，但工作区指向真实 worktree。初始化时，`track` 若发现 `state.gitdir` 不存在，会 `git init` 并设置 `core.autocrlf=false`、`core.longpaths=true`、`core.symlinks=true`、`core.fsmonitor=false`、`feature.manyFiles=true`、index v4、untrackedCache 等 [E: packages/opencode/src/snapshot/index.ts:318] [E: packages/opencode/src/snapshot/index.ts:324] [E: packages/opencode/src/snapshot/index.ts:325] [E: packages/opencode/src/snapshot/index.ts:328] [E: packages/opencode/src/snapshot/index.ts:329] [E: packages/opencode/src/snapshot/index.ts:330] [E: packages/opencode/src/snapshot/index.ts:331] [E: packages/opencode/src/snapshot/index.ts:333] [E: packages/opencode/src/snapshot/index.ts:334] [E: packages/opencode/src/snapshot/index.ts:336]。
+| 文件 | 角色 |
+|---|---|
+| `packages/core/src/snapshot.ts` | `Snapshot.Service`、仓库懒初始化、过宽目录防护、定期对象打包、`capture`/`files`/`diff`/`restore` |
+| `packages/core/src/session/revert.ts` | `SessionRevert.stage`、`clear`、`commit` 与 `plan()` 回滚文件规划 |
+| `packages/core/src/session/diff.ts` | `SessionDiff.turn` 与 `TurnRangeError` |
 
-`seed` 会查源仓 `git-common-dir`，把源仓 `objects` 和源仓已有 alternates 中仍存在的路径写入 snapshot gitdir 的 `objects/info/alternates` [E: packages/opencode/src/snapshot/index.ts:198] [E: packages/opencode/src/snapshot/index.ts:201] [E: packages/opencode/src/snapshot/index.ts:211] [E: packages/opencode/src/snapshot/index.ts:217] [E: packages/opencode/src/snapshot/index.ts:223]。这可以被理解为复用源仓 object database，降低 shadow git 初次追踪大仓库时的对象重算成本 [I]。如果源仓 index 存在，`seed` 还 best-effort copy 到 shadow git index [E: packages/opencode/src/snapshot/index.ts:229] [E: packages/opencode/src/snapshot/index.ts:230] [E: packages/opencode/src/snapshot/index.ts:231]。
+## 核心设计
 
-## 控制流
+### 1. 隔离快照仓库与安全防护（`snapshot.ts`）
 
-1. `track` 在 lock 内确认 enabled，创建 gitdir，初始化 shadow git 后调用 `add()`，再 `write-tree` 返回 tree hash [E: packages/opencode/src/snapshot/index.ts:318] [E: packages/opencode/src/snapshot/index.ts:319] [E: packages/opencode/src/snapshot/index.ts:321] [E: packages/opencode/src/snapshot/index.ts:323] [E: packages/opencode/src/snapshot/index.ts:340] [E: packages/opencode/src/snapshot/index.ts:341]。
-2. `add` 同步 exclude 文件，分别运行 `diff-files --name-only -z` 与 `ls-files --others --exclude-standard -z` 找 tracked/untracked candidates [E: packages/opencode/src/snapshot/index.ts:235] [E: packages/opencode/src/snapshot/index.ts:236] [E: packages/opencode/src/snapshot/index.ts:239] [E: packages/opencode/src/snapshot/index.ts:242]。
-3. `add` 用源仓 ignore rules 检查 candidates；新变成 ignored 的文件会从 snapshot index drop，避免 re-add [E: packages/opencode/src/snapshot/index.ts:265] [E: packages/opencode/src/snapshot/index.ts:268] [E: packages/opencode/src/snapshot/index.ts:271]。
-4. `add` 把大于 2MiB 的 untracked files 加入 exclude block，避免 snapshot 初次追踪过大 untracked 文件 [E: packages/opencode/src/snapshot/index.ts:24] [E: packages/opencode/src/snapshot/index.ts:277] [E: packages/opencode/src/snapshot/index.ts:287] [E: packages/opencode/src/snapshot/index.ts:294] [E: packages/opencode/src/snapshot/index.ts:295]。
-5. `patch(hash)` 先 `add()` 刷新 index，再 diff cached names against hash，过滤 ignored removals，返回 absolute normalized files [E: packages/opencode/src/snapshot/index.ts:349] [E: packages/opencode/src/snapshot/index.ts:352] [E: packages/opencode/src/snapshot/index.ts:353] [E: packages/opencode/src/snapshot/index.ts:370] [E: packages/opencode/src/snapshot/index.ts:376]。
-6. `restore(snapshot)` 用 `read-tree snapshot` 加载 shadow tree，再 `checkout-index -a -f` 写回 worktree [E: packages/opencode/src/snapshot/index.ts:382] [E: packages/opencode/src/snapshot/index.ts:386] [E: packages/opencode/src/snapshot/index.ts:388]。
-7. `revert(patches)` 对每个 patch file 去重，按 hash/file 还原；如果文件在 snapshot tree 不存在，则删除当前文件 [E: packages/opencode/src/snapshot/index.ts:408] [E: packages/opencode/src/snapshot/index.ts:411] [E: packages/opencode/src/snapshot/index.ts:412] [E: packages/opencode/src/snapshot/index.ts:416] [E: packages/opencode/src/snapshot/index.ts:418] [E: packages/opencode/src/snapshot/index.ts:427] [E: packages/opencode/src/snapshot/index.ts:430] [E: packages/opencode/src/snapshot/index.ts:441] [E: packages/opencode/src/snapshot/index.ts:442]。
-8. `diff(hash)` 与 `diffFull(from, to)` 都在 lock 内先刷新或读取 shadow git，`diffFull` 使用 `git diff --name-status`、`--numstat` 和 `cat-file --batch` 批量生成 per-file full patch [E: packages/opencode/src/snapshot/index.ts:526] [E: packages/opencode/src/snapshot/index.ts:529] [E: packages/opencode/src/snapshot/index.ts:546] [E: packages/opencode/src/snapshot/index.ts:604] [E: packages/opencode/src/snapshot/index.ts:687] [E: packages/opencode/src/snapshot/index.ts:699]。
+- **路径与初始化**：通过 `Effect.cached` 在 Location 的 `lifetime` scope 中缓存初始化 fiber（`uninterruptible`），确保单个调用方取消等待不会污染共享初始化 [E: packages/core/src/snapshot.ts:102]。仓库目录为 `<global.data>/snapshot/<project.id>/<Hash.fast(realWorktree)>`，若不存在 `HEAD` 则调 `git.repo.create({ worktree, gitDirectory, seed: source })`（通过 alternates 复用源对象库并拷贝索引） [E: packages/core/src/snapshot.ts:107] [E: packages/core/src/snapshot.ts:112]。
+- **真实路径作用域（`scope`）**：将 `worktree` 与 `location.directory` 都做 `realPath` 解析后校验包含关系，避免 symlink 或大小写差异造成 pathspec 失效 [E: packages/core/src/snapshot.ts:122]。
+- **过宽目录拒绝（`tooBroad`）**：若 `location.directory` 是文件系统根目录、用户 `home` 目录，或包含 OpenCode 自身的 `global.data`，自动关闭快照并记 warn，防止把整个主目录或快照库自身递归拷贝进去 [E: packages/core/src/snapshot.ts:135] [E: packages/core/src/snapshot.ts:135]。
+- **捕获上限与异步打包**：`capture()` 以 `maximumUntrackedFileBytes: 2 MiB` 调用 `git.tree.capture`，失败时仅 warn 并返回 `undefined`（best-effort）；每 10 分钟在 `lifetime` scope 异步触发一次 `git.objects.pack()`（内部带跨进程锁） [E: packages/core/src/snapshot.ts:154] [E: packages/core/src/snapshot.ts:164]。
+- **忽略规则分离**：快照库本身会按捕获时的 `ignores` 源仓库过滤；`files()` 与 `diff()` 拿到变更路径后再通过 `git.index.ignored({ repository: source, paths })` 剔除当前源仓库已忽略的路径，而只有显式 `input.paths` 才作为 pathspec 传入 Git [E: packages/core/src/snapshot.ts:192] [E: packages/core/src/snapshot.ts:212]。
+- **恢复边界检查**：`restore()` 在执行前通过 `FSUtil.contains(worktree, path.resolve(worktree, file))` 逐个拒绝越界路径；不存在于目标树中的文件会被删除，未列出的文件保持原样 [E: packages/core/src/snapshot.ts:231] [E: packages/core/src/snapshot.ts:231]。
 
-## SessionRevert 集成
+### 2. 会话回滚暂存（`session/revert.ts`）
 
-`SessionRevert.revert` 先 `state.assertNotBusy(sessionID)`，避免运行中 session 被回滚 [E: packages/opencode/src/session/revert.ts:39]。它扫描 session messages，从目标 message/part 之后收集 `part.type === "patch"` 的 snapshot patch entries [E: packages/opencode/src/session/revert.ts:46] [E: packages/opencode/src/session/revert.ts:51]。第一次 revert 时会保存 `rev.snapshot = session.revert?.snapshot ?? snap.track()`；已有 revert snapshot 时先 restore，再 `snap.revert(patches)` [E: packages/opencode/src/session/revert.ts:70] [E: packages/opencode/src/session/revert.ts:71] [E: packages/opencode/src/session/revert.ts:72]。之后计算 diff summary、写 `session_diff` storage、publish `Session.Event.Diff`，并把 revert summary 写回 session [E: packages/opencode/src/session/revert.ts:73] [E: packages/opencode/src/session/revert.ts:77] [E: packages/opencode/src/session/revert.ts:79]。
+- **`plan()`**：验证 `messageID` 存在后，扫描 `seq > boundary.seq` 的全部 `assistant` 消息，取每个被修改文件**最早**出现的 `message.snapshot.start` 作为其回滚目标树 ID [E: packages/core/src/session/revert.ts:98] [E: packages/core/src/session/revert.ts:124]。
+- **`stage()`**：
+  1. 若 `files !== false`，保留既有 `session.revert.snapshot` 或现拍一张作为 `original`（代表回滚前的最新现场）。
+  2. 先把此前已暂存回滚的文件恢复到 `original`，再用 `next` 覆盖新的回滚目标，一次性调用 `snapshot.restore({ files: restore })`——这使得用户反复拖动回滚点时不会丢失中间修改 [E: packages/core/src/session/revert.ts:43] [E: packages/core/src/session/revert.ts:47]。
+  3. 仅针对 `next.keys()` 与新捕获快照做 `snapshot.diff`，发布 `SessionEvent.RevertEvent.Staged` [E: packages/core/src/session/revert.ts:54] [E: packages/core/src/session/revert.ts:65]。
+  4. 提供 `beforeRestore` 回调，在校验完 `messageID` 后、动磁盘前供调用方执行检查或中断运行 [E: packages/core/src/session/revert.ts:41]。
+- **`clear()`**：按 `session.revert.files` 全部恢复回 `session.revert.snapshot` 并发布 `RevertEvent.Cleared` [E: packages/core/src/session/revert.ts:73]。
+- **`commit()`**：不触碰文件，直接发布 `RevertEvent.Committed` 固化消息边界 [E: packages/core/src/session/revert.ts:90]。
 
-`unrevert` 会 restore 保存的 snapshot 并 clear revert state [E: packages/opencode/src/session/revert.ts:96] [E: packages/opencode/src/session/revert.ts:97]。`cleanup` 会删除 revert target 之后的 messages 或 parts，然后 clear revert [E: packages/opencode/src/session/revert.ts:109] [E: packages/opencode/src/session/revert.ts:119] [E: packages/opencode/src/session/revert.ts:123]。
+### 3. 轮次文件 Diff（`session/diff.ts`）
 
-## 设计动机与权衡
+- **索引友好查询**：只选 `seq` 字段利用 `(session_id, type, seq)` 索引扫描 `user` 与 `idle` 边界，避免读取可能数 MB 的消息 JSON；对 `assistant` 仅用 `json_extract` 取 `$.snapshot.start`、`$.snapshot.end` 与 `$.time.completed` [E: packages/core/src/session/diff.ts:53] [E: packages/core/src/session/diff.ts:98]。
+- **轮次边界算法**：
+  - 现代会话（存在 `idle` marker）：`start` 为 `anchor` 之前最近一次 `idle` 之后的首条 `user` 消息（因此忙碌期间 steer 进来的消息同属一轮），`end` 为 `last` 之后的下一条 `idle` marker [E: packages/core/src/session/diff.ts:96] [E: packages/core/src/session/diff.ts:97]。
+  - 历史会话（无 `idle` marker）：回退为 `[anchor, 下一条 user)` [E: packages/core/src/session/diff.ts:93]。
+- **跨 Location 保护**：查询 `type = "location-switched"` 记录；若区间内存在 Location 切换则抛出 `TurnRangeError`，因为快照树存放在捕获它们的 Location 对应仓库中；否则按该轮次生效的 `location` 获取对应 `Snapshot.Service` 执行 `diff` [E: packages/core/src/session/diff.ts:121] [E: packages/core/src/session/diff.ts:133] [E: packages/core/src/session/diff.ts:140]。
+- **运行中轮次**：仅当 `input.active && final.completed === null` 时才现拍快照并与首个 `start` 对比，其余情况严格使用记录的最后一个 `end` 快照 [E: packages/core/src/session/diff.ts:140]。默认 `context` 为 `PATCH_CONTEXT_LINES`（全文件上下文） [E: packages/core/src/session/diff.ts:146]。
 
-shadow git 的设计目标是复用 git tree/index/diff 能力，又不污染用户源仓 `.git`。`--git-dir`/`--work-tree` 提供隔离，`alternates` 复用对象库降低大仓库成本 [I]。权衡是它仍依赖 git CLI 和文件系统当前状态，因此所有核心操作都用 per-gitdir semaphore lock 包起来 [E: packages/opencode/src/snapshot/index.ts:57] [E: packages/opencode/src/snapshot/index.ts:61] [E: packages/opencode/src/snapshot/index.ts:165]。
+## Gotchas
 
-## Gotcha
-
-- snapshot `hash` 是 shadow git `write-tree` 的 tree hash，不是 commit hash [E: packages/opencode/src/snapshot/index.ts:341] [E: packages/opencode/src/snapshot/index.ts:342]。
-- ignored file removals 会从 user-facing patch/diff 里隐藏 [E: packages/opencode/src/snapshot/index.ts:370] [E: packages/opencode/src/snapshot/index.ts:375]。
-- untracked 大文件可能被 exclude，不保证 snapshot 捕捉所有大文件内容 [E: packages/opencode/src/snapshot/index.ts:24] [E: packages/opencode/src/snapshot/index.ts:294]。
-- 本节点只覆盖 V1 `packages/opencode/src/snapshot/index.ts` 与 V1 `SessionRevert`。V2 另有 Location-scoped Snapshot service（`packages/core/src/snapshot.ts`，已进 `locationServices`），不在本节点范围 [I]。
+- `Snapshot.capture()` 在失败时吞掉错误返回 `undefined`，但 `files()`、`diff()` 和 `restore()` 会显式失败为 `Snapshot.Error` [E: packages/core/src/snapshot.ts:164] [E: packages/core/src/snapshot.ts:202]。
+- `Snapshot.restore()` 在快照关闭时直接抛 `Snapshot.Error("Snapshots are disabled")`，而 `noopLayer`（非本地环境）则静默成功 [E: packages/core/src/snapshot.ts:73] [E: packages/core/src/snapshot.ts:243]。
+- `SessionRevert.stage` 传入 `files: false` 时不会捕获或恢复任何文件，只暂存消息边界并清除 `snapshot` 字段 [E: packages/core/src/session/revert.ts:23] [E: packages/core/src/session/revert.ts:60]。
 
 ## Sources
 
-- packages/opencode/src/snapshot/index.ts
-- packages/opencode/src/session/revert.ts
+- `packages/core/src/snapshot.ts`
+- `packages/core/src/session/revert.ts`
+- `packages/core/src/session/diff.ts`
 
 ## 相关
 
-- [Git CLI wrapper](git.md)
-- [Session/message/part 存储与转换](../session-v1/store.md)
+- [Git 与 VCS 适配](./git.md)
+- [会话搜索、回滚与转移](../session-v2/search-revert-transfer.md)
+- [事件溯源](../../spine/v2-event-sourcing.md)
+- [数据库与迁移](../persistence/database.md)

@@ -1,79 +1,77 @@
 ---
 id: tui.home-screen
-title: Home(起始)屏
+title: TUI 首页（Home Screen）
 kind: subsystem
 tier: T2
 v: na
-source: [packages/tui/src/routes/home.tsx]
-symbols: [Home, HomeSessionDestinationProvider]
-related: [tui.prompt, tui.routing, tui.feature-plugins]
+source:
+  - packages/tui/src/routes/home.tsx
+  - packages/tui/src/feature-plugins/home/footer.tsx
+  - packages/tui/src/app.tsx
+symbols: [Home, UpdateNotification]
+related: [tui.architecture, tui.routing, tui.prompt, tui.feature-plugins, tui.dialog-kit, ref.tui-slots]
 evidence: explicit
 status: verified
-updated: 7945de2089
+updated: b1bb6ba41f
 ---
 
-> Home screen 是 TUI 的起始 route：它只负责 logo、首页 prompt、toast 和 home slots；真正创建 session、发送 prompt、切 session 的行为在 `Prompt` 与 route/sync contexts 中完成。
+> `Home` 是无活跃会话时的居中启动屏，仅负责渲染品牌 `Logo`、更新提示条 `UpdateNotification`、宽度受限（`maxWidth={75}`）的 `Prompt` 输入框、底部 `home.footer` 插件槽位以及全局 MCP elicitation 表单浮层 [E: packages/tui/src/routes/home.tsx:24] [E: packages/tui/src/routes/home.tsx:104]。
 
 ## 能回答的问题
 
-- Home route 如何把 `--prompt` 或 route prompt seed 到 prompt ref？
-- `--prompt` 什么时候自动 submit，为什么要等 sync/model ready？
-- Home prompt 最大宽度如何由 `tui.prompt.max_width` 决定？
-- Home screen 暴露哪些 plugin slots？
+- `Home` 页面由哪些视觉区块组成，如何适应窄终端（`< 44` 列）？
+- 首页如何继承上一个会话或项目选择器传递的 `route.location` 而不覆盖用户手动执行的 `/cd`？
+- `--prompt` 启动参数在首页如何等待模型与代理目录就绪后只自动提交一次？
+- 无会话状态下到达的全局 MCP elicitation 表单（`sessionID: "global"`）如何在首页展示？
 
 ## 职责边界
 
-`Home()` 消费 `useRouteData("home")`、`usePromptRef()`、`useArgs()`、`useLocal()`、`useSync()`、`useEditorContext()` 和 `usePluginRuntime()`；这说明它是 home surface 的装配层，而不是 session/domain mutation 层。[E: packages/tui/src/routes/home.tsx:23] [E: packages/tui/src/routes/home.tsx:24] [E: packages/tui/src/routes/home.tsx:25] [E: packages/tui/src/routes/home.tsx:26] [E: packages/tui/src/routes/home.tsx:28] [E: packages/tui/src/routes/home.tsx:29] [E: packages/tui/src/routes/home.tsx:30] [I]
+- **所属层**：TUI 路由级页面组件（`v: na`）。状态栏内容（当前目录、分支、版本、连接指示等）不硬编码在 `home.tsx` 内，而是由内置插件 `opencode.home.footer` 通过 `home.footer` 槽位挂载 [E: packages/tui/src/routes/home.tsx:110] [E: packages/tui/src/feature-plugins/home/footer.tsx:107]。
+- **交互委托**：输入、附件、历史、自动补全与新建会话提交逻辑全部委托给 `<Prompt />` 组件，详见 [tui.prompt](./prompt.md)。
 
-首页 placeholders 是静态两组：normal 示例包含修 TODO、询问项目技术栈、修测试；shell 示例包含 `ls -la`、`git status`、`pwd`。[E: packages/tui/src/routes/home.tsx:17] [E: packages/tui/src/routes/home.tsx:18] [E: packages/tui/src/routes/home.tsx:19]
+## 关键文件
+
+| 文件 | 角色 |
+| --- | --- |
+| `packages/tui/src/routes/home.tsx` | 179 行 `Home` 与 `UpdateNotification` 完整实现 [E: packages/tui/src/routes/home.tsx:24] [E: packages/tui/src/routes/home.tsx:128] |
+| `packages/tui/src/feature-plugins/home/footer.tsx` | 内置 `opencode.home.footer` 插件，渲染首页底栏与 `home.footer.status` 子槽位 [E: packages/tui/src/feature-plugins/home/footer.tsx:107] |
+| `packages/tui/src/routes/session/form.tsx` | 复用在首页底部的 `FormPrompt` 表单浮层 [E: packages/tui/src/routes/home.tsx:11] [E: packages/tui/src/routes/home.tsx:116] |
 
 ## 数据模型
 
-| 数据 | 来源 | 行为 |
-|---|---|---|
-| `route.prompt` | `HomeRoute.prompt?: PromptInfo` | route 携带 prompt 时，首次 bind prompt ref 后调用 `r.set(route.prompt)`。[E: packages/tui/src/context/route.tsx:8] [E: packages/tui/src/routes/home.tsx:48] [E: packages/tui/src/routes/home.tsx:49] |
-| `args.prompt` | CLI host 传入的 launch arg | 没有 route prompt 且 `args.prompt` 存在时，首次 bind 设置 `{ input: args.prompt, parts: [] }`。[E: packages/tui/src/routes/home.tsx:53] [E: packages/tui/src/routes/home.tsx:54] |
-| `once` | module-level boolean | 避免 prompt ref remount 时重复 seed route/CLI prompt。[E: packages/tui/src/routes/home.tsx:16] [E: packages/tui/src/routes/home.tsx:47] [E: packages/tui/src/routes/home.tsx:50] [E: packages/tui/src/routes/home.tsx:55] |
-| `sent` | component-local boolean | 避免 `--prompt` 自动提交 effect 重复触发。[E: packages/tui/src/routes/home.tsx:38] [E: packages/tui/src/routes/home.tsx:61] |
-
-`promptMaxWidth()` 读取 `tuiConfig.prompt?.max_width`；值为 `"auto"` 时取 `max(75, floor(terminalWidth * 0.7))`，否则使用配置值或默认 75。[E: packages/tui/src/routes/home.tsx:34] [E: packages/tui/src/routes/home.tsx:35] [E: packages/tui/src/routes/home.tsx:36]
+- **Placeholder 词表**：内置三组普通提示占位文案（`"Fix a TODO in the codebase"`、`"What is the tech stack of this project?"`、`"Fix broken tests"`）和三组 Shell 模式占位文案（`"ls -la"`、`"git status"`、`"pwd"`）[E: packages/tui/src/routes/home.tsx:19]。
+- **全局表单**：通过 `data.session.form.list("global", currentLocation())` 订阅挂在 `"global"` 哨兵上的 MCP 交互表单；有表单待处理时禁用 `<Prompt disabled={forms().length > 0} />` 并在底部 `zIndex={2000}` 弹出 `FormPrompt` [E: packages/tui/src/routes/home.tsx:38] [E: packages/tui/src/routes/home.tsx:102] [E: packages/tui/src/routes/home.tsx:116]。
 
 ## 控制流
 
-1. `onMount` 调 `editor.clearSelection()`，确保回到 Home 时不会把上一屏编辑器 selection 继续带入首页 prompt。[E: packages/tui/src/routes/home.tsx:40] [E: packages/tui/src/routes/home.tsx:41]
-2. `bind(ref)` 同时更新 local `ref` signal 和 `PromptRefProvider` 中保存的 ref；其它调用方如何读取该 provider 由 `context/prompt` 和具体 command 实现决定。[E: packages/tui/src/routes/home.tsx:44] [E: packages/tui/src/routes/home.tsx:45] [E: packages/tui/src/routes/home.tsx:46] [I]
-3. `bind(ref)` 首次成功时优先应用 `route.prompt`，否则应用 `args.prompt`；二者都会把 `once` 置 true，避免重复写入 prompt。[E: packages/tui/src/routes/home.tsx:47] [E: packages/tui/src/routes/home.tsx:49] [E: packages/tui/src/routes/home.tsx:50] [E: packages/tui/src/routes/home.tsx:54] [E: packages/tui/src/routes/home.tsx:55]
-4. 自动提交 effect 等待 prompt ref、`sync.ready`、`local.model.ready`、`args.prompt` 全部满足，并确认 prompt 当前文本仍等于 `args.prompt` 后才调用 `r.submit()`。[E: packages/tui/src/routes/home.tsx:60] [E: packages/tui/src/routes/home.tsx:63] [E: packages/tui/src/routes/home.tsx:64] [E: packages/tui/src/routes/home.tsx:65] [E: packages/tui/src/routes/home.tsx:67]
-5. Render tree 用 `HomeSessionDestinationProvider` 包裹全屏内容；它之后的 session destination 逻辑由该 provider 的实现承担，本节点只标 home.tsx 的装配点。[E: packages/tui/src/routes/home.tsx:71] [I]
-6. Logo 被 `home_logo` slot 以 `mode="replace"` 包裹；Prompt 被 `home_prompt` slot 以 `mode="replace"` 包裹，右侧区域是 `home_prompt_right` slot。[E: packages/tui/src/routes/home.tsx:76] [E: packages/tui/src/routes/home.tsx:82] [E: packages/tui/src/routes/home.tsx:83]
-7. 主体底部渲染 `home_bottom` slot 和 `Toast`；窗口最底部渲染 `home_footer` slot，slot mode 是 `single_winner`。[E: packages/tui/src/routes/home.tsx:86] [E: packages/tui/src/routes/home.tsx:88] [E: packages/tui/src/routes/home.tsx:91]
-
-## Plugin Slots
-
-Home 暴露 5 个 host slots：`home_logo`、`home_prompt`、`home_prompt_right`、`home_bottom`、`home_footer`。这些 slot 名称也在 public plugin contract `TuiHostSlotMap` 中声明，其中 `home_prompt` 可接收 `ref?: (ref) => void`。[E: packages/tui/src/routes/home.tsx:76] [E: packages/tui/src/routes/home.tsx:82] [E: packages/tui/src/routes/home.tsx:83] [E: packages/tui/src/routes/home.tsx:86] [E: packages/tui/src/routes/home.tsx:91] [E: packages/plugin/src/tui.ts:459] [E: packages/plugin/src/tui.ts:460] [E: packages/plugin/src/tui.ts:473] [E: packages/plugin/src/tui.ts:474]
-
-内建 plugin `HomeFooter` 和 `HomeTips` 位于 builtins 数组前两项，说明默认首页 footer/tips 也是 plugin presentation model 的一部分，而不是 Home component 的硬编码内容。[E: packages/tui/src/feature-plugins/builtins.ts:2] [E: packages/tui/src/feature-plugins/builtins.ts:3] [E: packages/tui/src/feature-plugins/builtins.ts:23] [E: packages/tui/src/feature-plugins/builtins.ts:24] [I]
+1. **同步 Location**：`createEffect` 读取 `{ ...currentLocation() }`（优先 `route.location`，缺省 `data.location.default()`），并在 `untrack()` 内调用 `location.set(target)` [E: packages/tui/src/routes/home.tsx:37] [E: packages/tui/src/routes/home.tsx:45]。
+2. **清理旧选区**：`onMount()` 时调用 `editor.clearSelection()` [E: packages/tui/src/routes/home.tsx:47]。
+3. **绑定 Prompt 与消费启动词**：`bind()` 把 `PromptRef` 登记到全局 `PromptRefProvider`。若不存在 `route.prompt`，则调用 `args.takePrompt()` 取出一次性启动文本填入输入框并写入 `startup` 信号 [E: packages/tui/src/routes/home.tsx:51]。
+4. **回填携带草稿**：当通过路由传入 `route.prompt`（如新建/清空会话或从它处回填）时，在 `untrack()` 中调用 `composer.set(prompt)` [E: packages/tui/src/routes/home.tsx:61]。
+5. **自动提交 `--prompt`**：独立的 `createEffect` 等待 `local.model.ready`、`local.model.catalogReady`、`local.agent.current()`、`local.model.current()` 全部就绪且输入框文本未被用户改动（`r.current.text === text`），置位 `sent = true` 后仅执行一次 `r.submit()` [E: packages/tui/src/routes/home.tsx:72]。
+6. **更新提示交互（`UpdateNotification`）**：宽度随 `Logo` 的 `onSizeChange` 同步。若来源为远端 `--server`，仅在 `state.type === "available"` 时显示 `"remote server update available"`，点击执行 `dismiss()`；本地已安装时显示 `"/exit restart to use v<version>"`，点击直接退出；本地可更新时显示 `"/update to install v<version>"`，点击调用 `update.open("notification")` [E: packages/tui/src/routes/home.tsx:128]。
 
 ## 设计动机与权衡
 
-`specs/tui-package.md` 要求 TUI routes、prompt/session views 和 local UI state 移入 `packages/tui`，而 command parsing/server startup 留在 host。[E: specs/tui-package.md:352] [E: specs/tui-package.md:353] [E: specs/tui-package.md:361] [E: specs/tui-package.md:363] Home 的源码遵循这个边界：它接收 host args，但实际 session create/prompt send 留给 `Prompt` 调 SDK；它暴露 slots，让首页 logo/footer/prompt 周边 UI 可被 feature plugins 替换或追加。[E: packages/tui/src/routes/home.tsx:28] [E: packages/tui/src/routes/home.tsx:82] [E: packages/tui/src/component/prompt/index.tsx:1002] [E: packages/tui/src/component/prompt/index.tsx:1095] [I]
+- **`untrack` + 浅拷贝防止 `/cd` 被回滚**：由于 `location.set()` 内部会读取其他信号，直接追踪它会让用户执行 `/cd` 后立刻被重新覆盖成 `route.location`；又因为 `route.navigate({ type: "home" })` 用 `reconcile()` 原地合并对象字段，所以必须拷贝 `{ ...currentLocation() }` 才能触发 effect [E: packages/tui/src/routes/home.tsx:38]。
+- **弹性垂直居中**：`Prompt` 上下使用 `flexGrow={1}` 的空白 `<box>` 夹住，并在 `<Logo />` 顶部预留 `height={3} minHeight={0} flexShrink={1}`，终端矮小时优先压缩留白而不会裁掉输入框 [E: packages/tui/src/routes/home.tsx:88]。宽度小于 `44` 列时左右内边距由 `2` 缩至 `1` [E: packages/tui/src/routes/home.tsx:89]。
 
 ## Gotcha
 
-- `once` 是 module-level 变量，不是 component-local signal；一个 TUI process 内它会跨 Home remount 记住是否已 seed prompt。[E: packages/tui/src/routes/home.tsx:16] [E: packages/tui/src/routes/home.tsx:47]
-- `--prompt` 自动 submit 不会在 sync/model 尚未 ready 时执行；这防止 prompt 在 provider/model store 未就绪时触发缺 model warning 或创建错误 session。[E: packages/tui/src/routes/home.tsx:63] [I]
+- 若用户在 `--prompt` 等待模型目录加载期间编辑了输入框内容，`r.current.text !== text` 守卫会放弃自动提交，避免把半截改动发出去 [E: packages/tui/src/routes/home.tsx:76]。
+- 仅在 `route.data.type === "home"`、无打开对话框、输入框为空且未设 `OPENCODE_DRIVE`/`OPENCODE_STORY`/`OPENCODE_ROUTE` 等变量时，`App()` 才会在启动时弹出一次版本更新亮点弹窗 `DialogHighlights` [E: packages/tui/src/app.tsx:792]。
 
 ## Sources
 
 - `packages/tui/src/routes/home.tsx`
-- `packages/tui/src/context/route.tsx`
-- `packages/tui/src/component/prompt/index.tsx`
-- `packages/tui/src/feature-plugins/builtins.ts`
-- `packages/plugin/src/tui.ts`
-- `specs/tui-package.md`
+- `packages/tui/src/feature-plugins/home/footer.tsx`
+- `packages/tui/src/app.tsx`
 
 ## 相关
 
-- `tui.prompt`：默认 `Prompt` 的 submit、history、stash、autocomplete。
-- `tui.routing`：`home` route shape 和 navigate。
-- `tui.feature-plugins`：slots/feature plugins 如何替换 Home surface。
+- [tui.architecture](./architecture.md)
+- [tui.routing](./routing.md)
+- [tui.prompt](./prompt.md)
+- [tui.feature-plugins](./feature-plugins.md)
+- [tui.dialog-kit](./dialog-kit.md)
+- [ref.tui-slots](../../reference/tui-slots.md)
