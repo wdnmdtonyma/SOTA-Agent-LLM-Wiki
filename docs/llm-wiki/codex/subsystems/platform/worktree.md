@@ -8,7 +8,7 @@ symbols: [WorktreeManager, WorktreeSettings, DEFAULT_WORKTREE_KEEP_COUNT, bind_t
 related: [subsys.platform.git-utils]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `WorktreeManager` 按 Codex Desktop 契约 **创建、列出并绑定** managed worktree:checkout 必须落在 managed root 的固定两段布局里，必须是 linked worktree,并能把 thread id 原子绑定到 Git metadata 里的 `codex-thread.json`。TUI `/worktree` 是 `SlashCommand::Worktree`，可见性取决于本地 workspace(`local_worktree_operations`)；`Feature::Worktrees` 已标为 `Removed`，不再是开关。[E: codex-rs/worktree/src/lib.rs:48][E: codex-rs/worktree/src/metadata.rs:49][E: codex-rs/tui/src/slash_command.rs:38][E: codex-rs/tui/src/bottom_pane/slash_commands.rs:100][E: codex-rs/features/src/lib.rs:2014][E: codex-rs/features/src/lib.rs:2017]

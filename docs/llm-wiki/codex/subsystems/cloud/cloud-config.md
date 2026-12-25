@@ -8,7 +8,7 @@ symbols: [managed_config_bundle_loader, chatgpt_config_bundle_loader, config_ser
 related: [subsys.config-auth.config-loading, subsys.config-auth.auth-flows, subsys.cloud.cloud-tasks, cli.subcommands]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `cloud-config` 是当前 cloud-delivered managed config bundle 的 transport/cache/refresh 层：它从 ChatGPT backend 或自定义 config server 拉取 config + requirements fragments，验证后写入签名 cache，并把共享 loader 交给 `codex-config` 插入 config layer stack。[E: codex-rs/cloud-config/src/lib.rs:7][E: codex-rs/cloud-config/src/lib.rs:8][E: codex-rs/cloud-config/src/lib.rs:15][E: codex-rs/cloud-config/src/lib.rs:19][E: codex-rs/cloud-config/src/lib.rs:23][E: codex-rs/cloud-config/src/lib.rs:31][E: codex-rs/cloud-config/src/backend.rs:161][E: codex-rs/cloud-config/src/service.rs:390][E: codex-rs/cloud-config/src/cache.rs:29][E: codex-rs/cloud-config/src/cache.rs:192][E: codex-rs/config/src/loader/mod.rs:289]

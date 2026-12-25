@@ -8,10 +8,10 @@ symbols: [main, dispatch_cli, ExecServerCommand::run, ThreadManagerState::spawn_
 related: [spine.overview, spine.sq-eq-architecture, spine.turn-end-to-end, cli.subcommands, subsys.core.session-lifecycle, subsys.tui.onboarding]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
-> Codex 进程生命周期先由 CLI `main` 进入 arg0/argv1 helper dispatch，再由 `dispatch_cli` 选择各 surface；standalone `exec-server` surface 经 `ExecServerCommand::run` 可运行 local listener 或注册 remote environment，`codex doctor` 走独立 diagnostics crate。agent runtime 边界仍是 `ThreadManagerState::spawn_thread` 调用 `Session::spawn`，返回 `Session` state 与 `SessionIo` endpoints。[E: codex-rs/cli/src/main.rs:1091][E: codex-rs/cli/src/main.rs:2045][E: codex-rs/exec-server-cli/src/command.rs:190][E: codex-rs/cli/src/main.rs:1894][E: codex-rs/core/src/thread_manager.rs:2822][E: codex-rs/core/src/session/mod.rs:831]
+> Codex 进程生命周期先由 CLI `main` 进入 arg0/argv1 helper dispatch，再由 `dispatch_cli` 选择各 surface；standalone `exec-server` surface 经 `ExecServerCommand::run` 可运行 local listener 或注册 remote environment，`codex doctor` 走独立 diagnostics crate。agent runtime 边界仍是 `ThreadManagerState::spawn_thread` 调用 `Session::spawn`，返回 `Session` state 与 `SessionIo` endpoints。[E: codex-rs/cli/src/main.rs:1091][E: codex-rs/cli/src/main.rs:2045][E: codex-rs/exec-server-cli/src/command.rs:190][E: codex-rs/cli/src/main.rs:1894][E: codex-rs/core/src/thread_manager.rs:2822][E: codex-rs/core/src/session/mod.rs:832]
 
 ## 能回答的问题
 
@@ -57,7 +57,7 @@ flowchart TD
 8. Interactive TUI 的入口是 `run_interactive_tui`，内部再调 `codex_tui::run_main`。[E: codex-rs/cli/src/main.rs:2626][E: codex-rs/cli/src/main.rs:2673]
 9. 创建或 resume TUI task 时，folder consent 不是“只在首次 onboarding 问一次”。picker 先解析 destination（resume/fork 选中的 thread 与 cwd），然后 `run_main` 调用 `onboarding::check_directory_trust`；local daemon resume 还会在 consent 期间再检查 folder 是否被其它 client 改掉。[E: codex-rs/tui/src/lib.rs:1943][E: codex-rs/tui/src/lib.rs:2110][E: codex-rs/tui/src/onboarding/directory_trust.rs:38][E: codex-rs/tui/src/onboarding/directory_trust.rs:55]
 10. `spawn_thread` 处理 reserved-thread-id 约束、resumed-thread 去重，加载 user instructions/parent trace，再调用 `Session::spawn(SessionSpawnArgs { ... })`。[E: codex-rs/core/src/thread_manager.rs:2822][E: codex-rs/core/src/thread_manager.rs:3012][E: codex-rs/core/src/thread_manager.rs:3017][E: codex-rs/core/src/thread_manager.rs:3145][E: codex-rs/core/src/thread_manager.rs:3358]
-11. `Session::spawn` 校验并挂上 parent trace，可被 agent tree shutdown 取消；`spawn_internal` 进入 `Session::initialize`，创建 channels、session state/services 和 background submission loop，返回 `(Arc<Session>, SessionIo)`。[E: codex-rs/core/src/session/mod.rs:831][E: codex-rs/core/src/session/mod.rs:848][E: codex-rs/core/src/session/mod.rs:858][E: codex-rs/core/src/session/mod.rs:866][E: codex-rs/core/src/session/mod.rs:869][E: codex-rs/core/src/session/mod.rs:872][E: codex-rs/core/src/session/mod.rs:1388][E: codex-rs/core/src/session/mod.rs:1395][E: codex-rs/core/src/session/mod.rs:1410]
+11. `Session::spawn` 校验并挂上 parent trace，可被 agent tree shutdown 取消；`spawn_internal` 进入 `Session::initialize`，创建 channels、session state/services 和 background submission loop，返回 `(Arc<Session>, SessionIo)`。[E: codex-rs/core/src/session/mod.rs:832][E: codex-rs/core/src/session/mod.rs:849][E: codex-rs/core/src/session/mod.rs:859][E: codex-rs/core/src/session/mod.rs:867][E: codex-rs/core/src/session/mod.rs:870][E: codex-rs/core/src/session/mod.rs:873][E: codex-rs/core/src/session/mod.rs:1408][E: codex-rs/core/src/session/mod.rs:1415][E: codex-rs/core/src/session/mod.rs:1430]
 12. `finalize_thread_spawn` 先通过 `io.next_event()` 读取启动握手，要求第一条是 `SessionConfigured`/`INITIAL_SUBMIT_ID`，然后才把 session+io 组装成 `CodexThread` 插入 map。[E: codex-rs/core/src/thread_manager.rs:3498][E: codex-rs/core/src/thread_manager.rs:3506][E: codex-rs/core/src/thread_manager.rs:3510][E: codex-rs/core/src/thread_manager.rs:3513]
 
 ## 关键决策点

@@ -8,7 +8,7 @@ symbols: [DynamicToolSpec, DynamicToolFunctionSpec, DynamicToolNamespaceSpec, Dy
 related: [tool.tool-search, tool.mcp-namespace-tools, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Dynamic tools 是 planner 从 session/turn 的 dynamic specs 遍历出来的运行时工具定义。planner 把 `DynamicToolSpec::Function` 或 namespace 内 function 转成 `DynamicToolHandler`；handler 登记 pending response，通过 `DynamicToolCallItem` 发出 started/completed turn-item 生命周期，并在其间等待 response。[E: codex-rs/protocol/src/dynamic_tools.rs:14][E: codex-rs/core/src/tools/spec_plan.rs:263][E: codex-rs/core/src/tools/spec_plan.rs:2133][E: codex-rs/core/src/tools/spec_plan.rs:2136][E: codex-rs/core/src/tools/handlers/dynamic.rs:322][E: codex-rs/core/src/tools/handlers/dynamic.rs:332][E: codex-rs/core/src/tools/handlers/dynamic.rs:348][E: codex-rs/core/src/tools/handlers/dynamic.rs:393]

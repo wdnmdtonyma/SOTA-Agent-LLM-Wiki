@@ -8,7 +8,7 @@ symbols: [RequestPluginInstallHandler, create_request_plugin_install_tool, Reque
 related: [tool.list-available-plugins-to-install, tool.tool-search, subsys.config-auth.plugins, subsys.mcp.connectors]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `request_plugin_install` 向用户发起 plugin/connector 安装确认;用户接受后,connector 会走 accessible connector 刷新验证,remote marketplace plugin 会刷新远程插件缓存并核对关联 connectors,非远程 plugin 会 reload config 后用 plugin manager 验证。
@@ -57,7 +57,7 @@ ListTool 的 data type 是 `RequestPluginInstallArgs { tool_type, action_type, t
 
 `tool_suggest_enabled` 要求 `Feature::ToolSuggest`、`Feature::Apps`、`Feature::Plugins` 全部开启。[E: codex-rs/core/src/tools/spec_plan.rs:1019] [E: codex-rs/core/src/tools/spec_plan.rs:1021] [E: codex-rs/core/src/tools/spec_plan.rs:1023]
 
-`add_core_utility_tools` 要求 `supports_elicitation()`（client name 为 `codex_exec` 时不满足）和非空 tool suggest candidates,然后注册 `RequestPluginInstallHandler`;只有 `ListTool` presentation 才额外注册 `list_available_plugins_to_install`。[E: codex-rs/core/src/tools/spec_plan.rs:1840][E: codex-rs/core/src/tools/spec_plan.rs:1844][E: codex-rs/core/src/tools/spec_plan.rs:1846][E: codex-rs/core/src/tools/spec_plan.rs:1851][E: codex-rs/core/src/session/turn_context.rs:678]
+`add_core_utility_tools` 要求 `supports_elicitation()`（client name 为 `codex_exec` 时不满足）和非空 tool suggest candidates,然后注册 `RequestPluginInstallHandler`;只有 `ListTool` presentation 才额外注册 `list_available_plugins_to_install`。[E: codex-rs/core/src/tools/spec_plan.rs:1840][E: codex-rs/core/src/tools/spec_plan.rs:1844][E: codex-rs/core/src/tools/spec_plan.rs:1846][E: codex-rs/core/src/tools/spec_plan.rs:1851][E: codex-rs/core/src/session/turn_context.rs:680]
 
 presentation 由 turn preparation 决定：endpoint 返回 recommended plugin candidates 时直接使用 `RecommendationContext`,不会注册 legacy list tool;否则在 apps 开启时构造传统 discoverable set 与 `ListTool` presentation。[E: codex-rs/core/src/session/turn.rs:2513][E: codex-rs/core/src/session/turn.rs:2514][E: codex-rs/core/src/session/turn.rs:2540][E: codex-rs/core/src/session/turn.rs:2542][E: codex-rs/core/src/session/turn.rs:2544][E: codex-rs/core/src/session/turn.rs:2571]
 

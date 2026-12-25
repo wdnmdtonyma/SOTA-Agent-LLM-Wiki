@@ -8,7 +8,7 @@ symbols: [McpServerConfig, McpServerAuth, OAuthCredentialsStoreMode, AppToolAppr
 related: [tool.mcp-namespace-tools, tool.web-search, config.skills-plugins-features, subsys.mcp.client]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > MCP 与工具设置 catalog 覆盖 ConfigToml 中 MCP server definitions、enterprise managed MCP auth（EMA）、MCP OAuth callback/storage、Apps MCP product SKU、tool output/background terminal limits、web search mode、nested tools config、tool suggestions 和 unified exec compatibility flag。

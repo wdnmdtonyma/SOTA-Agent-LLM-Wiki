@@ -8,7 +8,7 @@ symbols: [AutoCompactTokenLimitScope, ReasoningEffort, ReasoningSummary, Verbosi
 related: [command.model-mode, config.auth-account, subsys.providers.model-catalog, subsys.core.token-budget, config.storage-telemetry-misc]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 模型与 provider 设置 catalog 覆盖 ConfigToml 中选择模型、provider、context/compaction limits、reasoning/verbosity、model catalog、personality、service tier、OpenAI/ChatGPT endpoint 和 OSS provider 的顶层键。`personality` 仍是 config 键，不是 TUI `/personality` slash。[E: codex-rs/config/src/config_toml.rs:177][E: codex-rs/config/src/config_toml.rs:429]
@@ -63,7 +63,7 @@ TUI 不提供 `/personality` 选择器。`personality = "none"` 在 models-manag
 
 Remote/static model metadata can attach a `ModelTokenBudgetConfig` under `ModelMessages.token_budget`，包含 reminder threshold/template、context-window guidance、auto-compact fallback prompt 与 buffer。这些不是新的 top-level `ConfigToml` keys，而是选中模型的 defaults。[E: codex-rs/protocol/src/openai_models.rs:947][E: codex-rs/protocol/src/openai_models.rs:958][E: codex-rs/protocol/src/openai_models.rs:959][E: codex-rs/protocol/src/openai_models.rs:960][E: codex-rs/protocol/src/openai_models.rs:961][E: codex-rs/protocol/src/openai_models.rs:962]
 
-Core 只在 `TokenBudget` feature 开启且用户没有显式 `token_budget` 配置或 `features.token_budget` 时应用模型 defaults。该逻辑在每次选定 turn model 后执行，model switch 会切换对应 defaults，显式配置优先。[E: codex-rs/core/src/session/turn_context.rs:532][E: codex-rs/core/src/session/turn_context.rs:1237][E: codex-rs/core/src/session/token_budget.rs:143][E: codex-rs/core/src/session/token_budget.rs:152][E: codex-rs/core/src/session/token_budget.rs:162] 另外，`context_management` feature 在模型支持 experimental context 且为符合条件的 ChatGPT 账户时会自动开启 `TokenBudget` 和 history/notes extension。[E: codex-rs/core/src/session/token_budget.rs:23][E: codex-rs/core/src/session/token_budget.rs:29][E: codex-rs/core/src/session/token_budget.rs:61]
+Core 只在 `TokenBudget` feature 开启且用户没有显式 `token_budget` 配置或 `features.token_budget` 时应用模型 defaults。该逻辑在每次选定 turn model 后执行，model switch 会切换对应 defaults，显式配置优先。[E: codex-rs/core/src/session/turn_context.rs:534][E: codex-rs/core/src/session/turn_context.rs:1239][E: codex-rs/core/src/session/token_budget.rs:143][E: codex-rs/core/src/session/token_budget.rs:152][E: codex-rs/core/src/session/token_budget.rs:162] 另外，`context_management` feature 在模型支持 experimental context 且为符合条件的 ChatGPT 账户时会自动开启 `TokenBudget` 和 history/notes extension。[E: codex-rs/core/src/session/token_budget.rs:23][E: codex-rs/core/src/session/token_budget.rs:29][E: codex-rs/core/src/session/token_budget.rs:61]
 
 ## Sources
 

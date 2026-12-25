@@ -8,7 +8,7 @@ symbols: [create_openai_provider, OPENAI_PROVIDER_ID]
 related: [subsys.providers.overview, subsys.providers.auth-layer, subsys.providers.responses-api, subsys.providers.model-catalog]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > OpenAI built-in provider 的 provider id/name 是 `openai`/`OpenAI`，wire API 是 Responses，默认 base URL 会按 ChatGPT-family auth mode 切到 ChatGPT backend，否则使用 public OpenAI API。[E: codex-rs/model-provider-info/src/lib.rs:86][E: codex-rs/model-provider-info/src/lib.rs:88][E: codex-rs/model-provider-info/src/lib.rs:589][E: codex-rs/model-provider-info/src/lib.rs:591][E: codex-rs/model-provider-info/src/lib.rs:601][E: codex-rs/model-provider-info/src/lib.rs:490][E: codex-rs/model-provider-info/src/lib.rs:494][E: codex-rs/model-provider-info/src/lib.rs:501][E: codex-rs/model-provider-info/src/lib.rs:503]

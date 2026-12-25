@@ -8,7 +8,7 @@ symbols: [WriteStdinHandler, WriteStdinArgs, create_write_stdin_tool, WriteStdin
 related: [tool.exec-command, tool.shell-command, subsys.core.unified-exec, subsys.core.tool-system, subsys.core.tool-router]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `write_stdin` 是 unified-exec 的续写/轮询工具：模型用 `session_id` 指向已有 `exec_command` process，传入 `chars` 可向 TTY session 写 stdin；未传或传空字符串时，它也可作为 poll，等待已有输出或最终完成。它只在 `Feature::UnifiedExec` 开启时与 interactive `ExecCommandHandler` 一起注册；one-shot 路径不暴露该工具。[E: codex-rs/core/src/tools/handlers/shell_spec.rs:117][E: codex-rs/core/src/tools/handlers/unified_exec/write_stdin.rs:102][E: codex-rs/core/src/tools/spec_plan.rs:1571]

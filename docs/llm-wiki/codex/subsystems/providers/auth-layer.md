@@ -8,7 +8,7 @@ symbols: [AuthProvider, SharedAuthProvider, AuthError, auth_header_telemetry, au
 related: [subsys.providers.overview, subsys.providers.provider-openai, subsys.providers.provider-bedrock, subsys.providers.http-client, subsys.config-auth.auth-flows]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Provider auth layer turns provider/login state into request mutation: generic providers usually attach header-only auth, AgentIdentity uses a signed authorization header, Amazon Bedrock can sign the prepared request with AWS SigV4, and gateway OAuth credentials can be composed on top。[E: codex-rs/codex-api/src/auth.rs:34][E: codex-rs/model-provider/src/auth.rs:183][E: codex-rs/model-provider/src/auth.rs:186][E: codex-rs/model-provider/src/auth.rs:369][E: codex-rs/model-provider/src/amazon_bedrock/auth.rs:319][E: codex-rs/model-provider/src/amazon_bedrock/auth.rs:327][E: codex-rs/model-provider/src/combined_auth.rs:22]

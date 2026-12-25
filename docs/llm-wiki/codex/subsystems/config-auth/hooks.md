@@ -8,7 +8,7 @@ symbols: [HooksFile, HookEventsToml, HookHandlerConfig, ClaudeHooksEngine, disco
 related: [subsys.config-auth.config-loading, subsys.core.tool-system, subsys.core.tool-router, subsys.platform.analytics]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Codex hooks 系统把 hook event/handler schema 放在 `codex_protocol::hooks`(`codex_config::hook_config` 负责文件与 managed requirements 包装并 re-export),由 `codex_hooks::engine` 从 config layers、managed requirements 和 plugin hook sources 发现 command 与 MCP tool handlers,再由 core session/tool runtime 发起 preview/start/completed flow。plugin 生效后 app-server 会 `refresh_hook_runtimes()`。[E: codex-rs/protocol/src/hooks.rs:12][E: codex-rs/config/src/hook_config.rs:5][E: codex-rs/config/src/hook_config.rs:7][E: codex-rs/config/src/hook_config.rs:19][E: codex-rs/hooks/src/engine/discovery.rs:123][E: codex-rs/hooks/src/engine/mod.rs:381][E: codex-rs/hooks/src/engine/mcp_runner.rs:37][E: codex-rs/core/src/hook_runtime.rs:218][E: codex-rs/core/src/thread_manager.rs:1332]
@@ -45,7 +45,7 @@ command 与 MCP handler 支持 `onFailure`(`continue` 默认,或 `block`)、`inc
 4. `allow_managed_hooks_only` 来自 requirements；policy 不允许的 source 会被跳过，managed hooks 仍可运行。[E: codex-rs/hooks/src/engine/discovery.rs:112][E: codex-rs/hooks/src/engine/discovery.rs:118][E: codex-rs/hooks/src/engine/discovery.rs:148][E: codex-rs/hooks/src/engine/discovery.rs:184]
 5. Plugin hook sources 会注入 `PLUGIN_ROOT`/`PLUGIN_DATA` 以及 Claude 兼容 env，然后以 plugin source append。[E: codex-rs/hooks/src/engine/discovery.rs:300][E: codex-rs/hooks/src/engine/discovery.rs:334][E: codex-rs/hooks/src/engine/discovery.rs:336]
 
-Plugin hook discovery 在进入 hooks engine 前还经过 auth-aware marketplace 路由：`PluginsManager::plugin_hooks_for_layer_stack` 调用 `target_curated_marketplace` 按 auth mode 选择 curated target，再以 hooks-only scope 载入并过滤 plugin。`uses_codex_backend` 选 `OpenAiWithRemote`（排除 API curated）；否则选 `OpenAiApi`（排除 OpenAI curated 与 remote global）。`OpenAi` 变体仍排除 API curated 与 remote global。[E: codex-rs/core-plugins/src/manager.rs:1399][E: codex-rs/core-plugins/src/manager.rs:1407][E: codex-rs/core-plugins/src/manager.rs:857][E: codex-rs/core-plugins/src/loader.rs:89][E: codex-rs/core-plugins/src/loader.rs:225][E: codex-rs/core-plugins/src/loader.rs:320][E: codex-rs/core-plugins/src/loader.rs:328]
+Plugin hook discovery 在进入 hooks engine 前还经过 auth-aware marketplace 路由：`PluginsManager::plugin_hooks_for_layer_stack` 调用 `target_curated_marketplace` 按 auth mode 选择 curated target，再以 hooks-only scope 载入并过滤 plugin。`uses_codex_backend` 选 `OpenAiWithRemote`（排除 API curated）；否则选 `OpenAiApi`（排除 OpenAI curated 与 remote global）。`OpenAi` 变体仍排除 API curated 与 remote global。[E: codex-rs/core-plugins/src/manager.rs:1390][E: codex-rs/core-plugins/src/manager.rs:1398][E: codex-rs/core-plugins/src/manager.rs:862][E: codex-rs/core-plugins/src/loader.rs:89][E: codex-rs/core-plugins/src/loader.rs:225][E: codex-rs/core-plugins/src/loader.rs:320][E: codex-rs/core-plugins/src/loader.rs:328]
 
 ## Handler 校验与 trust
 
@@ -75,7 +75,7 @@ Permission request、Stop/SubagentStop、PreCompact/PostCompact hooks 分别有�
 
 `run_turn_interrupt_hooks` 同样是 root-only：subagent 直接 return。它在 active turn 已 detach 后复用 last executing step 的 executor hook sources，flush rollout，再跑 `Interrupt`。[E: codex-rs/core/src/hook_runtime.rs:568][E: codex-rs/core/src/hook_runtime.rs:573][E: codex-rs/core/src/hook_runtime.rs:591][E: codex-rs/core/src/hook_runtime.rs:612]
 
-plugin / marketplace / user-config 变更后，app-server 会 `clear_cache` 并 `refresh_hook_runtimes()`；session 用当前 config 重建 `ClaudeHooksEngine`，若 refresh 期间 config 或 disabled plugin 集合已变化,则按当前输入重建;`SessionIsolation::Explicit` 会话不刷新。[E: codex-rs/app-server/src/effective_plugin_change.rs:37][E: codex-rs/app-server/src/effective_plugin_change.rs:59][E: codex-rs/core/src/thread_manager.rs:1332][E: codex-rs/core/src/session/mod.rs:2852][E: codex-rs/core/src/session/mod.rs:2855][E: codex-rs/core/src/session/mod.rs:2873][E: codex-rs/core/src/session/mod.rs:2885]
+plugin / marketplace / user-config 变更后，当 `!change.hook_trust_only` 时，app-server 先清理 plugins/skills cache 并 `tokio::spawn` 广播 `SkillsChanged`；若 `change.manual_refresh_pending` 为 true，则立刻 `return` 退出整个回调（跳过后台 `invalidate_mcp_runtimes_for`、`refresh_hook_runtimes()` 以及后续 `trust_materialized_plugin_hooks`）；否则异步刷新 MCP 与 hook runtimes。session 用当前 config 重建 `ClaudeHooksEngine`，若 refresh 期间 config 或 disabled plugin 集合已变化,则按当前输入重建;`SessionIsolation::Explicit` 会话不刷新。[E: codex-rs/app-server/src/effective_plugin_change.rs:36][E: codex-rs/app-server/src/effective_plugin_change.rs:37][E: codex-rs/app-server/src/effective_plugin_change.rs:38][E: codex-rs/app-server/src/effective_plugin_change.rs:42][E: codex-rs/app-server/src/effective_plugin_change.rs:44][E: codex-rs/app-server/src/effective_plugin_change.rs:50][E: codex-rs/app-server/src/effective_plugin_change.rs:51][E: codex-rs/app-server/src/effective_plugin_change.rs:62][E: codex-rs/app-server/src/effective_plugin_change.rs:81][E: codex-rs/core/src/thread_manager.rs:1332][E: codex-rs/core/src/session/mod.rs:2872][E: codex-rs/core/src/session/mod.rs:2875][E: codex-rs/core/src/session/mod.rs:2893][E: codex-rs/core/src/session/mod.rs:2901]
 
 ## Command 执行
 

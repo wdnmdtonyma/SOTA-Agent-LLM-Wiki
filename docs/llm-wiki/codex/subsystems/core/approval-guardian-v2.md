@@ -8,7 +8,7 @@ symbols: [codex_guardian_v2::install, GuardianV2Extension, GuardianV2Config, Lun
 related: [subsys.core.approval-guardian, subsys.core.approval-policy, tool.request-permissions, subsys.core.tool-router]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Guardian V2 crate `codex-guardian-v2` 拆成 `async_scorer`（Luna 异步风险分类）和 `sync_reviewer`。crate 根 `install` **先** `async_scorer::install`，再 `install_reviewer`（`sync_reviewer::install`）。`GuardianExtension` 定义在 `sync_reviewer/mod.rs`：非 internal session 的 `on_thread_start` 把 `ReviewerConfig` 与 `ReviewerPool<GuardianReviewSession>` 放进 thread store。同步 review policy 在 `ext/guardian-reviewer`。`sync_reviewer/reviewer_config.rs` 仍存在（给 reviewer spawn 收紧 config，例如把 `model_post_turn_compact_threshold_percent` 置 0）。共享 transcript crate 是 `codex-guardian-context`。[E: codex-rs/ext/guardian-v2/src/lib.rs:16][E: codex-rs/ext/guardian-v2/src/lib.rs:21][E: codex-rs/ext/guardian-v2/src/lib.rs:22][E: codex-rs/ext/guardian-v2/src/sync_reviewer/mod.rs:41][E: codex-rs/ext/guardian-v2/src/sync_reviewer/mod.rs:51][E: codex-rs/ext/guardian-reviewer/src/lib.rs:94]

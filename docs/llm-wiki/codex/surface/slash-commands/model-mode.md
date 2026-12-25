@@ -8,7 +8,7 @@ symbols: [SlashCommand::Model, SlashCommand::Presets, SlashCommand::Daybreak, Sl
 related: [subsys.core.collaboration-modes, subsys.config-auth.features-system, config.model-provider, config.approval-sandbox, config.ui-tui, subsys.tui.keymap, subsys.providers.model-catalog]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 模型、模式与输入体验 slash commands 是 `SlashCommand` enum 中选择模型、prompt presets、Daybreak、IDE context、权限、keymap、Vim、experimental features、auto-review retry、Plan / persistent mode、TUI mode、theme 和 terminal pet 的子集。`SlashCommand` 当前 **68** 个变体，没有 `Personality`，因此 TUI 不提供 `/personality`。[E: codex-rs/tui/src/slash_command.rs:12][E: codex-rs/tui/src/slash_command.rs:16][E: codex-rs/tui/src/slash_command.rs:17][E: codex-rs/tui/src/slash_command.rs:47][E: codex-rs/tui/src/slash_command.rs:92]

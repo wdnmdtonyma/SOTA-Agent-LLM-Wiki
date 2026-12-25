@@ -8,7 +8,7 @@ symbols: [RealtimeCallClient, RealtimeCallResponse, RealtimeWebsocketClient, Rea
 related: [subsys.core.realtime-conversation, rpc.turn-methods, rpc.notifications-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Codex 的 realtime platform control plane 集中在 `codex-api`：`RealtimeCallClient` 以 HTTP POST 交换 WebRTC SDP 并从响应取得 `call_id`，[E: codex-rs/codex-api/src/endpoint/realtime_call.rs:30][E: codex-rs/codex-api/src/endpoint/realtime_call.rs:99][E: codex-rs/codex-api/src/endpoint/realtime_call.rs:132] `RealtimeWebsocketClient` 则负责独立 realtime WebSocket 或加入既有 WebRTC call 的 sideband。[E: codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs:891][E: codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs:932][E: codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs:956] 本地媒体由 `codex-realtime-webrtc` + `codex-voice-host` 提供，不替代 HTTP/WS control plane。[E: codex-rs/realtime-webrtc/src/lib.rs:11][E: codex-rs/voice-host/src/main.rs:50]

@@ -8,7 +8,7 @@ symbols: [OnboardingScreen, OnboardingScreenArgs, OnboardingResult, run_onboardi
 related: [subsys.config-auth.auth-flows, subsys.config-auth.config-loading, subsys.tui.architecture, spine.process-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Onboarding 是 TUI 启动前/启动中的一个独立 screen loop：它接收 `OnboardingScreenArgs`、可选 app-server session、和现有 `Tui`，返回是否持久化 trust 以及用户是否选择退出。first-login 时 `StartupDraft` 会把初始 surface 设为 `Onboarding`，先不画 composer。创建或 resume TUI task 还会在 picker 解析 destination 之后再跑 `check_directory_trust`，不是只在首次 onboarding 问一次。[E: codex-rs/tui/src/onboarding/onboarding_screen.rs:112][E: codex-rs/tui/src/onboarding/onboarding_screen.rs:669][E: codex-rs/tui/src/startup_draft.rs:361][E: codex-rs/tui/src/startup_orchestration.rs:395][E: codex-rs/tui/src/lib.rs:2110][E: codex-rs/tui/src/onboarding/directory_trust.rs:38]

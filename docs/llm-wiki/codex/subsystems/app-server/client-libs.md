@@ -8,7 +8,7 @@ symbols: [run_outbound_router, InProcessAppServerClient, RemoteAppServerClient, 
 related: [subsys.app-server.transport, subsys.app-server.session-management, subsys.tui.architecture]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 app-server client libraries 分三层：`codex-app-server-client` facade 用 `AppServerClient` 统一 `Cloud`、`InProcess`、`Remote` 三种后端；remote 传输已拆到独立 crate `codex-app-server-remote-client`（endpoint 为 WebSocket URL 或 Unix socket）；`app-server-test-client` 既可 spawn stdio app-server，也可连接现有 WebSocket server。[E: codex-rs/app-server-client/src/lib.rs:292][E: codex-rs/app-server-client/src/lib.rs:293][E: codex-rs/app-server-client/src/lib.rs:294][E: codex-rs/app-server-client/src/lib.rs:295][E: codex-rs/app-server-client/src/lib.rs:96][E: codex-rs/app-server-client/src/lib.rs:121][E: codex-rs/app-server-remote-client/src/remote.rs:75][E: codex-rs/app-server-remote-client/src/remote.rs:76][E: codex-rs/app-server-remote-client/src/remote.rs:80]

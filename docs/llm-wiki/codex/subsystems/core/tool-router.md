@@ -8,7 +8,7 @@ symbols: [ToolRouter, ToolCall, ToolCallRuntime, ToolRegistry, RegisteredTool, b
 related: [spine.tool-call-anatomy, spine.extension-system, subsys.core.tool-system, subsys.core.turn-engine, subsys.core.unified-exec]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 当前 `build_tool_router` 先按 session/extension 的 `ToolPolicy` 建 `ToolRegistry`，装入 core、MCP、extension、dynamic runtimes，同时单独收集 hosted specs；`finalize_tool_router` 再做最终 exposure 覆盖、`tool_search` 与 code-mode 注册，最后由 `assemble_tool_router` 生成 model-visible surface。最终 router 挂在请求级 `StepContext` 上，执行期不会另存一份 router。[E: codex-rs/core/src/tools/spec_plan.rs:166][E: codex-rs/core/src/tools/spec_plan.rs:199][E: codex-rs/core/src/tools/spec_plan.rs:271][E: codex-rs/core/src/tools/spec_plan.rs:554][E: codex-rs/core/src/tools/spec_plan.rs:683][E: codex-rs/core/src/tools/spec_plan.rs:694][E: codex-rs/core/src/session/step_context.rs:46][E: codex-rs/core/src/session/step_context.rs:88][E: codex-rs/core/src/tools/parallel.rs:54]

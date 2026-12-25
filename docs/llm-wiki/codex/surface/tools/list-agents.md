@@ -8,7 +8,7 @@ symbols: [create_list_agents_tool, ListAgentsHandlerV2, multi_agents_v2::list_ag
 related: [tool.spawn-agent-v2, tool.wait-agent-v2, tool.interrupt-agent-v2]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `list_agents` 是 MultiAgent V2 runtime（V2 与 V3）的协作树查询工具：它列出当前 root thread tree 中的 live agents，并可按 task-path prefix 过滤。

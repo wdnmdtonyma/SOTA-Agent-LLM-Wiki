@@ -8,7 +8,7 @@ symbols: [ConnectionSessionState, OutboundConnectionState, DeliveryPolicy, Threa
 related: [subsys.app-server.message-processor, subsys.app-server.transport, subsys.app-server.client-libs, subsys.core.thread-queue, rpc.thread-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 app-server 会话管理分成三层：`lib.rs` 启动 transport、remote-control、outbound router 和 processor loop；`MessageProcessor` 维护 per-connection initialize/session state；`ThreadRequestProcessor`、`ThreadQueueRequestProcessor`、`ThreadStateManager` 与 `ThreadWatchManager` 管 subscription、listener、状态、idle unload 和 durable queue，并把 paginated history 的 turns/items/search-occurrences 与 resume bootstrap 接到 `ThreadStore`。[E: codex-rs/app-server/src/lib.rs:520][E: codex-rs/app-server/src/lib.rs:1005][E: codex-rs/app-server/src/message_processor.rs:188][E: codex-rs/app-server/src/message_processor.rs:195][E: codex-rs/app-server/src/message_processor.rs:1556][E: codex-rs/app-server/src/request_processors/thread_processor.rs:3662][E: codex-rs/app-server/src/request_processors/thread_processor.rs:3750][E: codex-rs/app-server/src/thread_state.rs:68][E: codex-rs/app-server/src/thread_status.rs:19]。
@@ -73,7 +73,7 @@ app-server 侧 thread section CRUD 由 `ThreadRequestProcessor` 实现：`thread
 
 ## Notification media omission
 
-`Feature::OmitAppServerNotificationMedia`（key `omit_app_server_notification_media`，UnderDevelopment，默认关）打开时，thread listener 与 resume 回放在发出 item notification 前调用 `without_notification_media`。该函数丢掉 inline `InputImage`/`InputAudio`、function/dynamic/MCP 结果里的 image/audio/blob，并清空 image-generation `result`；`LocalImage`/`LocalAudio` 路径引用保留。MCP 已被 core 折叠成 truncated text preview 的 oversized 结果仍可能含 inline media（代码里有 TODO）。其它 notification 原样转发。[E: codex-rs/features/src/lib.rs:480][E: codex-rs/features/src/lib.rs:2580][E: codex-rs/features/src/lib.rs:2581][E: codex-rs/features/src/lib.rs:2582][E: codex-rs/app-server/src/bespoke_event_handling.rs:1205][E: codex-rs/app-server/src/bespoke_event_handling.rs:1240][E: codex-rs/app-server/src/request_processors/thread_lifecycle.rs:1275][E: codex-rs/app-server/src/request_processors/thread_lifecycle.rs:1279][E: codex-rs/app-server/src/notification_media.rs:12][E: codex-rs/app-server/src/notification_media.rs:26][E: codex-rs/app-server/src/notification_media.rs:149][E: codex-rs/app-server/src/notification_media.rs:182]
+`Feature::OmitAppServerNotificationMedia`（key `omit_app_server_notification_media`，UnderDevelopment，默认关）打开时，thread listener 与 resume 回放在发出 item notification 前调用 `without_notification_media`。该函数丢掉 inline `InputImage`/`InputAudio`、function/dynamic/MCP 结果里的 image/audio/blob，并清空 image-generation `result`；`LocalImage`/`LocalAudio` 路径引用保留。MCP 已被 core 折叠成 truncated text preview 的 oversized 结果仍可能含 inline media（代码里有 TODO）。其它 notification 原样转发。[E: codex-rs/features/src/lib.rs:480][E: codex-rs/features/src/lib.rs:2580][E: codex-rs/features/src/lib.rs:2581][E: codex-rs/features/src/lib.rs:2582][E: codex-rs/app-server/src/bespoke_event_handling.rs:1205][E: codex-rs/app-server/src/bespoke_event_handling.rs:1240][E: codex-rs/app-server/src/request_processors/thread_lifecycle.rs:1275][E: codex-rs/app-server/src/request_processors/thread_lifecycle.rs:1279][E: codex-rs/app-server/src/notification_media.rs:12][E: codex-rs/app-server/src/notification_media.rs:26][E: codex-rs/app-server/src/notification_media.rs:150][E: codex-rs/app-server/src/notification_media.rs:183]
 
 ## 设计动机与权衡
 

@@ -8,7 +8,7 @@ symbols: [run_turn, run_sampling_request, try_run_sampling_request, built_tools,
 related: [spine.turn-end-to-end, subsys.core.session-lifecycle, subsys.core.context-manager, subsys.core.tool-router, subsys.core.compaction]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Turn 引擎是 regular turn worker 内部的 model-turn 状态机：`tasks/regular.rs` 的 `run` 解析 startup prewarm 后调用 `run_turn`，并在 `finish_attempt` 要求继续时重复。旧的 `RegularTask`/`SessionTask` trait 已由 `TurnKind` + `RunningTurn` 取代。`run_turn` 做 pre-sampling compaction、step context、skill/plugin 注入、sampling 与 follow-up；turn 结束还可按 `model_post_turn_compact_threshold_percent` 跑 `CompactionPhase::PostTurn`。[E: codex-rs/core/src/tasks/regular.rs:44][E: codex-rs/core/src/tasks/regular.rs:117][E: codex-rs/core/src/tasks/regular.rs:146][E: codex-rs/core/src/tasks/worker.rs:85][E: codex-rs/core/src/tasks/mod.rs:468][E: codex-rs/core/src/session/turn.rs:297][E: codex-rs/core/src/session/turn.rs:354][E: codex-rs/core/src/session/turn.rs:1118][E: codex-rs/core/src/session/turn.rs:1137]

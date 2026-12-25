@@ -8,7 +8,7 @@ symbols: [workspace.members, workspace.package, workspace.dependencies]
 related: [spine.overview, ref.key-types, ref.feature-flags, ref.env-vars]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex-rs/Cargo.toml` 定义 Rust workspace：当前 `members` 数组含 **177** 个 workspace member path（第 3–179 行），resolver 为 `"2"`，并集中声明 workspace package version / edition / license 与 `[workspace.dependencies]`。[E: codex-rs/Cargo.toml:1][E: codex-rs/Cargo.toml:2][E: codex-rs/Cargo.toml:181]

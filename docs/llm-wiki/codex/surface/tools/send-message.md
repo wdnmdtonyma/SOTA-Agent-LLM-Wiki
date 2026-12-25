@@ -8,7 +8,7 @@ symbols: [create_send_message_tool, SendMessageHandlerV2, multi_agents_v2::send_
 related: [tool.spawn-agent-v2, tool.followup-task, tool.wait-agent-v2]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `send_message` 是 MultiAgentV2/V3 的纯文本消息工具：V2 下 queue-only、不触发目标 agent 新 turn；V3 下以 `WakeWorker` 模式投递，空闲 worker 会在既有对话里开始新 turn。

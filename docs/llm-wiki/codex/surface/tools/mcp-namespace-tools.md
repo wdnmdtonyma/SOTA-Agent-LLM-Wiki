@@ -8,7 +8,7 @@ symbols: [append_mcp_tools, McpHandler, McpHandlerDefinition, McpHandlerCache, S
 related: [tool.tool-search, tool.list-mcp-resources, tool.dynamic-tools, subsys.mcp.connectors]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > MCP namespace tools 是 Codex 把 MCP server tools 适配为 Responses API namespace tools 的 runtime：`McpHandler` 持有按 `ToolInfo` 构造的 namespace `ToolSpec`，function call 再转发给 MCP tool call path。[E: codex-rs/core/src/tools/handlers/mcp.rs:108][E: codex-rs/core/src/tools/handlers/mcp.rs:720][E: codex-rs/core/src/tools/handlers/mcp.rs:746][E: codex-rs/core/src/tools/handlers/mcp.rs:360]

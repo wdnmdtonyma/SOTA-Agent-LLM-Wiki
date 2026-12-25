@@ -8,7 +8,7 @@ symbols: [RealtimeConversationManager, RealtimeModeInstructions, ConversationSta
 related: [ref.protocol-op, ref.protocol-event-lifecycle, subsys.platform.realtime, subsys.core.session-lifecycle, rpc.turn-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Realtime conversation is a side-channel beside normal turns: protocol `Op` variants start, attach, feed, end, detach, close and list voices; `session/handlers.rs` dispatches those variants without spawning a regular task; `RealtimeConversationManager` owns the active realtime state. Native WebRTC media lives in `codex-realtime-webrtc` plus the `codex-voice-host` helper, not in the protocol manager.[E: codex-rs/protocol/src/protocol.rs:726][E: codex-rs/protocol/src/protocol.rs:745][E: codex-rs/protocol/src/protocol.rs:749][E: codex-rs/protocol/src/protocol.rs:753][E: codex-rs/protocol/src/protocol.rs:756][E: codex-rs/protocol/src/protocol.rs:771][E: codex-rs/core/src/session/handlers.rs:881][E: codex-rs/core/src/session/handlers.rs:895][E: codex-rs/core/src/realtime_conversation.rs:269][E: codex-rs/realtime-webrtc/src/lib.rs:11][E: codex-rs/voice-host/src/main.rs:50]

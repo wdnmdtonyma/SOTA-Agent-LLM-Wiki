@@ -8,7 +8,7 @@ symbols: [ImageGenerationExtension, ImageGenerationTool, ImagegenArgs, imagegen_
 related: [spine.extension-system, tool.view-image, tool.web-search, subsys.providers.responses-api, subsys.core.tool-system, subsys.config-auth.auth-flows]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `image_gen.imagegen` 是 image-generation extension 提供的 namespace function tool，既能按 prompt 生成新图，也能用本地路径或 recent conversation images 做编辑。[E: codex-rs/ext/image-generation/src/extension.rs:56][E: codex-rs/ext/image-generation/src/extension.rs:87][E: codex-rs/ext/image-generation/src/tool.rs:221][E: codex-rs/ext/image-generation/src/tool.rs:705][E: codex-rs/ext/image-generation/src/tool.rs:757]

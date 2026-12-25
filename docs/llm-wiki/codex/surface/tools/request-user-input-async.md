@@ -8,7 +8,7 @@ symbols: [RequestUserInputAsyncHandler, RequestUserInputAsyncArgs, AsyncUserInpu
 related: [tool.send-user-message-async, tool.request-user-input, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `request_user_input_async` 是 opt-in 的 model-only function tool:模型提交 `{questions: [{title, options?}]}` 后立即返回 `{"accepted":true}`,把问答渲染成 `AgentMessageDelivery::Async` turn item,**不结束当前 turn**,也不等待用户回复。模型 catalog 仍广告旧名 `"send_user_message_async"` 时,planner 注册的也是这个 handler。[E: codex-rs/core/src/tools/handlers/request_user_input_async.rs:38][E: codex-rs/core/src/tools/handlers/request_user_input_async.rs:139][E: codex-rs/core/src/tools/handlers/request_user_input_async.rs:148][E: codex-rs/core/src/tools/spec_plan.rs:1694][E: codex-rs/core/src/tools/spec_plan.rs:1700][E: codex-rs/core/src/tools/spec_plan.rs:1707]

@@ -8,7 +8,7 @@ symbols: [codex_exec::Cli, codex_exec::Command, ResumeArgs, ForkArgs, ReviewArgs
 related: [cli.subcommands, cli.global-flags, subsys.core.review-mode, rpc.overview, config.approval-sandbox]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex exec` 是 Codex 的非交互 CLI 模式：它解析 root prompt、`resume`/`fork`/`review` nested subcommands、JSONL/human 输出、session flags 和 shared model/sandbox/workdir flags，然后经 app-server client（默认 in-process，也可 `--remote` 或 `--cloud`）跑 user turn、fork 或 review。[E: codex-rs/exec/src/cli.rs:20][E: codex-rs/exec/src/cli.rs:226][E: codex-rs/exec/src/lib.rs:306][E: codex-rs/exec/src/lib.rs:985]

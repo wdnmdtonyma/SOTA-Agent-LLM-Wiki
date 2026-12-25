@@ -3,12 +3,12 @@ id: subsys.core.rollout-persistence
 title: Rollout persistence 与 JSONL recorder
 kind: subsystem
 tier: T2
-source: [codex-rs/rollout/src/recorder.rs, codex-rs/rollout/src/policy.rs, codex-rs/rollout/src/state_db.rs, codex-rs/rollout/src/images.rs, codex-rs/rollout/src/lib.rs, codex-rs/history/src/lib.rs, codex-rs/history/src/rollout_payload.rs, codex-rs/state/src/runtime/threads.rs, codex-rs/state/src/extract.rs, codex-rs/app-server/src/request_processors/thread_goal_processor.rs, codex-rs/thread-store/src/local/revert_thread.rs]
+source: [codex-rs/rollout/src/recorder.rs, codex-rs/rollout/src/session_index.rs, codex-rs/rollout/src/policy.rs, codex-rs/rollout/src/state_db.rs, codex-rs/rollout/src/images.rs, codex-rs/rollout/src/lib.rs, codex-rs/history/src/lib.rs, codex-rs/history/src/rollout_payload.rs, codex-rs/state/src/runtime/threads.rs, codex-rs/state/src/extract.rs, codex-rs/app-server/src/request_processors/thread_goal_processor.rs, codex-rs/thread-store/src/local/revert_thread.rs]
 symbols: [RolloutRecorder, RolloutRecorderParams, RolloutCmd, RolloutWriterTask, RolloutWriterState, persisted_rollout_items, is_persisted_rollout_item, should_persist_event_msg, load_rollout_items, list_threads_with_db_fallback, StateDbHandle, reconcile_rollout, RolloutItem, ResponseItemEnvelope]
 related: [subsys.core.state-db, subsys.core.thread-store, subsys.core.rollout-migration, ref.protocol-op, ref.data-model]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Rollout persistence remains the durable JSONL replay layer。`RolloutItem` / `RolloutLine` / `InitialHistory` 的 payload 模型在 `codex-rs/history`，rollout crate re-export 它们。canonical filtering 仍按 `ThreadHistoryMode`：Legacy 记兼容事件，Paginated 记 completed `TurnItem`。[E: codex-rs/history/src/lib.rs:476][E: codex-rs/rollout/src/lib.rs:39]
@@ -25,7 +25,7 @@ updated: c38deaad74
 
 ## 职责边界
 
-- `RolloutRecorder` 只持有 command sender、writer task observability 和 rollout path；actual file I/O 由 `RolloutWriterState` 执行。[E: codex-rs/rollout/src/recorder.rs:86][E: codex-rs/rollout/src/recorder.rs:87][E: codex-rs/rollout/src/recorder.rs:88][E: codex-rs/rollout/src/recorder.rs:89][E: codex-rs/rollout/src/recorder.rs:1955]
+- `RolloutRecorder` 只持有 command sender、writer task observability 和 rollout path；actual file I/O 由 `RolloutWriterState` 执行。[E: codex-rs/rollout/src/recorder.rs:86][E: codex-rs/rollout/src/recorder.rs:87][E: codex-rs/rollout/src/recorder.rs:88][E: codex-rs/rollout/src/recorder.rs:89][E: codex-rs/rollout/src/recorder.rs:1964]
 - `RolloutRecorderParams` 只有 `Create` 和 `Resume` 两种形态；create carries thread/session metadata and dynamic tools, resume carries an existing path.[E: codex-rs/rollout/src/recorder.rs:117][E: codex-rs/rollout/src/recorder.rs:118][E: codex-rs/rollout/src/recorder.rs:119][E: codex-rs/rollout/src/recorder.rs:127][E: codex-rs/rollout/src/recorder.rs:139][E: codex-rs/rollout/src/recorder.rs:151][E: codex-rs/rollout/src/recorder.rs:152]
 - `RolloutCmd` 的 command 是 `AddItems`、`ReadUnpersistedSessionMeta`、`Persist`、`Flush`、`Shutdown`、`Discard`，都经同一个 writer task 串行处理；`discard` 不会 materialize deferred items。[E: codex-rs/rollout/src/recorder.rs:157][E: codex-rs/rollout/src/recorder.rs:158][E: codex-rs/rollout/src/recorder.rs:159][E: codex-rs/rollout/src/recorder.rs:162][E: codex-rs/rollout/src/recorder.rs:166][E: codex-rs/rollout/src/recorder.rs:169][E: codex-rs/rollout/src/recorder.rs:172][E: codex-rs/rollout/src/recorder.rs:1355]
 - Policy is mode-aware：`persisted_rollout_item` 返回 durable 表示（可能是改写过的 `Cow::Owned`）或 None。除 `CompactionTrigger`/`Other` 外的 response items、inter-agent 记录与 executive markers（含 `DynamicToolsUpdated`）在两种 mode 都保留，`RealtimeItem` 只在 Paginated 保留。`TokenCount`/`TurnStarted`/`TurnComplete`/`TurnAborted`/`ThreadGoalUpdated`/`ThreadRolledBack`/`ThreadSettingsApplied` 总是 durable；`RawResponseCompleted` 仅带 guardian 信息时保留。user/assistant/reasoning/review、`ContextCompacted`、`McpToolCallEnd`/`PatchApplyEnd`/`WebSearchEnd`/`ImageGenerationEnd` 以及非 Completed 的 `SubAgentActivity` 事件是 Legacy-only；`ExecCommandEnd` 两种 mode 都不持久化。[E: codex-rs/rollout/src/policy.rs:32][E: codex-rs/rollout/src/policy.rs:45][E: codex-rs/rollout/src/policy.rs:53][E: codex-rs/rollout/src/policy.rs:62][E: codex-rs/rollout/src/policy.rs:149][E: codex-rs/rollout/src/policy.rs:160][E: codex-rs/rollout/src/policy.rs:187][E: codex-rs/rollout/src/policy.rs:113][E: codex-rs/rollout/src/policy.rs:189][E: codex-rs/rollout/src/policy.rs:197]
@@ -36,7 +36,7 @@ updated: c38deaad74
 
 | 文件 | 角色 |
 |---|---|
-| `codex-rs/rollout/src/recorder.rs` | JSONL recorder, background writer, load/resume helpers, list fallback/repair path.[E: codex-rs/rollout/src/recorder.rs:86][E: codex-rs/rollout/src/recorder.rs:571][E: codex-rs/rollout/src/recorder.rs:1210][E: codex-rs/rollout/src/recorder.rs:1955] |
+| `codex-rs/rollout/src/recorder.rs` | JSONL recorder, background writer, load/resume helpers, list fallback/repair path.[E: codex-rs/rollout/src/recorder.rs:86][E: codex-rs/rollout/src/recorder.rs:571][E: codex-rs/rollout/src/recorder.rs:1210][E: codex-rs/rollout/src/recorder.rs:1964] |
 | `codex-rs/rollout/src/policy.rs` | Shared canonical persistence policy for `RolloutItem`, `ResponseItem`, memories, and `EventMsg`.[E: codex-rs/rollout/src/policy.rs:32][E: codex-rs/rollout/src/policy.rs:95][E: codex-rs/rollout/src/policy.rs:142] |
 | `codex-rs/rollout/src/state_db.rs` | Core-facing wrapper for state runtime init/get/list/reconcile/apply/read-repair.[E: codex-rs/rollout/src/state_db.rs:47][E: codex-rs/rollout/src/state_db.rs:210][E: codex-rs/rollout/src/state_db.rs:298][E: codex-rs/rollout/src/state_db.rs:450][E: codex-rs/rollout/src/state_db.rs:562] |
 | `codex-rs/state/src/runtime/threads.rs` | SQLite thread metadata listing and incremental `apply_rollout_items` target.[E: codex-rs/state/src/runtime/threads.rs:443][E: codex-rs/state/src/runtime/threads.rs:1126] |
@@ -47,8 +47,9 @@ updated: c38deaad74
 1. `persisted_rollout_items(items, history_mode)` is the shared durable boundary；callers must supply the thread's persisted history mode before queueing canonical items。Legacy 的 `ItemCompleted` 只保留 `FunctionCallOutput`、`Plan`、`Sleep`、带 environment 的 `ImageView` 与 Completed `SubAgentActivity`；Paginated 全部保留，但 command output 与 MCP arguments/result/error 超限会截断（超限 arguments 置空（歧义账号只留 `link_id`），`persist_full_mcp_arguments` 时保留原值）。[E: codex-rs/rollout/src/policy.rs:68][E: codex-rs/rollout/src/policy.rs:276][E: codex-rs/rollout/src/policy.rs:279][E: codex-rs/rollout/src/policy.rs:280][E: codex-rs/rollout/src/policy.rs:289][E: codex-rs/rollout/src/policy.rs:20][E: codex-rs/rollout/src/policy.rs:21][E: codex-rs/rollout/src/policy.rs:26][E: codex-rs/rollout/src/policy.rs:27][E: codex-rs/rollout/src/policy.rs:286][E: codex-rs/rollout/src/policy.rs:301][E: codex-rs/rollout/src/policy.rs:322]
 2. `persist` and `flush` use oneshot acknowledgements so callers wait for the writer's I/O result, not only for enqueue success.[E: codex-rs/rollout/src/recorder.rs:1171][E: codex-rs/rollout/src/recorder.rs:1172][E: codex-rs/rollout/src/recorder.rs:1174][E: codex-rs/rollout/src/recorder.rs:1192][E: codex-rs/rollout/src/recorder.rs:1193][E: codex-rs/rollout/src/recorder.rs:1195]
 3. `shutdown` sends `RolloutCmd::Shutdown` and waits for the writer acknowledgement before returning.[E: codex-rs/rollout/src/recorder.rs:1327][E: codex-rs/rollout/src/recorder.rs:1328][E: codex-rs/rollout/src/recorder.rs:1329]
-4. `RolloutWriterState` carries writer、deferred_creation 与 pending item 队列；`flush`/`shutdown` 只在仍 deferred 且无 pending item 时提前返回。pending item 成功 append 后才出队；inline image 在写引用前先尽力外置到 image DB，失败则保留内联。[E: codex-rs/rollout/src/recorder.rs:1955][E: codex-rs/rollout/src/recorder.rs:1959][E: codex-rs/rollout/src/recorder.rs:1960][E: codex-rs/rollout/src/recorder.rs:2034][E: codex-rs/rollout/src/recorder.rs:2055][E: codex-rs/rollout/src/recorder.rs:2165][E: codex-rs/rollout/src/recorder.rs:2170][E: codex-rs/rollout/src/recorder.rs:2183]
+4. `RolloutWriterState` carries writer、deferred_creation 与 pending item 队列；`flush`/`shutdown` 只在仍 deferred 且无 pending item 时提前返回。pending item 成功 append 后才出队；inline image 在写引用前先尽力外置到 image DB，失败则保留内联。[E: codex-rs/rollout/src/recorder.rs:1964][E: codex-rs/rollout/src/recorder.rs:1968][E: codex-rs/rollout/src/recorder.rs:1969][E: codex-rs/rollout/src/recorder.rs:2043][E: codex-rs/rollout/src/recorder.rs:2064][E: codex-rs/rollout/src/recorder.rs:2174][E: codex-rs/rollout/src/recorder.rs:2179][E: codex-rs/rollout/src/recorder.rs:2192]
 5. `load_rollout_items` reads JSONL line-by-line, skips blanks, counts parse errors, skips legacy `ghost_snapshot` lines, and treats the first `SessionMeta` as the canonical thread id.[E: codex-rs/rollout/src/recorder.rs:1210][E: codex-rs/rollout/src/recorder.rs:1249][E: codex-rs/rollout/src/recorder.rs:1257][E: codex-rs/rollout/src/recorder.rs:1261][E: codex-rs/rollout/src/recorder.rs:1284][E: codex-rs/rollout/src/recorder.rs:1287]
+6. Unix 新建文件权限收紧为 owner-only：`open_log_file` 创建新父目录时使用 mode `0o700`、创建新 rollout JSONL 时使用 mode `0o600`（不修改既有目录/文件权限），`append_session_index_entry` 创建 `session_index.jsonl` 时同样使用 mode `0o600`。[E: codex-rs/rollout/src/recorder.rs:1937][E: codex-rs/rollout/src/recorder.rs:1938][E: codex-rs/rollout/src/session_index.rs:68]
 
 ## 控制流：list 与 SQLite mirror
 
@@ -77,6 +78,7 @@ updated: c38deaad74
 ## Sources
 
 - `codex-rs/rollout/src/recorder.rs`
+- `codex-rs/rollout/src/session_index.rs`
 - `codex-rs/rollout/src/policy.rs`
 - `codex-rs/rollout/src/state_db.rs`
 - `codex-rs/rollout/src/images.rs`

@@ -8,7 +8,7 @@ symbols: [list_all_connectors_with_options, ConnectorDirectoryCacheKey, Director
 related: [subsys.mcp.client, subsys.mcp.name-qualification, tool.mcp-namespace-tools]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Connectors now split across a small `connectors` crate and MCP tool metadata plumbing: `list_all_connectors_with_options` builds a catalog of discoverable `AppInfo`s, `collect_accessible_connectors` infers accessible connectors from Codex Apps tool metadata, and only the reserved Codex Apps MCP server path preserves connector metadata for model-visible tool grouping.[E: codex-rs/connectors/src/lib.rs:178][E: codex-rs/connectors/src/accessible.rs:15][E: codex-rs/codex-mcp/src/rmcp_client.rs:1021]

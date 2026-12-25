@@ -8,7 +8,7 @@ symbols: [create_oss_provider, OLLAMA_OSS_PROVIDER_ID, LMSTUDIO_OSS_PROVIDER_ID,
 related: [subsys.providers.overview, subsys.providers.responses-api, subsys.providers.model-catalog, subsys.providers.http-client]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > OSS providers 是本地 OpenAI-compatible provider defaults：Ollama 默认 `http://localhost:11434/v1`，LM Studio 默认 `http://localhost:1234/v1`，auth 为空、wire API 为 Responses、websocket 不支持；Ollama model management 使用 native `/api/*` endpoints，LM Studio probe/fetch/load 使用 OpenAI-compatible paths，download 走 `lms get` CLI。[E: codex-rs/model-provider-info/src/lib.rs:771][E: codex-rs/model-provider-info/src/lib.rs:772][E: codex-rs/model-provider-info/src/lib.rs:774][E: codex-rs/model-provider-info/src/lib.rs:775][E: codex-rs/model-provider-info/src/lib.rs:930][E: codex-rs/model-provider-info/src/lib.rs:942][E: codex-rs/model-provider-info/src/lib.rs:949][E: codex-rs/model-provider-info/src/lib.rs:969][E: codex-rs/model-provider-info/src/lib.rs:970][E: codex-rs/ollama/src/client.rs:58][E: codex-rs/ollama/src/client.rs:91][E: codex-rs/ollama/src/client.rs:147][E: codex-rs/lmstudio/src/client.rs:39][E: codex-rs/lmstudio/src/client.rs:88][E: codex-rs/lmstudio/src/client.rs:58][E: codex-rs/lmstudio/src/client.rs:164]

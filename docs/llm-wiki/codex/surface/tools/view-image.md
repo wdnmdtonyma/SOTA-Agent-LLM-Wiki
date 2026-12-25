@@ -8,7 +8,7 @@ symbols: [create_view_image_tool, ViewImageToolOptions, ViewImageHandler, ViewIm
 related: [subsys.core.tool-system, subsys.core.tool-router]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `view_image` 是 Codex 的本地图片读取 function tool：模型传本地 `path`，handler 按选中 environment cwd 读 metadata 和 file bytes，处理成 data URL，并把结果作为 Responses API `input_image` content item 返回给模型。[E: codex-rs/core/src/tools/handlers/view_image_spec.rs:39][E: codex-rs/core/src/tools/handlers/view_image_spec.rs:45][E: codex-rs/core/src/tools/handlers/view_image.rs:147][E: codex-rs/core/src/tools/handlers/view_image.rs:157][E: codex-rs/core/src/tools/handlers/view_image.rs:181][E: codex-rs/core/src/tools/handlers/view_image.rs:208][E: codex-rs/core/src/tools/handlers/view_image.rs:260]

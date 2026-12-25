@@ -8,7 +8,7 @@ symbols: [StatusReport, StatusView, StatusRateLimitData, RateLimitSnapshotDispla
 related: [subsys.tui.chatwidget, subsys.tui.bottom-pane, subsys.config-auth.features-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Status surfaces 包括 `/status` bottom-pane view、running-task inline status、status line/terminal title selections、rate-limit display shaping 和 demand-driven thread usage。这些状态横跨 `status/*`、`chatwidget/status_controls.rs`、`chatwidget/status_view.rs`、`chatwidget/status_surfaces.rs`、`chatwidget/thread_usage.rs`、`BottomPane` 和 `ChatWidget`。[E: codex-rs/tui/src/chatwidget/status_controls.rs:221][E: codex-rs/tui/src/chatwidget/status_controls.rs:292][E: codex-rs/tui/src/chatwidget/status_surfaces.rs:111][E: codex-rs/tui/src/chatwidget/thread_usage.rs:40][E: codex-rs/tui/src/bottom_pane/mod.rs:1614][E: codex-rs/tui/src/chatwidget.rs:884]

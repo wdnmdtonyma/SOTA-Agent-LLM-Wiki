@@ -8,7 +8,7 @@ symbols: [SleepHandler, create_sleep_tool, SleepArgs, Feature::SleepTool, SleepT
 related: [tool.current-time, subsys.core.tool-system, subsys.core.tool-router, ref.feature-flags]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `sleep` 是 `clock` namespace 下的 Responses function 工具，让模型在当前 turn 内等待指定毫秒数；如果 active turn 收到新输入，等待会提前结束。注册需要 `Feature::SleepTool`，再按 `SleepToolMode` 与 clock 模型门控决定是否真正加入 registry。

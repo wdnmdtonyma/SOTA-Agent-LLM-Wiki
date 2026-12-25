@@ -8,7 +8,7 @@ symbols: [create_list_mcp_resource_templates_tool, ListMcpResourceTemplatesHandl
 related: [tool.list-mcp-resources, tool.read-mcp-resource, subsys.mcp.server, subsys.mcp.client]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `list_mcp_resource_templates` 是本地工具,用于列出 MCP server 暴露的 resource templates;可指定单个 server 与 cursor。wire description 把省略 server 描述为所有已配置 server,执行时只汇总本 model step 的 ready clients。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:99][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:85][E: codex-rs/core/src/tools/handlers/mcp_resource/list_mcp_resource_templates.rs:107]

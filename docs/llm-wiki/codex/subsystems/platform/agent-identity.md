@@ -8,7 +8,7 @@ symbols: [AgentIdentityKey, ChatGptEnvironment, AgentIdentityJwtClaims, AgentBil
 related: [subsys.config-auth.auth-flows, subsys.config-auth.credential-storage, subsys.cloud.cloud-tasks]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Agent identity 子系统生成 Ed25519 agent key material，构造 task-scoped `AgentAssertion` authorization header，拉取并验证 agent identity JWT/JWKS，注册 agent/task，解密 encrypted task id，并通过 install context 判断 Codex binary 的安装来源与 bundled `rg` 选择。[E: codex-rs/agent-identity/src/lib.rs:233][E: codex-rs/agent-identity/src/lib.rs:248][E: codex-rs/agent-identity/src/lib.rs:267][E: codex-rs/agent-identity/src/lib.rs:316][E: codex-rs/agent-identity/src/lib.rs:359][E: codex-rs/agent-identity/src/lib.rs:412][E: codex-rs/agent-identity/src/lib.rs:426][E: codex-rs/install-context/src/lib.rs:79][E: codex-rs/install-context/src/lib.rs:159]

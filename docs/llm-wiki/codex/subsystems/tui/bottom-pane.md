@@ -3,12 +3,12 @@ id: subsys.tui.bottom-pane
 title: Bottom Pane 与 Composer
 kind: subsystem
 tier: T2
-source: [codex-rs/tui/src/bottom_pane/mod.rs, codex-rs/tui/src/bottom_pane/startup.rs, codex-rs/tui/src/bottom_pane/bottom_pane_view.rs, codex-rs/tui/src/bottom_pane/chat_composer.rs, codex-rs/tui/src/bottom_pane/textarea/vim_search.rs, codex-rs/tui/src/bottom_pane/chat_composer/completion_target.rs, codex-rs/tui/src/bottom_pane/chat_composer_history.rs, codex-rs/tui/src/bottom_pane/chat_composer_history/search_batch.rs, codex-rs/tui/src/bottom_pane/paste_burst.rs, codex-rs/tui/src/bottom_pane/textarea.rs, codex-rs/tui/src/bottom_pane/pending_input_preview.rs, codex-rs/tui/src/bottom_pane/pending_thread_approvals.rs, codex-rs/tui/src/bottom_pane/app_link_view.rs, codex-rs/tui/src/bottom_pane/approval_overlay.rs, codex-rs/tui/src/bottom_pane/hooks_browser_view.rs, codex-rs/tui/src/bottom_pane/list_selection_view.rs, codex-rs/tui/src/bottom_pane/mcp_server_elicitation.rs, codex-rs/tui/src/bottom_pane/request_user_input/mod.rs, codex-rs/tui/src/external_editor.rs]
+source: [codex-rs/tui/src/bottom_pane/mod.rs, codex-rs/tui/src/bottom_pane/startup.rs, codex-rs/tui/src/bottom_pane/bottom_pane_view.rs, codex-rs/tui/src/bottom_pane/chat_composer.rs, codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs, codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs, codex-rs/tui/src/bottom_pane/textarea/vim_search.rs, codex-rs/tui/src/bottom_pane/chat_composer/completion_target.rs, codex-rs/tui/src/bottom_pane/chat_composer_history.rs, codex-rs/tui/src/bottom_pane/chat_composer_history/search_batch.rs, codex-rs/tui/src/bottom_pane/paste_burst.rs, codex-rs/tui/src/bottom_pane/textarea.rs, codex-rs/tui/src/bottom_pane/pending_input_preview.rs, codex-rs/tui/src/bottom_pane/pending_thread_approvals.rs, codex-rs/tui/src/bottom_pane/app_link_view.rs, codex-rs/tui/src/bottom_pane/approval_overlay.rs, codex-rs/tui/src/bottom_pane/hooks_browser_view.rs, codex-rs/tui/src/bottom_pane/list_selection_view.rs, codex-rs/tui/src/bottom_pane/mcp_server_elicitation.rs, codex-rs/tui/src/bottom_pane/request_user_input/mod.rs, codex-rs/tui/src/external_editor.rs, codex-rs/tui/src/keymap/bindings.rs]
 symbols: [BottomPane, BottomPaneView, ChatComposer, InputResult, QueuedInputAction, PasteBurst, ChatComposerHistory, HistorySearchResult, DollarQueryKind]
 related: [subsys.tui.chatwidget, subsys.tui.overlays-dialogs, subsys.tui.event-system, subsys.tui.keymap, subsys.tui.onboarding]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Bottom pane 是聊天屏底部的 owning container：它保留 `ChatComposer`，维护 `BottomPaneView` stack，并把本地输入路由、运行中状态、pending preview 和 approval 提示组织成 footer surface。startup 阶段同一套 composer 只接受 safe editor keys；进程级 quit/interrupt 决策仍归 `ChatWidget`。[E: codex-rs/tui/src/bottom_pane/mod.rs:347][E: codex-rs/tui/src/bottom_pane/mod.rs:326][E: codex-rs/tui/src/bottom_pane/mod.rs:1031][E: codex-rs/tui/src/bottom_pane/startup.rs:39]
@@ -80,7 +80,7 @@ Vim search 是 textarea 本地状态机：`/` `?` 打开 footer query editor（�
 
 `set_task_running` 在任务开始时创建/显示 `StatusIndicatorWidget`，设置 interrupt hint，并在任务结束时隐藏 status indicator；queue submission 开关直接同步到 composer。[E: codex-rs/tui/src/bottom_pane/mod.rs:1614][E: codex-rs/tui/src/bottom_pane/mod.rs:1617][E: codex-rs/tui/src/bottom_pane/mod.rs:1623][E: codex-rs/tui/src/bottom_pane/mod.rs:1631]
 
-`PendingInputPreview` 渲染 pending steers/queued drafts；`PendingThreadApprovals` 记录 inactive threads with pending approvals。[E: codex-rs/tui/src/bottom_pane/pending_input_preview.rs:25][E: codex-rs/tui/src/bottom_pane/pending_thread_approvals.rs:12]
+`PendingInputPreview` 渲染 pending steers/queued drafts；`PendingThreadApprovals` 记录 inactive threads with pending approvals。footer 持久目标指示器涉及三条独立规则：`has_persistent_indicator()`（`collaboration_mode_indicator.is_none()` 且目标指示器为 `Persistent { .. } | Sleeping`）仅把 `" · "` 分隔符替换为 1 列宽的 `" | "`；`passive_hints::hint_area` 无条件预留 1 列宽度；更窄的 `has_infinity_prefix()`（仅匹配 `Persistent { elapsed_secs: None } | Sleeping`）在 `render_transcript_footer` 里对 `mode_area` 额外预留 1 列，并在空 composer 的 agents 导航提示中把宽 `←`（plain `KeyCode::Left`）替换为 `"left"` 以防挤占 `∞` 所在列。[E: codex-rs/tui/src/bottom_pane/pending_input_preview.rs:25][E: codex-rs/tui/src/bottom_pane/pending_thread_approvals.rs:12][E: codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs:522][E: codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs:441][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:209][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:241][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:262][E: codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs:511][E: codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs:426][E: codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs:427][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:360][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:361][E: codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs:364]
 
 ## Gotchas
 
@@ -93,6 +93,8 @@ Vim search 是 textarea 本地状态机：`/` `?` 打开 footer query editor（�
 - `codex-rs/tui/src/bottom_pane/startup.rs`
 - `codex-rs/tui/src/bottom_pane/bottom_pane_view.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer.rs`
+- `codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs`
+- `codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer/completion_target.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer_history.rs`
 - `codex-rs/tui/src/bottom_pane/chat_composer_history/search_batch.rs`
@@ -108,6 +110,7 @@ Vim search 是 textarea 本地状态机：`/` `?` 打开 footer query editor（�
 - `codex-rs/tui/src/bottom_pane/mcp_server_elicitation.rs`
 - `codex-rs/tui/src/bottom_pane/request_user_input/mod.rs`
 - `codex-rs/tui/src/external_editor.rs`
+- `codex-rs/tui/src/keymap/bindings.rs`
 
 ## 相关
 

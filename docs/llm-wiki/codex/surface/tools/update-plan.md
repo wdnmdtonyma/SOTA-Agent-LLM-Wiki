@@ -8,7 +8,7 @@ symbols: [create_update_plan_tool, PlanHandler, PlanToolOutput, parse_update_pla
 related: [spine.tool-call-anatomy, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `update_plan` 是 Codex 的本地 checklist/TODO 状态更新 function tool。它让模型提交结构化 plan，handler 把参数转成 `EventMsg::PlanUpdate(args)` 发给客户端，并向模型返回固定的 `Plan updated` 成功文本。它**不是默认始终开启**：只有 `config.update_plan_enabled` 为 true 时才注册。[E: codex-rs/core/src/tools/handlers/plan_spec.rs:42][E: codex-rs/core/src/tools/handlers/plan.rs:94][E: codex-rs/core/src/tools/spec_plan.rs:1656][E: codex-rs/core/src/config/mod.rs:3108]

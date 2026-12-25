@@ -8,7 +8,7 @@ symbols: [ApiError, RetryConfig, Provider, map_api_error, HttpError, TransportEr
 related: [subsys.providers.overview, subsys.providers.http-client, subsys.providers.responses-api, subsys.providers.sse-streaming]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Retry/error handling spans three layers: provider config becomes `RetryPolicy`, `http-client` defines transport errors while `codex-client` retries those transport/HTTP failures, and `codex-api` defines `ApiError` plus maps it into core `CodexErr`。[E: codex-rs/codex-client/src/provider.rs:23][E: codex-rs/codex-client/src/provider.rs:32][E: codex-rs/http-client/src/error.rs:10][E: codex-rs/codex-client/src/retry.rs:9][E: codex-rs/codex-client/src/retry.rs:23][E: codex-rs/codex-client/src/retry.rs:87][E: codex-rs/codex-api/src/error.rs:16][E: codex-rs/codex-api/src/api_bridge.rs:26]

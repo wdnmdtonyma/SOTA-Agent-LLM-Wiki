@@ -3,12 +3,12 @@ id: rpc.overview
 title: App-Server 协议总览
 kind: rpc
 tier: T1
-source: [codex-rs/app-server-protocol/src/protocol/common.rs, codex-rs/app-server-protocol/src/protocol/v1.rs, codex-rs/app-server-protocol/src/protocol/v2/diagnostics.rs, codex-rs/app-server-protocol/src/rpc.rs, codex-rs/app-server-protocol/src/lib.rs, codex-rs/app-server-protocol/src/precomputed_exports.rs, codex-rs/app-server-protocol/src/experimental_api.rs, codex-rs/app-server-transport/src/transport/mod.rs, codex-rs/websocket-auth/src/lib.rs, codex-rs/app-server/src/transport.rs, codex-rs/app-server/src/request_processors/diagnostics.rs]
+source: [codex-rs/app-server-protocol/src/protocol/common.rs, codex-rs/app-server-protocol/src/protocol/v1.rs, codex-rs/app-server-protocol/src/protocol/v2/diagnostics.rs, codex-rs/app-server-protocol/src/rpc.rs, codex-rs/app-server-protocol/src/lib.rs, codex-rs/app-server-protocol/src/precomputed_exports.rs, codex-rs/app-server-protocol/src/experimental_api.rs, codex-rs/app-server-transport/src/transport/mod.rs, codex-rs/websocket-auth/src/lib.rs, codex-rs/app-server/src/transport.rs, codex-rs/app-server/src/message_processor.rs, codex-rs/app-server/src/request_processors/diagnostics.rs]
 symbols: [ClientRequest, ClientResponse, ServerRequest, ServerResponse, ServerNotification, ServerNotificationEnvelope, JSONRPCMessage, JSONRPCRequest, JSONRPCNotification, JSONRPCResponse, JSONRPCError, GenerateTsOptions, rpc.overview::ServerDiagnostics]
 related: [rpc.thread-methods, rpc.turn-methods, rpc.fs-command-methods, rpc.config-account-methods, rpc.mcp-skills-plugin-methods, rpc.notifications-thread, rpc.notifications-system, rpc.server-requests, subsys.app-server.transport, subsys.app-server.message-processor, subsys.platform.diagnostics]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > App-Server protocol 是 Codex 面向客户端连接的 typed JSON-RPC-like 控制面：客户端发 `ClientRequest`，服务器回 `ClientResponse`、推 `ServerNotification`，必要时服务器反向发 `ServerRequest` 等客户端响应。
@@ -37,13 +37,13 @@ updated: c38deaad74
 
 ## Catalog 计数
 
-目标 `common.rs` 三组宏实例清点为 **200** 个 `ClientRequest`、**90** 个 `ServerNotification`、**10** 个 `ServerRequest`（8 个显式 v2 wire + 2 个 legacy v1），合计 **300** 个 RPC 实例。每个 `ClientRequest` variant 都显式声明 wire string，包括 deprecated v1 methods；没有 `thread/rollback`，也没有 `currentTime/read`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:554][E: codex-rs/app-server-protocol/src/protocol/common.rs:555][E: codex-rs/app-server-protocol/src/protocol/common.rs:563][E: codex-rs/app-server-protocol/src/protocol/common.rs:1711][E: codex-rs/app-server-protocol/src/protocol/common.rs:2026][E: codex-rs/app-server-protocol/src/protocol/common.rs:2082] 90 个 notification 中 `AccountLoginCompleted` 用 serde/TS/strum rename 固定为 `account/login/completed`，其余用 `Variant => "wire" (Type)`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2172][E: codex-rs/app-server-protocol/src/protocol/common.rs:2301]
+目标 `common.rs` 三组宏实例清点为 **200** 个 `ClientRequest`、**91** 个 `ServerNotification`、**10** 个 `ServerRequest`（8 个显式 v2 wire + 2 个 legacy v1），合计 **301** 个 RPC 实例。每个 `ClientRequest` variant 都显式声明 wire string，包括 deprecated v1 methods；没有 `thread/rollback`，也没有 `currentTime/read`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:554][E: codex-rs/app-server-protocol/src/protocol/common.rs:555][E: codex-rs/app-server-protocol/src/protocol/common.rs:563][E: codex-rs/app-server-protocol/src/protocol/common.rs:1711][E: codex-rs/app-server-protocol/src/protocol/common.rs:2026][E: codex-rs/app-server-protocol/src/protocol/common.rs:2082] 91 个 notification 中 `AccountLoginCompleted` 用 serde/TS/strum rename 固定为 `account/login/completed`，其余用 `Variant => "wire" (Type)`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2172][E: codex-rs/app-server-protocol/src/protocol/common.rs:2302]
 
-相对上一版的 170/85/11：client request 新增 30 个（thread 读写与搜索、model provider、account session、voice settings、GCP/Bedrock、`feedback/save`、`fs/createUniqueDirectory` 等），server notification 新增 5 个，server request 删除 `CurrentTimeRead`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:626][E: codex-rs/app-server-protocol/src/protocol/common.rs:1299][E: codex-rs/app-server-protocol/src/protocol/common.rs:1510][E: codex-rs/app-server-protocol/src/protocol/common.rs:1151][E: codex-rs/app-server-protocol/src/protocol/common.rs:2230]
+相对上一版的 170/85/11：client request 新增 30 个（thread 读写与搜索、model provider、account session、voice settings、GCP/Bedrock、`feedback/save`、`fs/createUniqueDirectory` 等），server notification 新增 6 个（含 `model/list/changed`），server request 删除 `CurrentTimeRead`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:626][E: codex-rs/app-server-protocol/src/protocol/common.rs:1299][E: codex-rs/app-server-protocol/src/protocol/common.rs:1510][E: codex-rs/app-server-protocol/src/protocol/common.rs:1151][E: codex-rs/app-server-protocol/src/protocol/common.rs:2230][E: codex-rs/app-server-protocol/src/protocol/common.rs:2249]
 
 协议导出不再在普通构建中运行 reflection exporter：`precomputed_exports.rs` 内嵌 stable/experimental 两套 zstd JSON archive，`generate_ts`/`generate_json` 解压后写文件；reflection 与 schema-fixture 模块只在测试构建启用，non-test derive 使用 noop macros。[E: codex-rs/app-server-protocol/src/precomputed_exports.rs:15][E: codex-rs/app-server-protocol/src/precomputed_exports.rs:62][E: codex-rs/app-server-protocol/src/lib.rs:65][E: codex-rs/app-server-protocol/src/lib.rs:68][E: codex-rs/app-server-protocol/src/lib.rs:45][E: codex-rs/app-server-protocol/src/lib.rs:59][E: codex-rs/app-server-protocol/src/lib.rs:60]
 
-`ServerNotificationEnvelope` flatten `ServerNotification` 并附带 optional `emittedAtMs`，使旧客户端仍可 decode 没有时间戳的通知，而当前 app-server 会在 fan-out 前记录 emission time。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2311][E: codex-rs/app-server-protocol/src/protocol/common.rs:2313][E: codex-rs/app-server-protocol/src/protocol/common.rs:2321]
+`ServerNotificationEnvelope` flatten `ServerNotification` 并附带 optional `emittedAtMs`，使旧客户端仍可 decode 没有时间戳的通知，而当前 app-server 会在 fan-out 前记录 emission time。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2312][E: codex-rs/app-server-protocol/src/protocol/common.rs:2314][E: codex-rs/app-server-protocol/src/protocol/common.rs:2322]
 
 ## Overview 方法 catalog
 
@@ -73,6 +73,7 @@ updated: c38deaad74
 - `codex-rs/app-server-transport/src/transport/mod.rs`
 - `codex-rs/websocket-auth/src/lib.rs`
 - `codex-rs/app-server/src/transport.rs`
+- `codex-rs/app-server/src/message_processor.rs`
 - `codex-rs/app-server/src/request_processors/diagnostics.rs`
 
 ## 相关

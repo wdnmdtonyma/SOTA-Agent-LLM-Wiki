@@ -8,7 +8,7 @@ symbols: [InterruptAgentHandler, StopAgentHandler, create_stop_agent_tool, creat
 related: [tool.spawn-agent-v2, tool.followup-task, tool.wait-agent-v2, tool.list-agents, spine.trace-subagent]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `interrupt_agent` 是 MultiAgent V2 工具族的中断工具,用于打断已 spawn 子 agent 的当前 turn,但不关闭该 agent。MultiAgent V3 在同一 handler 上注册的是 `stop_agent`。

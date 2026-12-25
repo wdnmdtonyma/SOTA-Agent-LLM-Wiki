@@ -8,7 +8,7 @@ symbols: [FileMatch, MatchType, IndexUnit, FileSearchOptions, FileSearchSession,
 related: [subsys.platform.terminal-detection]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex_file_search` 是基于 `ignore::WalkBuilder` 与 Nucleo matcher 的 fuzzy file search crate：它同时提供 persistent session API、one-shot `run()` API 和 CLI reporter 输出层，并对 Nucleo 结果做按文件名加权的二次排序。[E: codex-rs/file-search/src/lib.rs:39][E: codex-rs/file-search/src/lib.rs:180][E: codex-rs/file-search/src/lib.rs:241][E: codex-rs/file-search/src/lib.rs:313][E: codex-rs/file-search/src/snapshot.rs:26]

@@ -8,7 +8,7 @@ symbols: [SendMessageToUserAsyncHandler, SendMessageToUserAsyncArgs, AgentMessag
 related: [tool.request-user-input, tool.request-user-input-async, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `send_message_to_user_async` 是 opt-in 的工具：模型提交一条非空 `message` 后立即返回 `{"accepted":true}`，把文本作为 `AgentMessageDelivery::Async` turn item 发给客户端，**不结束当前 turn**，也不等待用户回复。root agent 经 feature 或 catalog 开启；spawned subagent 需要单独的 `subagents` opt-in。[E: codex-rs/core/src/tools/handlers/request_user_input_spec.rs:15][E: codex-rs/core/src/tools/spec_plan.rs:1718][E: codex-rs/core/src/tools/spec_plan.rs:1725][E: codex-rs/core/src/tools/spec_plan.rs:1727][E: codex-rs/core/src/tools/handlers/send_message_to_user_async.rs:113][E: codex-rs/core/src/tools/handlers/send_message_to_user_async.rs:122]
@@ -61,7 +61,7 @@ handler 对 `message` 做 `trim()`；空字符串返回 `message must not be emp
 
 `add_core_utility_tools` 在下面两条任一成立时注册：
 
-1. root 路径：`!turn_context.root_capabilities_restricted`，且 `features.enabled(Feature::SendMessageToUserAsync)` **或** `model_info.experimental_supported_tools` 含精确字符串 `"send_message_to_user_async"`。`root_capabilities_restricted` 在 `is_non_root_agent()`（`Internal` / `SubAgent`）或 host 插入 `RestrictRootCapabilities` 时为 true。[E: codex-rs/core/src/tools/spec_plan.rs:1718][E: codex-rs/core/src/tools/spec_plan.rs:1719][E: codex-rs/core/src/tools/spec_plan.rs:1724][E: codex-rs/core/src/session/mod.rs:1236][E: codex-rs/core/src/session/mod.rs:1238][E: codex-rs/protocol/src/protocol.rs:3484][E: codex-rs/protocol/src/protocol.rs:3487]
+1. root 路径：`!turn_context.root_capabilities_restricted`，且 `features.enabled(Feature::SendMessageToUserAsync)` **或** `model_info.experimental_supported_tools` 含精确字符串 `"send_message_to_user_async"`。`root_capabilities_restricted` 在 `is_non_root_agent()`（`Internal` / `SubAgent`）或 host 插入 `RestrictRootCapabilities` 时为 true。[E: codex-rs/core/src/tools/spec_plan.rs:1718][E: codex-rs/core/src/tools/spec_plan.rs:1719][E: codex-rs/core/src/tools/spec_plan.rs:1724][E: codex-rs/core/src/session/mod.rs:1237][E: codex-rs/core/src/session/mod.rs:1239][E: codex-rs/protocol/src/protocol.rs:3484][E: codex-rs/protocol/src/protocol.rs:3487]
 2. subagent 路径：`features.subagent_async_messages_enabled` 且 session source 有 `parent_thread_id()`。该开关来自 `[features.send_message_to_user_async]` 的 `subagents`，默认关闭，与 root flag 和 catalog 独立。[E: codex-rs/core/src/tools/spec_plan.rs:1725][E: codex-rs/core/src/tools/spec_plan.rs:1726][E: codex-rs/core/src/tools/spec_plan.rs:1727][E: codex-rs/features/src/lib.rs:724][E: codex-rs/features/src/lib.rs:724][E: codex-rs/features/src/lib.rs:1150][E: codex-rs/features/src/lib.rs:1151][E: codex-rs/features/src/feature_configs.rs:48][E: codex-rs/features/src/feature_configs.rs:48]
 
 `Feature::SendMessageToUserAsync` key `send_message_to_user_async`，`Stage::UnderDevelopment`，`default_enabled: false`。旧 key `send_async_message`（`Feature::SendAsyncMessage`）是 `Stage::Removed`，单独打开它不会注册本工具。[E: codex-rs/features/src/lib.rs:2732][E: codex-rs/features/src/lib.rs:2734][E: codex-rs/features/src/lib.rs:2735][E: codex-rs/features/src/lib.rs:2736][E: codex-rs/features/src/lib.rs:2725][E: codex-rs/features/src/lib.rs:2727][E: codex-rs/features/src/lib.rs:2728][E: codex-rs/core/tests/suite/request_user_input_async.rs:239]

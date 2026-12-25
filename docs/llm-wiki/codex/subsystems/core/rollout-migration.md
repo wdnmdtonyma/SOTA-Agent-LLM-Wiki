@@ -8,7 +8,7 @@ symbols: [RolloutMigrationMode, RolloutMigrationOptions, RolloutMigrationStatus,
 related: [subsys.core.thread-store, subsys.core.rollout-persistence, subsys.core.state-db, cli.subcommands]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Rollout migration 把本地 Legacy JSONL rollout 改写成 Paginated history：先 canonicalize 到 staged 文件，投影进 SQLite，再原子发布。它不是一次性完成的后台任务；`Feature::BackgroundPaginatedRolloutMigration` 默认关闭，CLI 默认 dry-run。[E: codex-rs/thread-store/src/local/rollout_migration.rs:115][E: codex-rs/thread-store/src/local/rollout_migration.rs:118][E: codex-rs/features/src/lib.rs:1821][E: codex-rs/features/src/lib.rs:1825][E: codex-rs/cli/src/migrate_rollouts.rs:25]

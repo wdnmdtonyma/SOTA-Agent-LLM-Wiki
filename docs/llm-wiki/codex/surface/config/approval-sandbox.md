@@ -8,7 +8,7 @@ symbols: [AutoReviewToml, ShellEnvironmentPolicyToml, SandboxWorkspaceWrite, Per
 related: [cli.global-flags, cli.exec-mode, command.config-system, subsys.core.approval-policy, subsys.exec-sandbox.overview]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 审批与沙箱设置 catalog 覆盖 ConfigToml 中 command approval、approval reviewer、Guardian auto-review、browser/computer-use、shell environment、login shell、legacy sandbox 和 named permission profile 的顶层键。

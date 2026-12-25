@@ -8,7 +8,7 @@ symbols: [ModeKind, CollaborationMode, Settings, CollaborationModeMask, Collabor
 related: [tool.request-user-input, tool.update-plan, tool.spawn-agent-v2, config.ui-tui, subsys.core.context-manager]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Collaboration modes 是 Codex 把工作姿态、model、reasoning effort 和 mode-specific developer instructions 作为 session/thread settings 传递的机制。`ModeKind` 只有 `Plan` 与 `Default`。子 agent 角色由 `codex-rs/agent-roles` 加载。跨 agent 讨论走 `Feature::AgentMessageBoard`（key `agent_message_board`，UnderDevelopment，默认关），另有 `Feature::AgentMessageBoardMcp` 通过 HTTP MCP 暴露树内内存 board；默认讨论工具集 `MessageBoardTool::DISCUSSION` 是 **9** 个，不单独建 tool 节点。[E: codex-rs/protocol/src/config_types.rs:689][E: codex-rs/features/src/lib.rs:2111][E: codex-rs/features/src/lib.rs:2118][E: codex-rs/message-board/src/tools/selection.rs:37]
@@ -33,7 +33,7 @@ updated: c38deaad74
 | `codex-rs/core/src/context/world_state/collaboration_mode.rs` | `CollaborationModeState` 保存 mode snapshot 与非空 instructions，并实现 full/diff fragment rendering。[E: codex-rs/core/src/context/world_state/collaboration_mode.rs:22] |
 | `codex-rs/core/src/context/world_state/multi_agent_mode.rs` | 独立保存 sub-agent delegation policy；它不是 `ModeKind`，也不改变 Plan/Default collaboration mode。[E: codex-rs/core/src/context/world_state/multi_agent_mode.rs:21] |
 | `codex-rs/core/src/session/world_state.rs` | 每 step 从当前 turn context 构造 typed world state，并按 feature gate 加入 collaboration section。[E: codex-rs/core/src/session/world_state.rs:428] |
-| `codex-rs/core/src/session/mod.rs` | session 默认 collaboration mode 与 current mode 读取。[E: codex-rs/core/src/session/mod.rs:1201][E: codex-rs/core/src/session/mod.rs:5908] |
+| `codex-rs/core/src/session/mod.rs` | session 默认 collaboration mode 与 current mode 读取。[E: codex-rs/core/src/session/mod.rs:1202][E: codex-rs/core/src/session/mod.rs:5917] |
 | `codex-rs/core/src/session/thread_settings.rs` | 把 protocol overrides 映到 `StepSettingsUpdate`。[E: codex-rs/core/src/session/thread_settings.rs:187] |
 | `codex-rs/core/src/session/step_settings.rs` | 无 `collaboration_mode` 时调用 `with_updates`，保留 mode/instructions，只刷 model/effort。[E: codex-rs/core/src/session/step_settings.rs:301] |
 | `codex-rs/core/src/tools/handlers/plan.rs` | `update_plan` 在 Plan mode 下硬拒绝。[E: codex-rs/core/src/tools/handlers/plan.rs:88] |
@@ -55,8 +55,8 @@ updated: c38deaad74
 
 ## 控制流
 
-1. session start 时构造 `ModeKind::Default` 的 `CollaborationMode`，settings 取当前 model、config reasoning effort，developer instructions 为 None。[E: codex-rs/core/src/session/mod.rs:1201]
-2. `Session::collaboration_mode()` 从 session state 的 `step_settings.collaboration_mode` 返回 clone；tools handler 通过 turn context 读取实时 mode。[E: codex-rs/core/src/session/mod.rs:5908]
+1. session start 时构造 `ModeKind::Default` 的 `CollaborationMode`，settings 取当前 model、config reasoning effort，developer instructions 为 None。[E: codex-rs/core/src/session/mod.rs:1202]
+2. `Session::collaboration_mode()` 从 session state 的 `step_settings.collaboration_mode` 返回 clone；tools handler 通过 turn context 读取实时 mode。[E: codex-rs/core/src/session/mod.rs:5917]
 3. `ThreadSettingsOverrides.collaboration_mode` 的注释说明该字段优先于 model、effort 和 developer instructions。[E: codex-rs/protocol/src/protocol.rs:635]
 4. `thread_settings::prepare_update` 只是把 overrides 映到 `StepSettingsUpdate`。真正 fallback 在 `StepSettings::apply`：没有 `collaboration_mode` 时调用 `with_updates(model, effort, None)`，保留当前 mode 和 developer instructions，只刷新 model/effort。[E: codex-rs/core/src/session/thread_settings.rs:187][E: codex-rs/core/src/session/step_settings.rs:311]
 5. `build_world_state_for_step` 在 collaboration instructions gate 开启时加入 `CollaborationModeState`，section constructor 再根据 effective mode 与 model messages 生成 snapshot。[E: codex-rs/core/src/session/world_state.rs:428][E: codex-rs/core/src/context/world_state/collaboration_mode.rs:28]
@@ -104,7 +104,7 @@ custom multi-agent hint 上限是 400 tokens；mode 未变化时不重发。从 
 
 ## 设计动机与权衡
 
-- model 和 reasoning effort 暂时存放在 `CollaborationMode.settings`，session start 处还有 TODO 说明未来可能整合 config.model/config.model_reasoning_effort 与 collaboration mode。[E: codex-rs/core/src/session/mod.rs:1200][I]
+- model 和 reasoning effort 暂时存放在 `CollaborationMode.settings`，session start 处还有 TODO 说明未来可能整合 config.model/config.model_reasoning_effort 与 collaboration mode。[E: codex-rs/core/src/session/mod.rs:1201][I]
 - thread settings fallback 使用 `with_updates(model, effort, None)`，避免只改 model/effort 时意外清掉 active mode 或 developer instructions。[E: codex-rs/core/src/session/step_settings.rs:311][I]
 - agent-roles 做成独立 crate，是为了让 config layer 扫描与 spawn 时的 bounded override 共用同一套 discovery/validate，而不是在 core 里再写一份 TOML 解析。[E: codex-rs/agent-roles/src/lib.rs:8][I]
 - runtime hard gate 主要体现在 tool handlers 和 prompt instructions；Plan template 禁止 mutating work，但 `ModeKind` enum 本身并不是全局 filesystem write lock。[E: codex-rs/core/src/tools/handlers/plan.rs:88][I]

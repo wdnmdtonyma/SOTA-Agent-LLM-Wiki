@@ -8,7 +8,7 @@ symbols: [python::Codex, AsyncCodex, python::Thread, AsyncThread, TurnHandle, As
 related: [sdk.py-inputs-errors, sdk.sdk-architecture, rpc.overview, rpc.thread-methods, rpc.turn-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Python SDK package is now `openai_codex`: the high-level `Codex` / `AsyncCodex` APIs wrap a typed app-server JSON-RPC client (`CodexClient` / `AsyncCodexClient`) that starts `codex app-server --listen stdio://`, initializes metadata, exposes account/thread/turn helpers, and collects turn notifications into `TurnResult`.[E: sdk/python/pyproject.toml:6][E: sdk/python/src/openai_codex/api.py:91][E: sdk/python/src/openai_codex/api.py:94][E: sdk/python/src/openai_codex/client.py:215][E: sdk/python/src/openai_codex/client.py:248][E: sdk/python/src/openai_codex/client.py:257][E: sdk/python/src/openai_codex/async_client.py:61][E: sdk/python/src/openai_codex/_run.py:22]
@@ -71,9 +71,9 @@ The sync and async collectors gather matching `ItemCompletedNotification`, `Thre
 
 ## Generated protocol compatibility
 
-Python generator 会把 generated `PlanType` 固定改写为 `str, Enum`，并通过 `_missing_` 为任意非空、尚未知的 runtime plan string 创建动态 enum member。这样使用较新 `codex_bin` 时，account payload 的新 plan value 仍保持 typed，而不是因 SDK catalog 滞后而 validation 失败。[E: sdk/python/scripts/update_sdk_artifacts.py:620][E: sdk/python/scripts/update_sdk_artifacts.py:747][E: sdk/python/scripts/update_sdk_artifacts.py:769][E: sdk/python/src/openai_codex/generated/v2_all.py:3607][E: sdk/python/src/openai_codex/generated/v2_all.py:3632]
+Python generator 会把 generated `PlanType` 固定改写为 `str, Enum`，并通过 `_missing_` 为任意非空、尚未知的 runtime plan string 创建动态 enum member。这样使用较新 `codex_bin` 时，account payload 的新 plan value 仍保持 typed，而不是因 SDK catalog 滞后而 validation 失败。[E: sdk/python/scripts/update_sdk_artifacts.py:620][E: sdk/python/scripts/update_sdk_artifacts.py:747][E: sdk/python/scripts/update_sdk_artifacts.py:769][E: sdk/python/src/openai_codex/generated/v2_all.py:3614][E: sdk/python/src/openai_codex/generated/v2_all.py:3639]
 
-这是 generated protocol 的前向兼容修复，不是高层 `Codex`/`Thread` API 新增。`self_serve_business_prolite` 现已是静态 enum member；回归仍用该值做 account payload round-trip，未知非空 string 继续走 `_missing_`。[E: sdk/python/src/openai_codex/generated/v2_all.py:3615][E: sdk/python/src/openai_codex/generated/v2_all.py:3633][E: sdk/python/tests/test_client_rpc_methods.py:368][E: sdk/python/tests/test_client_rpc_methods.py:370][E: sdk/python/tests/test_client_rpc_methods.py:390]
+这是 generated protocol 的前向兼容修复，不是高层 `Codex`/`Thread` API 新增。`self_serve_business_prolite` 现已是静态 enum member；回归仍用该值做 account payload round-trip，未知非空 string 继续走 `_missing_`。[E: sdk/python/src/openai_codex/generated/v2_all.py:3622][E: sdk/python/src/openai_codex/generated/v2_all.py:3640][E: sdk/python/tests/test_client_rpc_methods.py:368][E: sdk/python/tests/test_client_rpc_methods.py:370][E: sdk/python/tests/test_client_rpc_methods.py:390]
 
 ## 设计动机
 

@@ -8,7 +8,7 @@ symbols: [AuthDotJson, AuthStorageBackend, FileAuthStorage, DirectKeyringAuthSto
 related: [subsys.config-auth.auth-flows, config.auth-account, subsys.platform.agent-identity]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Codex 凭据存储由 login auth storage、keyring-store 和 secrets 三层组成：`AuthDotJson` 是 CLI auth schema，auth storage 可在 file、keyring、auto、ephemeral mode 间切换；keyring mode 再按 `AuthKeyringBackendKind` 选择直接 OS keyring 或本地加密 secrets 文件。[E: codex-rs/login/src/auth/storage.rs:64][E: codex-rs/config/src/types.rs:163][E: codex-rs/config/src/types.rs:163][E: codex-rs/config/src/types.rs:197][E: codex-rs/login/src/auth/storage.rs:1026]

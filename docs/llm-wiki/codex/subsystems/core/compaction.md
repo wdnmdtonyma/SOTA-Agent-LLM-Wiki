@@ -8,7 +8,7 @@ symbols: [build_compaction_replacement_history, run_manual_compaction, run_compa
 related: [subsys.core.turn-engine, subsys.core.context-manager, subsys.core.instruction-assembly, subsys.core.session-lifecycle, subsys.core.token-budget, subsys.core.history-notes]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Compaction 是 Codex 在上下文接近或跨越模型限制时安装 replacement history 的机制。实现路径有三条：`Feature::TokenBudget` 短路（开新 context window）、local summarization、`RemoteCompactionSupport::V2`；另有可选的后台预压缩 `Feature::AsyncCompaction`。`model_post_turn_compact_threshold_percent` 大于 0、无 pending input 时还可在 turn 结束触发 `CompactionPhase::PostTurn`。[E: codex-rs/core/src/compact.rs:267][E: codex-rs/core/src/compact_remote_v2.rs:182][E: codex-rs/core/src/session/async_compaction.rs:48][E: codex-rs/core/src/session/turn.rs:1118]

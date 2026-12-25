@@ -8,7 +8,7 @@ symbols: [ServerRequestPayload, CommandExecutionRequestApprovalParams, FileChang
 related: [rpc.overview, rpc.notifications-system, rpc.notifications-thread, subsys.app-server.message-processor, subsys.core.approval-policy]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > server->client requests 是 app-server 在 turn/tool/approval/auth 场景中反向向客户端发出的 typed request catalog，客户端必须返回对应 `ServerResponse`。
@@ -24,7 +24,7 @@ updated: c38deaad74
 
 `server_request_definitions!` 生成 `ServerRequest`、`ServerResponse` 和 `ServerRequestPayload`；variant 可选择显式 wire string，省略时由 serde `rename_all = "camelCase"` 派生。[E: codex-rs/app-server-protocol/src/protocol/common.rs:1758][E: codex-rs/app-server-protocol/src/protocol/common.rs:1772][E: codex-rs/app-server-protocol/src/protocol/common.rs:2022]
 
-当前宏实例含 **10** 个 server request：8 个显式 v2 wire method 和 2 个 deprecated v1 camelCase approval request。上一版的 `currentTime/read`（`CurrentTimeRead`）已从宏里删除，本 catalog 现在没有标记为 experimental 的 server request 实例。RPC 合计 **300** = 200 client + 90 notification + 10 server request。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2022][E: codex-rs/app-server-protocol/src/protocol/common.rs:2076][E: codex-rs/app-server-protocol/src/protocol/common.rs:2082]
+当前宏实例含 **10** 个 server request：8 个显式 v2 wire method 和 2 个 deprecated v1 camelCase approval request。上一版的 `currentTime/read`（`CurrentTimeRead`）已从宏里删除，本 catalog 现在没有标记为 experimental 的 server request 实例。RPC 合计 **301** = 200 client + 91 notification + 10 server request。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2022][E: codex-rs/app-server-protocol/src/protocol/common.rs:2076][E: codex-rs/app-server-protocol/src/protocol/common.rs:2082]
 
 两个 legacy v1 approval response 复用 core `ReviewDecision`；其 `denied` wire value 带 `{ rejection }` 对象字段，而不是无 payload 的字符串 variant。该变化仅应归因到 legacy v1 approval response，不要误写成 v2 approval response shape。[E: codex-rs/app-server-protocol/src/protocol/v1.rs:163][E: codex-rs/app-server-protocol/src/protocol/v1.rs:183][E: codex-rs/protocol/src/protocol.rs:4743][E: codex-rs/protocol/src/protocol.rs:4770]
 

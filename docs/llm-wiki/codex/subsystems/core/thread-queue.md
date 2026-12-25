@@ -8,7 +8,7 @@ symbols: [QueuedItemService, QueueStore, LocalQueueStore, SqliteQueueStore, Queu
 related: [rpc.thread-methods, rpc.notifications-thread, subsys.core.thread-store, subsys.core.state-db, subsys.core.session-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Thread queue 是 per-thread、有序、durable 的用户提交队列。app-server 用 6 个 experimental RPC 读写它；`QueuedItemService` 在 thread idle 时把队首 `TurnInput::UserInput` 交给 Core `start_turn_if_idle`，并用 `EventMsg::ThreadQueueChanged` 通知客户端。[E: codex-rs/ext/queue/src/lib.rs:3][E: codex-rs/ext/queue/src/service.rs:81][E: codex-rs/ext/queue/src/service.rs:512]

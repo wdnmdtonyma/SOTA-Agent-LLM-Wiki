@@ -8,7 +8,7 @@ symbols: [CodeModeSessionProvider, DisabledCodeModeSessionProvider, ProcessOwned
 related: [tool.code-mode-exec, tool.code-mode-wait, subsys.app-server.transport, subsys.platform.analytics, ref.feature-flags]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 本地 V8 runtime 在独立 `code-mode-runtime` crate；`code-mode` crate 只公开 protocol、disabled provider 与 gRPC session provider。进程内托管 host 的 `ProcessOwnedGrpcCodeModeSessionProvider` 已移到 `core/src/code_mode_host.rs`，它启动 `codex-code-mode-host` 子进程并经 `grpc+stdio://` 通信。旧的 framed `ProcessOwnedCodeModeSessionProvider` 与 `remote_session.rs` 已删除。core 不会回退到同进程 V8。[E: codex-rs/code-mode/src/lib.rs:6][E: codex-rs/code-mode/src/lib.rs:8][E: codex-rs/core/src/code_mode_host.rs:102][E: codex-rs/core/src/code_mode_host.rs:336]

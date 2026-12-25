@@ -8,7 +8,7 @@ symbols: [Event, EventMsg, EnvironmentConnectionEvent, TurnStartedEvent, TurnCom
 related: [spine.turn-end-to-end, subsys.core.turn-engine, ref.protocol-event-streaming, ref.protocol-op]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `Event` 是 agent 到客户端的 queue entry,用 submission correlation `id` 和 `msg: EventMsg` 承载 response payload；`EventMsg` 是 `serde(tag = "type", rename_all = "snake_case")` 的 tagged enum。[E: codex-rs/protocol/src/protocol.rs:1527][E: codex-rs/protocol/src/protocol.rs:1529][E: codex-rs/protocol/src/protocol.rs:1531][E: codex-rs/protocol/src/protocol.rs:1542][E: codex-rs/protocol/src/protocol.rs:1545]

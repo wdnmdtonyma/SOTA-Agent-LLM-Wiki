@@ -8,7 +8,7 @@ symbols: [ExecServerHandler, ConnectionProcessor, RequestDispatcher, SessionRegi
 related: [tool.exec-command, tool.write-stdin, subsys.exec-sandbox.overview, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > exec-server 是 Codex 的 JSON-RPC process/file-system server：本地可监听 `ws://IP:PORT` 或 `stdio`，remote mode 则经 registry/Noise relay 暴露 executor；它管理可 attach/resume 的 sessions、PTY/pipe processes、sandboxed filesystem 与 controller-side network callbacks。version-skew 兼容测试已迁到 Bazel harness，不再使用已删除的 `run_version_skew.sh`。[E: codex-rs/exec-server/src/server/transport.rs:92][E: codex-rs/exec-server/src/server/transport.rs:98][E: codex-rs/exec-server/src/server/transport.rs:102][E: bazel/rules/testing/compat/exec_server_compat_test.rs:49]

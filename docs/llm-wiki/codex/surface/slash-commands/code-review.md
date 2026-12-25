@@ -8,7 +8,7 @@ symbols: [SlashCommand::Review, SlashCommand::Diff, SlashCommand::Copy, SlashCom
 related: [subsys.core.review-mode, cli.exec-mode, cli.subcommands, subsys.config-auth.config-loading, subsys.tui.chatwidget]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 代码与评审 slash commands 是 `SlashCommand` enum（当前 **68** 个变体）中负责 review、diff、copy、export 和 raw scrollback 的 TUI built-in command 子集。[E: codex-rs/tui/src/slash_command.rs:12][E: codex-rs/tui/src/slash_command.rs:31][E: codex-rs/tui/src/slash_command.rs:52][E: codex-rs/tui/src/slash_command.rs:53][E: codex-rs/tui/src/slash_command.rs:54][E: codex-rs/tui/src/slash_command.rs:56]

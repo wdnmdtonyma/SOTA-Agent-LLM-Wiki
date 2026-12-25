@@ -8,7 +8,7 @@ symbols: [create_seatbelt_command_args_with_profile, CreateSeatbeltCommandArgsPa
 related: [subsys.exec-sandbox.overview, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > macOS Seatbelt backend 把 filesystem/network policy 编译成 SBPL profile，并用 `/usr/bin/sandbox-exec -p <profile> -D... -- <command>` 启动目标命令；生成函数返回 `Result<Vec<String>, SeatbeltPreparationError>`。[E: codex-rs/sandboxing/src/seatbelt.rs:107][E: codex-rs/sandboxing/src/seatbelt.rs:728][E: codex-rs/sandboxing/src/seatbelt.rs:1007][E: codex-rs/sandboxing/src/seatbelt.rs:1011]

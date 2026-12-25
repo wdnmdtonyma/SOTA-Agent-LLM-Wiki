@@ -8,7 +8,7 @@ symbols: [RolloutBudget, RolloutBudgetReminder, RolloutBudgetConfig, RolloutWork
 related: [subsys.config-auth.features-system, subsys.providers.sse-streaming, subsys.core.token-budget, subsys.core.context-manager, spine.trace-subagent]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Rollout budget 是一个 root thread 与其全部 subagents 共享的 inference accounting 上限。记账优先使用 provider 的 `codex_rollout_budget_units`，否则用 token 加权值，再叠加 hook 附加费用；超过上限后关闭共享 work gate，阻止开始新工作。它不是 context-window token budget，也不是 `rollout/compress` RPC。[E: codex-rs/core/src/rollout_budget.rs:117][E: codex-rs/core/src/rollout_budget.rs:128][E: codex-rs/core/src/rollout_budget.rs:136][E: codex-rs/core/src/rollout_budget.rs:141][E: codex-rs/core/src/rollout_budget.rs:162][E: codex-rs/core/src/rollout_budget/work_gate.rs:24]
@@ -45,7 +45,7 @@ session 侧的 hook 费用带 invalid price 时报 `UsageAccountingFailed`。[E:
 
 work gate 是一次性 `OnceLock`，关闭后 `check_start` 返回 `SessionBudgetExceeded`，也不再接收 turn input。[E: codex-rs/core/src/rollout_budget/work_gate.rs:13][E: codex-rs/core/src/rollout_budget/work_gate.rs:16][E: codex-rs/core/src/rollout_budget/work_gate.rs:24][E: codex-rs/core/src/rollout_budget/work_gate.rs:26][E: codex-rs/core/src/rollout_budget/work_gate.rs:31] 手动 compaction task 启动前检查预算，compaction 结束时 `finish_compaction` 再检查；工具调用经 `tool_start_denial` 以 "rollout budget exhausted" 拒绝。[E: codex-rs/core/src/tasks/compact.rs:26][E: codex-rs/core/src/compact.rs:251][E: codex-rs/core/src/compact_remote_v2.rs:275][E: codex-rs/core/src/session/rollout_budget.rs:92][E: codex-rs/core/src/session/rollout_budget.rs:93][E: codex-rs/core/src/tools/registry.rs:1026]
 
-普通 sampling 与 remote compaction 的 usage 走同一个 `record_rollout_budget_usage`。[E: codex-rs/core/src/session/mod.rs:6803][E: codex-rs/core/src/compact_remote_v2.rs:486][E: codex-rs/core/src/compact_remote_v2.rs:551]
+普通 sampling 与 remote compaction 的 usage 走同一个 `record_rollout_budget_usage`。[E: codex-rs/core/src/session/mod.rs:6812][E: codex-rs/core/src/compact_remote_v2.rs:486][E: codex-rs/core/src/compact_remote_v2.rs:551]
 
 ## Reminder delivery
 

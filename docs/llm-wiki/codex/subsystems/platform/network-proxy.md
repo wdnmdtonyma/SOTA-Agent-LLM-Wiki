@@ -8,7 +8,7 @@ symbols: [NetworkProxyConfig, RemoteNetworkProxyConfig, RemoteNetworkProxyLaunch
 related: [subsys.exec-sandbox.sandbox-linux, subsys.exec-sandbox.sandbox-seatbelt, config.approval-sandbox]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex_network_proxy` 是 Codex 的 managed network control crate：除本地代理的 config/runtime/builder 与 policy decider 外，还提供安全裁剪后的 remote-executor 配置，以及把一次 execution 绑定到代理连接的 attribution token 协议。[E: codex-rs/network-proxy/src/lib.rs:26][E: codex-rs/network-proxy/src/lib.rs:45][E: codex-rs/network-proxy/src/lib.rs:59][E: codex-rs/network-proxy/src/lib.rs:99][E: codex-rs/network-proxy/src/lib.rs:120][E: codex-rs/network-proxy/src/lib.rs:136][E: codex-rs/network-proxy/src/lib.rs:150]

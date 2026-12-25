@@ -8,7 +8,7 @@ symbols: [PolicyParser, Policy, PrefixRule, NetworkRule, Decision, Evaluation, M
 related: [subsys.core.approval-policy, subsys.exec-sandbox.shell-parsing]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > execpolicy DSL 是 Codex 用 Starlark 文件描述 command prefix rules、network rules 和 host executable allowlists 的 policy layer；一次 evaluation 取所有命中规则里最严格的 `Decision`。[E: codex-rs/execpolicy/src/parser.rs:55][E: codex-rs/execpolicy-rules/src/policy.rs:586]
@@ -73,7 +73,7 @@ updated: c38deaad74
 - network rule host normalization 拒绝 scheme/path/query/fragment、wildcard 和 whitespace，去掉 bracket/port/trailing dot 后转小写。[E: codex-rs/execpolicy-rules/src/rule.rs:170]
 - `prefix_rule` 的默认 decision 是 `Allow`，不是 `Prompt`。[E: codex-rs/execpolicy/src/parser.rs:345]
 - `prompt-user` 只支持 managed command rules；写回 network rule 的 amend 路径会拒绝它。[E: codex-rs/execpolicy/src/amend.rs:109]
-- `core` 启动 session 时会对用户默认 policy 文件做一次性 `prefix_rule_migration`，删除旧版写入、现已不再提供的 allow 前缀（marker `.sandbox_migration`）。[E: codex-rs/core/src/session/mod.rs:1005][E: codex-rs/execpolicy/src/sandbox_migration.rs:10][E: codex-rs/execpolicy/src/sandbox_migration.rs:16]
+- `core` 启动 session 时会对用户默认 policy 文件做一次性 `prefix_rule_migration`，删除旧版写入、现已不再提供的 allow 前缀（marker `.sandbox_migration`）。[E: codex-rs/core/src/session/mod.rs:1006][E: codex-rs/execpolicy/src/sandbox_migration.rs:10][E: codex-rs/execpolicy/src/sandbox_migration.rs:16]
 
 ## Sources
 

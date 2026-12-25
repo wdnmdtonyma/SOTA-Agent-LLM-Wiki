@@ -8,7 +8,7 @@ symbols: [ForcedChatgptWorkspaceIds, ForcedLoginMethod, AuthCredentialsStoreMode
 related: [config.model-provider, config.mcp-tools, subsys.config-auth.auth-flows, subsys.config-auth.credential-storage, rpc.config-account-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 认证与账户设置 catalog 覆盖 ConfigToml 中限制 ChatGPT workspace、限制 login method 和选择 CLI auth credential storage backend 的顶层键。本地 user-verification 凭证不在这些键里。

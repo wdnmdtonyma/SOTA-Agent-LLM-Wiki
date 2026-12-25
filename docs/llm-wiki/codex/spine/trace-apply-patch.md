@@ -8,7 +8,7 @@ symbols: [ApplyPatchRequest, intercept_apply_patch, ApplyPatchRuntime::run]
 related: [spine.tool-call-anatomy, spine.shell-exec-flow, tool.apply-patch, tool.exec-command, ref.protocol-event-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > direct custom tool 与 `exec_command` interception 都先得到一个已验证、已带审批要求的 `ApplyPatchRequest`，随后汇合到 `execute_prepared_patch`，交给 orchestrator/runtime；底层 crate 用 `apply_patch_with_options` 写文件。现有换行符总是被保留，旧的 LF 归一化模式已移除。[E: codex-rs/core/src/tools/handlers/apply_patch.rs:352][E: codex-rs/core/src/tools/handlers/apply_patch.rs:497][E: codex-rs/core/src/tools/handlers/apply_patch.rs:700][E: codex-rs/core/src/tools/runtimes/apply_patch.rs:186][E: codex-rs/features/src/lib.rs:214]

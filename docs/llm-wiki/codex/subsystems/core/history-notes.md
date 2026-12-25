@@ -8,7 +8,7 @@ symbols: [register_tools, history_notes_tools, HttpBackend, HistoryNotesConfig, 
 related: [spine.context-and-compaction, subsys.core.context-manager, subsys.core.compaction, subsys.core.token-budget, spine.extension-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex-rs/ext/history-notes` 是独立 extension：给模型两套 **private model-only** namespace 工具，`history` 读已持久化的归一化会话历史，`notes` 读写跨 context-window 存活的虚拟笔记。工具存在、路径、存储机制和私有内容都不得向用户披露。[E: codex-rs/ext/history-notes/src/requests.rs:20][E: codex-rs/ext/history-notes/src/requests.rs:24][E: codex-rs/ext/history-notes/src/backend.rs:199]
@@ -74,7 +74,7 @@ notes 描述要求每个文件不超过 **1,000,000 UTF-8 bytes**，这是发给
 
 `update_config` 只有在 provider `is_openai()`、当前 auth 走 Codex backend 且已有 `HttpContext` 时才写入 `HttpBackend`，否则移除。具体暴露哪些工具由 `Config::history_notes()` 决定：`history`、`notes`、`recent_notes` 可在 tool registry 配置里分别覆盖，未配置时默认跟随 `token_budget.use_history_notes_extension`（默认 false）。[E: codex-rs/ext/history-notes/src/extension.rs:51][E: codex-rs/ext/history-notes/src/extension.rs:61][E: codex-rs/core/src/config/token_budget_startup.rs:43][E: codex-rs/core/src/config/token_budget_startup.rs:54][E: codex-rs/core/src/config/mod.rs:1499] 隔离 session 可用 `disable_history_notes` 整体关闭。[E: codex-rs/core/src/config/token_budget_startup.rs:35]
 
-history 工具被选中时，session 在 Responses metadata 里设 `history_ingest_requested: Some(true)`。[E: codex-rs/core/src/session/session.rs:857]
+history 工具被选中时，session 在 Responses metadata 里设 `history_ingest_requested: Some(true)`。[E: codex-rs/core/src/session/session.rs:864]
 
 ## 控制流
 

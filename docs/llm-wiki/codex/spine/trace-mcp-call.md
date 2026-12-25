@@ -8,7 +8,7 @@ symbols: [mcp_runtime_for_step, handle_mcp_tool_call, McpBinding::prepare_call, 
 related: [spine.tool-call-anatomy, spine.turn-end-to-end, subsys.mcp.client, tool.list-mcp-resources, ref.protocol-event-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 一次 MCP tool call 有两个 binding 边界：sampling step 的 binding 决定模型看到的 tool spec；执行前 `Session::prepare_mcp_call` 会再次 refresh，再对广告时的 `ToolInfo` 调用 published runtime 的 `prepare_call`。catalog snapshot guard 只保护后一个 prepared call 到发送之间的窗口。
@@ -32,7 +32,7 @@ flowchart TD
 
 ## 端到端步骤
 
-1. `mcp_runtime_for_step` 比较 ready 的 selected capability roots，不一致时以 `SelectedCapabilityRootsChanged` 标记 runtime dirty，随后捕获 `McpBinding`；这一步发生在 model-visible tools 被构建之前。[E: codex-rs/core/src/session/mcp.rs:517][E: codex-rs/core/src/session/mcp.rs:534]
+1. `mcp_runtime_for_step` 比较 ready 的 selected capability roots，不一致时以 `SelectedCapabilityRootsChanged` 标记 runtime dirty，随后捕获 `McpBinding`；这一步发生在 model-visible tools 被构建之前。[E: codex-rs/core/src/session/mcp.rs:530][E: codex-rs/core/src/session/mcp.rs:547]
 2. binding 保存该 step 的冻结 catalog（按 `McpServerKey`/tool 索引的 `calls`）与 client 集合；planner 用 `tools()` 创建 model-visible specs，但后续普通 MCP handler 不携带这个 binding。server 身份现在是 `McpServerKey`，可按 environment 限定。[E: codex-rs/codex-mcp/src/binding.rs:54][E: codex-rs/codex-mcp/src/binding.rs:104][E: codex-rs/core/src/tools/handlers/mcp.rs:108][E: codex-rs/core/src/tools/handlers/mcp.rs:109]
 3. `add_mcp_resource_tools` 在 `context.mcp.has_servers()` 或 tool mode 为 `CodeModeOnly` 时注册 list/read resource handlers；`build_tool_router` 通过 `mcp_handler_cache.append_mcp_tools` 把 binding 的 catalog 注册为 `McpHandler`。Guardian basic session（及 explicit isolation）在 `required_mcp_servers_for_input` 直接返回空，不把 mention 扩成 MCP 依赖。[E: codex-rs/core/src/tools/spec_plan.rs:1583][E: codex-rs/core/src/tools/spec_plan.rs:1584][E: codex-rs/core/src/tools/spec_plan.rs:239][E: codex-rs/core/src/session/turn.rs:1439][E: codex-rs/core/src/session/turn.rs:1440][E: codex-rs/core/src/session/turn.rs:1442]
 4. 模型返回 namespaced `FunctionCall` 后，router 用 namespace/name 构造 `ToolName` 与 function payload；registry 通过 canonical MCP tool name 命中对应 handler。[E: codex-rs/core/src/tools/router.rs:303][E: codex-rs/core/src/tools/router.rs:316][E: codex-rs/core/src/tools/handlers/mcp.rs:187]

@@ -8,10 +8,10 @@ symbols: [TokenBudgetConfig, has_explicit_settings, resolve_token_budget, Contex
 related: [subsys.config-auth.features-system, config.model-provider, subsys.providers.model-catalog, subsys.core.rollout-budget, subsys.core.context-manager, subsys.core.compaction, rpc.thread-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
-> Token budget 管理当前模型 context window 临近 rollover 时的 guidance、reminder 和 auto-compact fallback。它按每个 turn 选中的 model/config 生效；它不是 root agent tree 的累计 inference quota。[E: codex-rs/core/src/session/token_budget.rs:90][E: codex-rs/core/src/session/token_budget.rs:178][E: codex-rs/core/src/session/turn_context.rs:1255][E: codex-rs/core/src/session/context_window.rs:143]
+> Token budget 管理当前模型 context window 临近 rollover 时的 guidance、reminder 和 auto-compact fallback。它按每个 turn 选中的 model/config 生效；它不是 root agent tree 的累计 inference quota。[E: codex-rs/core/src/session/token_budget.rs:90][E: codex-rs/core/src/session/token_budget.rs:178][E: codex-rs/core/src/session/turn_context.rs:1257][E: codex-rs/core/src/session/context_window.rs:143]
 
 ## 能回答的问题
 
@@ -30,7 +30,7 @@ Model catalog 可在 `ModelMessages.token_budget` 携带同一组 model-owned de
 
 config 解析分两层。第一层：`model_defaults` 在 catalog 标记 `enabled` 且用户没有任何 `token_budget` 配置时给出默认值，`apply_model_defaults` 据此打开 feature 并写入占位 config（prompt 留到每个 turn 再解析）。[E: codex-rs/core/src/session/token_budget.rs:143][E: codex-rs/core/src/session/token_budget.rs:162] 第二层：`resolve_token_budget` 在允许用 model defaults 时复制并校验 catalog 值，校验失败 warning 后回退用户配置。`has_explicit_settings` 判断用户是否写过除 `enabled`、`use_history_notes_extension`、`context_window_as_tool_output` 以外的偏好。当启用了 history notes extension 且模型声明 `history_notes_api_version = "harness_v1"` 时，`context_window_as_tool_output` 被置 true。[E: codex-rs/core/src/session/token_budget.rs:66][E: codex-rs/core/src/session/token_budget.rs:75][E: codex-rs/core/src/session/token_budget.rs:90][E: codex-rs/core/src/session/token_budget.rs:106][E: codex-rs/core/src/session/token_budget.rs:109]
 
-`TurnContext` 构造时保存 `configured_token_budget` 与 `use_model_token_budget_defaults`（非 `SessionIsolation::Explicit`、feature 开、notes 未被 tool_registry 关闭、且无 explicit settings），再对当前 `model_info` 调用 `resolve_token_budget`，因此每次 model switch 都重新解析当前模型 metadata。isolation 为 Explicit 时会先清掉 guidance、reminder template 与 fallback 设置。[E: codex-rs/core/src/session/turn_context.rs:1237][E: codex-rs/core/src/session/turn_context.rs:1240][E: codex-rs/core/src/session/turn_context.rs:1246][E: codex-rs/core/src/session/turn_context.rs:1255][E: codex-rs/core/src/session/turn_context.rs:1326]
+`TurnContext` 构造时保存 `configured_token_budget` 与 `use_model_token_budget_defaults`（非 `SessionIsolation::Explicit`、feature 开、notes 未被 tool_registry 关闭、且无 explicit settings），再对当前 `model_info` 调用 `resolve_token_budget`，因此每次 model switch 都重新解析当前模型 metadata。isolation 为 Explicit 时会先清掉 guidance、reminder template 与 fallback 设置。[E: codex-rs/core/src/session/turn_context.rs:1239][E: codex-rs/core/src/session/turn_context.rs:1242][E: codex-rs/core/src/session/turn_context.rs:1248][E: codex-rs/core/src/session/turn_context.rs:1257][E: codex-rs/core/src/session/turn_context.rs:1328]
 
 `Feature::ContextManagement` 另有一条实验路径：ChatGPT 登录且套餐为 Plus/Pro/ProLite/ProMax、模型 `supports_experimental_context`、provider 走 Codex backend 时，session 会打开 TokenBudget 并置 `use_history_notes_extension`。[E: codex-rs/core/src/session/token_budget.rs:15][E: codex-rs/core/src/session/token_budget.rs:25][E: codex-rs/core/src/session/token_budget.rs:31][E: codex-rs/core/src/session/token_budget.rs:62]
 

@@ -8,7 +8,7 @@ symbols: [ApplyPatchHandler, create_apply_patch_freeform_tool, APPLY_PATCH_LARK_
 related: [tool.exec-command, tool.shell-command, subsys.core.tool-system, subsys.core.tool-router, subsys.exec-sandbox.apply-patch-engine]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `apply_patch` 是 Codex 的 freeform custom tool 文件编辑 surface：模型提交完整 patch envelope，handler 只接受 `ToolPayload::Custom`，解析后按 patch 指定的 environment 校验文件系统与 sandbox，得出审批要求，再经 `ToolOrchestrator` 交给 `ApplyPatchRuntime` 写入。Lark grammar 位于 `core/assets/tools/apply_patch.lark`。[E: codex-rs/core/src/tools/handlers/apply_patch_spec.rs:5][E: codex-rs/core/src/tools/handlers/apply_patch.rs:338][E: codex-rs/core/src/tools/handlers/apply_patch.rs:344][E: codex-rs/core/src/tools/handlers/apply_patch.rs:352][E: codex-rs/core/src/tools/handlers/apply_patch.rs:741][E: codex-rs/core/src/tools/runtimes/apply_patch.rs:186]

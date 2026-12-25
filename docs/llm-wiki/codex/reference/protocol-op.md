@@ -8,7 +8,7 @@ symbols: [Submission, Op, ThreadMemoryMode, TurnInputRequest, RecoverTurnRequest
 related: [spine.turn-end-to-end, subsys.core.session-lifecycle, ref.protocol-event-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `Submission` 是 core 内部提交到 agent queue 的 envelope，字段是 `id`、`op`、可选 `turn_extension_init`、W3C trace carrier、`parent_turn_id`、`root_turn_id`、residency guard 与 `message_delivery`；`op` 的类型是 `SubmissionOp`，公开的 `Op` 只是其中一个分支。[E: codex-rs/core/src/session/submission.rs:71][E: codex-rs/core/src/session/submission.rs:72][E: codex-rs/core/src/session/submission.rs:73][E: codex-rs/core/src/session/submission.rs:75][E: codex-rs/core/src/session/submission.rs:77][E: codex-rs/core/src/session/submission.rs:78][E: codex-rs/core/src/session/submission.rs:79][E: codex-rs/core/src/session/submission.rs:81][E: codex-rs/core/src/session/submission.rs:83][E: codex-rs/core/src/session/submission.rs:17]

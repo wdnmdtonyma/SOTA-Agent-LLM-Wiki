@@ -8,7 +8,7 @@ symbols: [FEATURES]
 related: [config.skills-plugins-features, ref.key-types, ref.crate-index, subsys.config-auth.features-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 本页是 `FEATURES` registry 的全量 catalog：当前共 **266** 条 `FeatureSpec`，与 `Feature` enum 变体一一对应。[E: codex-rs/features/src/lib.rs:108][E: codex-rs/features/src/lib.rs:1292] Stage 分布：UnderDevelopment 117、Stable 88、Removed 53、Deprecated 4、Experimental 3、Experimental / UnderDevelopment（按平台） 1。Audience 分布：General 266。

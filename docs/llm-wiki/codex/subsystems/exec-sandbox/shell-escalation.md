@@ -8,7 +8,7 @@ symbols: [Feature::ShellZshFork, Feature::UnifiedExecZshFork]
 related: [subsys.exec-sandbox.shell-parsing, subsys.exec-sandbox.execpolicy-dsl, subsys.exec-sandbox.arg0-dispatch, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > patched zsh 的 execve 拦截后端（`codex-shell-escalation` crate、`codex-execve-wrapper`、`EXEC_WRAPPER` / `CODEX_ESCALATE_SOCKET` 协议、core 的 zsh-fork runtime）已从 Codex 移除；shell 命令现在走标准 shell executor。仅剩被忽略的兼容 feature flag。[E: codex-rs/features/src/lib.rs:204][E: codex-rs/features/src/lib.rs:1000][E: codex-rs/features/src/lib.rs:1002]

@@ -8,7 +8,7 @@ symbols: [ToolRouter::build_tool_call, ToolCallRuntime::handle_tool_call_with_so
 related: [spine.turn-end-to-end, spine.shell-exec-flow, spine.trace-apply-patch, spine.trace-mcp-call, spine.trace-subagent, subsys.core.tool-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 一次工具调用先在 sampling 前完成 router finalize，并把最终 router 固定到 `StepContext`；模型 output 再被归一为 `ToolCall`，执行器等待 runtime ready、通过当前 `ToolCallRuntime` 的 parallel gate，最后进入 registry dispatch。ground truth 仍是 `spec_plan.rs` 的 `add_core_tool_sources` → `finalize_tool_router`。[E: codex-rs/core/src/tools/spec_plan.rs:237][E: codex-rs/core/src/tools/spec_plan.rs:271][E: codex-rs/core/src/session/step_context.rs:88][E: codex-rs/core/src/tools/router.rs:303][E: codex-rs/core/src/tools/parallel.rs:191][E: codex-rs/core/src/tools/registry.rs:806]

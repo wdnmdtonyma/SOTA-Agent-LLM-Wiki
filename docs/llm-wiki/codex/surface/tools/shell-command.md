@@ -8,7 +8,7 @@ symbols: [add_shell_tools, ExecCommandHandler::one_shot, ConfigShellToolType]
 related: [tool.exec-command, tool.write-stdin, subsys.core.tool-system, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `shell_command` 已退役：`add_shell_tools` 不再注册任何 `ShellCommandHandler`。该名字仍是 reserved name，外部 runtime 不能占用。命令执行只走 `exec_command`；`Feature::UnifiedExec` 关闭时用 `ExecCommandHandler::one_shot`，不是复活 `shell_command`。[E: codex-rs/core/src/tools/spec_plan.rs:1571][E: codex-rs/core/src/tools/registry.rs:649][E: codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:138]

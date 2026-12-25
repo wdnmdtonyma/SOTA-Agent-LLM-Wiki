@@ -8,7 +8,7 @@ symbols: [ThreadStore, LiveThread, LiveThreadInitGuard, LocalThreadStore, LocalT
 related: [subsys.core.rollout-persistence, subsys.core.state-db, subsys.core.realtime-conversation, subsys.core.thread-queue, subsys.core.rollout-migration]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex-rs/thread-store` 是 thread persistence 的 storage-neutral boundary。local 实现以 JSONL rollout 为 durable source of truth；Paginated 模式在 durable write 成功后再投影 SQLite（live write 路径在 SQLite 偏好 rollback journal 时跳过投影）。client RPC `rollout/compress` 标 experimental，当前 processor 对不支持的 store 返回 unsupported。[E: codex-rs/thread-store/src/local/live_writer.rs:548][E: codex-rs/app-server-protocol/src/protocol/common.rs:804][E: codex-rs/app-server-protocol/src/protocol/common.rs:806][E: codex-rs/thread-store/src/local/live_writer.rs:565][E: codex-rs/app-server/src/request_processors/rollout.rs:15]
@@ -129,7 +129,7 @@ Local store 的 section CRUD/move 由 state DB 支持，`StoredThread` 返回 se
 
 ## Reserved thread ID 与 pending metadata
 
-`ThreadManager::reserve_thread_id` 在 startup 前分配 id，让 host 先挂自己的状态。`StartThreadOptions.reserved_thread_id` 只能用于 `New` / `Cleared` / `Forked`；`Resumed` 直接 `InvalidRequest`。[E: codex-rs/core/src/thread_manager.rs:1737][E: codex-rs/core/src/session/session.rs:1030][E: codex-rs/core/src/thread_manager.rs:3012]
+`ThreadManager::reserve_thread_id` 在 startup 前分配 id，让 host 先挂自己的状态。`StartThreadOptions.reserved_thread_id` 只能用于 `New` / `Cleared` / `Forked`；`Resumed` 直接 `InvalidRequest`。[E: codex-rs/core/src/thread_manager.rs:1737][E: codex-rs/core/src/session/session.rs:1037][E: codex-rs/core/src/thread_manager.rs:3012]
 
 `LocalThreadStore::stage_pending_thread_metadata` 要求 state DB，禁止 patch `rollout_path`，空 patch 与重复 stage 都是 `InvalidRequest`。条目只活在内存里：第一次成功的 metadata update、`discard_thread`、或 shutdown 时 rollout 文件并不存在，都会清掉它。[E: codex-rs/thread-store/src/local/mod.rs:728][E: codex-rs/thread-store/src/local/mod.rs:733][E: codex-rs/thread-store/src/local/pending_thread_metadata.rs:33][E: codex-rs/thread-store/src/local/pending_thread_metadata.rs:44][E: codex-rs/thread-store/src/local/live_writer.rs:370][E: codex-rs/thread-store/src/local/live_writer.rs:383]
 

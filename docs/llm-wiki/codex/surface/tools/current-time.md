@@ -8,7 +8,7 @@ symbols: [CurrentTimeHandler, CurrentTimeOutput, CurrentTimeReminder, TimeProvid
 related: [tool.sleep, subsys.core.tool-system, ref.feature-flags]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `clock.curr_time` 是无参数的当前 UTC 时间工具。它从 session 的 `TimeProvider` 读取时间，普通 tool call 返回 reminder 文本，code mode 则返回结构化的 `{"current_time": ...}`。注册是双门控：`Feature::CurrentTimeReminder` **或** 模型 `experimental_supported_tools` 含 `"clock"`。

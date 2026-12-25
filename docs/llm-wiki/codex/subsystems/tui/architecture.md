@@ -8,7 +8,7 @@ symbols: [BackendSessions, tui::App, App::run, resolve_startup_resume_or_fork_cw
 related: [subsys.tui.event-system, subsys.tui.chatwidget, subsys.tui.bottom-pane, subsys.tui.keymap, subsys.tui.rendering-theming, subsys.tui.onboarding, subsys.app-server.session-management]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 当前 TUI 是 `App` 会话编排层、`ChatWidget` 主聊天状态机、`BottomPane` 输入/弹层容器、`Tui` 终端包装层和 app-server event stream 的组合。进程入口 `run_main` 把慢启动工作交给 `startup_orchestration`，并在 `StartupDraft` 里先画出可编辑、不可提交的 composer；真正的 `App::run` 已从 `app.rs` 迁到 `app/startup.rs`。[E: codex-rs/tui/src/lib.rs:1174][E: codex-rs/tui/src/lib.rs:1202][E: codex-rs/tui/src/app/startup.rs:428][E: codex-rs/tui/src/startup_draft.rs:104][E: codex-rs/tui/src/chatwidget.rs:562][E: codex-rs/tui/src/bottom_pane/mod.rs:323][E: codex-rs/tui/src/tui.rs:738]

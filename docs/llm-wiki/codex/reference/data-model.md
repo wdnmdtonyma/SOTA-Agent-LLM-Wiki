@@ -8,7 +8,7 @@ symbols: [ThreadId, ResponseItemId, UserInput, TextElement, ByteRange, ResponseI
 related: [ref.protocol-op, ref.protocol-items, ref.key-types, subsys.core.turn-metadata, sdk.ts-events-items, sdk.py-inputs-errors]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 这些 `codex-rs/protocol/src` 文件定义用户输入、Responses input/output item、dynamic tool payload、request tool payload、plan tool payload、session metadata 与 rollout persistence item。[E: codex-rs/protocol/src/user_input.rs:21][E: codex-rs/protocol/src/models.rs:926][E: codex-rs/protocol/src/models.rs:1150][E: codex-rs/protocol/src/dynamic_tools.rs:14][E: codex-rs/protocol/src/request_permissions.rs:50][E: codex-rs/protocol/src/request_user_input.rs:32][E: codex-rs/protocol/src/plan_tool.rs:24][E: codex-rs/protocol/src/protocol.rs:3653][E: codex-rs/history/src/lib.rs:476]

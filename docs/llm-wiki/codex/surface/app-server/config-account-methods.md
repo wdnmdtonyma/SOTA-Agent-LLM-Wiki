@@ -3,12 +3,12 @@ id: rpc.config-account-methods
 title: config/account/model/system 方法
 kind: rpc
 tier: T1
-source: [codex-rs/app-server-protocol/src/protocol/v2/bedrock.rs, codex-rs/app-server-protocol/src/protocol/v2/gcp.rs, codex-rs/app-server-protocol/src/protocol/v2/model_provider.rs, codex-rs/app-server-protocol/src/protocol/common.rs, codex-rs/app-server-protocol/src/protocol/v2/config.rs, codex-rs/app-server-protocol/src/protocol/v2/account.rs, codex-rs/app-server-protocol/src/protocol/v2/model.rs, codex-rs/app-server-protocol/src/protocol/v2/permissions.rs, codex-rs/app-server-protocol/src/protocol/v2/remote_control.rs, codex-rs/app-server-protocol/src/protocol/v2/windows_sandbox.rs, codex-rs/app-server-protocol/src/protocol/v2/feedback.rs, codex-rs/app-server-protocol/src/protocol/v2/plugin.rs, codex-rs/app-server-protocol/src/protocol/v2/experimental_feature.rs, codex-rs/app-server-protocol/src/protocol/v2/collaboration_mode.rs, codex-rs/app-server-protocol/src/protocol/v2/thread.rs, codex-rs/app-server-protocol/src/protocol/v2/environment.rs, codex-rs/app-server-protocol/src/protocol/v2/user_verification.rs, codex-rs/app-server/src/external_agent_migration/protocol.rs, codex-rs/app-server/src/external_agent_migration/processor.rs]
+source: [codex-rs/app-server-protocol/src/protocol/v2/bedrock.rs, codex-rs/app-server-protocol/src/protocol/v2/gcp.rs, codex-rs/app-server-protocol/src/protocol/v2/model_provider.rs, codex-rs/app-server-protocol/src/protocol/common.rs, codex-rs/app-server-protocol/src/protocol/v2/config.rs, codex-rs/app-server-protocol/src/protocol/v2/account.rs, codex-rs/app-server-protocol/src/protocol/v2/model.rs, codex-rs/app-server-protocol/src/protocol/v2/permissions.rs, codex-rs/app-server-protocol/src/protocol/v2/remote_control.rs, codex-rs/app-server-protocol/src/protocol/v2/windows_sandbox.rs, codex-rs/app-server-protocol/src/protocol/v2/feedback.rs, codex-rs/app-server-protocol/src/protocol/v2/plugin.rs, codex-rs/app-server-protocol/src/protocol/v2/experimental_feature.rs, codex-rs/app-server-protocol/src/protocol/v2/collaboration_mode.rs, codex-rs/app-server-protocol/src/protocol/v2/thread.rs, codex-rs/app-server-protocol/src/protocol/v2/environment.rs, codex-rs/app-server-protocol/src/protocol/v2/user_verification.rs, codex-rs/app-server/src/external_agent_migration/protocol.rs, codex-rs/app-server/src/external_agent_migration/processor.rs, codex-rs/app-server/src/model_catalog.rs, codex-rs/app-server/src/request_processors/catalog_processor.rs]
 symbols: [ConfigReadParams, ConfigWriteResponse, ConfigRequirements, LoginAccountParams, LoginAccountResponse, GetAccountResponse, GetWorkspaceMessagesResponse, GetAccountTokenUsageParams, GetAccountTokenUsageResponse, ModelListParams, PermissionProfileListParams, ExternalAgentConfigDetectResponse, ExternalAgentConfigImportHistoryRecordParams, ExternalAgentConfigImportHistoryRecordSuccessParams, RemoteControlEnableResponse, FeedbackUploadParams, EnvironmentInfoParams, EnvironmentStatusParams, EnvironmentStatusResponse, UserVerificationCancelParams, GatewayOAuthReadResponse, GatewayOAuthLoginResponse, GatewayOAuthCancelResponse]
 related: [surface.cli.external-agent-import, rpc.overview, rpc.notifications-system, rpc.thread-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > config/account/model/system 方法是 app-server 面向设置页、登录页、model picker、feature gate、remote control、Windows sandbox 和外部 agent 配置迁移 UI 的 client request catalog。
@@ -25,7 +25,7 @@ updated: c38deaad74
 
 config read/write/requirements/external-agent migration 类型都在 `v2/config.rs`；account login/read/rate-limit/usage/workspace-message 类型在 `v2/account.rs`；model、permission、remote control、Windows sandbox、feedback、environment、user-verification 分别在对应 v2 模块定义。[E: codex-rs/app-server-protocol/src/protocol/v2/config.rs:368][E: codex-rs/app-server-protocol/src/protocol/v2/config.rs:392][E: codex-rs/app-server-protocol/src/protocol/v2/config.rs:419][E: codex-rs/app-server-protocol/src/protocol/v2/config.rs:1044][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:78][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:159][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:498][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:509][E: codex-rs/app-server-protocol/src/protocol/v2/model.rs:77][E: codex-rs/app-server-protocol/src/protocol/v2/permissions.rs:405][E: codex-rs/app-server-protocol/src/protocol/v2/remote_control.rs:40][E: codex-rs/app-server-protocol/src/protocol/v2/windows_sandbox.rs:45][E: codex-rs/app-server-protocol/src/protocol/v2/feedback.rs:30][E: codex-rs/app-server-protocol/src/protocol/v2/environment.rs:38][E: codex-rs/app-server-protocol/src/protocol/v2/environment.rs:84][E: codex-rs/app-server-protocol/src/protocol/v2/user_verification.rs:172]
 
-`LoginAccountParams` 是 tagged enum，`LoginAccountResponse` 同样是 tagged enum；`AccountLoginCompleted` 是 server notification，而不是 `account/login/start` 的同步 response。[E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:78][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:159][E: codex-rs/app-server-protocol/src/protocol/common.rs:2298][E: codex-rs/app-server-protocol/src/protocol/common.rs:2301]
+`LoginAccountParams` 是 tagged enum，`LoginAccountResponse` 同样是 tagged enum；`AccountLoginCompleted` 是 server notification，而不是 `account/login/start` 的同步 response。[E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:78][E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:159][E: codex-rs/app-server-protocol/src/protocol/common.rs:2299][E: codex-rs/app-server-protocol/src/protocol/common.rs:2302]
 
 `server/diagnostics` 不属于本 catalog：它是 process-local diagnostics，收在 overview。`thread/approveGuardianDeniedAction` 也不属于本 catalog，收在 thread catalog。[E: codex-rs/app-server-protocol/src/protocol/common.rs:563][E: codex-rs/app-server-protocol/src/protocol/common.rs:826]
 
@@ -48,6 +48,7 @@ Gateway OAuth 的 `read`/`login` 接受可省略的 params（`Nullable…Params`
 - `account/bedrock/checkGovCloudRequirements` 是 advisory 检查，返回 `is_gov_cloud` 与 `should_warn`。[E: codex-rs/app-server-protocol/src/protocol/v2/bedrock.rs:85]
 - `accountSession/switch` 按保存的 `session_id` 与 `account_id` 切换登录，可允许 Core 启动浏览器 SSO。[E: codex-rs/app-server-protocol/src/protocol/v2/account.rs:249]
 - `feedback/save` 把 feedback 打成 ZIP 写到 app-server 主机上的指定路径，文件归调用方。[E: codex-rs/app-server-protocol/src/protocol/v2/feedback.rs:66]
+- `model/list` change-watching：`CatalogRequestProcessor::model_list` 通过 `supported_models(presets)` 转换完整 catalog 快照，先发送当前分页响应，再在服务默认 catalog 时挂载 `ModelCatalog::watch_model_list`，监听默认 provider 切换或列表变化并发送 `model/list/changed`。[E: codex-rs/app-server/src/request_processors/catalog_processor.rs:302][E: codex-rs/app-server/src/request_processors/catalog_processor.rs:305][E: codex-rs/app-server/src/request_processors/catalog_processor.rs:306][E: codex-rs/app-server/src/request_processors/catalog_processor.rs:308][E: codex-rs/app-server/src/model_catalog.rs:240][E: codex-rs/app-server/src/model_catalog.rs:332]
 
 ## 方法 catalog
 
@@ -142,6 +143,8 @@ Gateway OAuth 的 `read`/`login` 接受可省略的 params（`Nullable…Params`
 - `codex-rs/app-server-protocol/src/protocol/v2/user_verification.rs`
 - `codex-rs/app-server/src/external_agent_migration/protocol.rs`
 - `codex-rs/app-server/src/external_agent_migration/processor.rs`
+- `codex-rs/app-server/src/model_catalog.rs`
+- `codex-rs/app-server/src/request_processors/catalog_processor.rs`
 
 ## 相关
 

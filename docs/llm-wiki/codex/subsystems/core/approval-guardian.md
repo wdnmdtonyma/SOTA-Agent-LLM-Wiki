@@ -8,7 +8,7 @@ symbols: [GuardianApprovalRequest, GuardianAssessmentEvent, routes_approval_to_g
 related: [subsys.core.approval-policy, subsys.core.approval-guardian-v2, subsys.core.review-mode, subsys.core.instruction-assembly, subsys.core.tool-router]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Guardian V1 是 automatic approval reviewer：host 把具体 approval request 交给名为 `guardian` 的子 Codex 审查。routing 由 `codex_guardian_reviewer::routes_approval_policy_to_guardian` 再 export。session failure、parse failure 等按 fail-closed 处理，timeout 返回 `TimedOut`。同步 review policy / retry / approval request 类型 / parsed assessment 在 `ext/guardian-reviewer`；reviewer pool 与 child session 的 spawn 闭包在 `ext/guardian-v2/src/sync_reviewer/mod.rs`，host 侧 session 配置、复用与单次审查执行在 `core/src/guardian/review_session*.rs`。host 还允许扩展挂载 `AttachedReviewer`（权威同步审查）或 `ShadowReviewer`（旁路观察）。Luna 短路径见 [approval-guardian-v2](approval-guardian-v2.md)。[E: codex-rs/core/src/guardian/mod.rs:84][E: codex-rs/core/src/guardian/review.rs:93][E: codex-rs/core/src/guardian/decision.rs:48][E: codex-rs/core/src/guardian/review_session_setup.rs:443][E: codex-rs/core/src/guardian_review.rs:156][E: codex-rs/core/src/guardian_review.rs:127]

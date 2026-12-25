@@ -8,7 +8,7 @@ symbols: [HttpClient, HttpClientBuilder, HttpClientFactory, OutboundProxyPolicy,
 related: [subsys.providers.overview, subsys.providers.responses-api, subsys.providers.retry-errors, subsys.providers.auth-layer, subsys.platform.network-proxy, subsys.core.code-mode-runtime]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex-http-client` 不再只有一个默认 reqwest wrapper。应用先解析 `OutboundProxyPolicy`，固定目标可由 `HttpClientFactory` 构建 client；目标或 redirect 会变化的调用方必须走 `RouteAwareClientPool`，让每个 URL/hop 都按自己的 system/PAC/env route 选择或复用 transport client。
@@ -65,7 +65,7 @@ pool 在发送前解析当前 URL，按 resolved route 复用/新建 client；ro
 
 ## OpenAI file upload consumer
 
-MCP Apps 的 `openai/fileParams` 路径使用 session-owned、关闭 request logging 的 `RouteAwareClientPool`；该 pool 跨 turn 复用。默认保留 transport-default route 的 legacy custom-CA fallback;当 `RuntimeAgentInstances` 启用且 base URL 是 OpenAI API 时,改为带 sensitive-header protection 的 pool 且不挂该 fallback。[E: codex-rs/core/src/session/session.rs:1962][E: codex-rs/core/src/session/session.rs:2184][E: codex-rs/core/src/session/session.rs:2192][E: codex-rs/core/src/state/service.rs:70][E: codex-rs/core/src/session/session.rs:2176][E: codex-rs/core/src/session/session.rs:2181][E: codex-rs/core/src/mcp_openai_file.rs:32]
+MCP Apps 的 `openai/fileParams` 路径使用 session-owned、关闭 request logging 的 `RouteAwareClientPool`；该 pool 跨 turn 复用。默认保留 transport-default route 的 legacy custom-CA fallback;当 `RuntimeAgentInstances` 启用且 base URL 是 OpenAI API 时,改为带 sensitive-header protection 的 pool 且不挂该 fallback。[E: codex-rs/core/src/session/session.rs:1969][E: codex-rs/core/src/session/session.rs:2191][E: codex-rs/core/src/session/session.rs:2199][E: codex-rs/core/src/state/service.rs:70][E: codex-rs/core/src/session/session.rs:2183][E: codex-rs/core/src/session/session.rs:2188][E: codex-rs/core/src/mcp_openai_file.rs:32]
 
 `upload_openai_file` 是三阶段协议：先对 OpenAI `/files` 创建上传，再以 streaming body `PUT` 到服务端返回的 blob URL,最后轮询 `/files/{id}/uploaded` 完成 finalize。blob transport failure 只记录 host/request IDs/分类与耗时，向上错误会移除可能含凭据的完整 URL。[E: codex-rs/codex-api/src/files.rs:132][E: codex-rs/codex-api/src/files.rs:154][E: codex-rs/codex-api/src/files.rs:248][E: codex-rs/codex-api/src/files.rs:230][E: codex-rs/codex-api/src/files.rs:286][E: codex-rs/codex-api/src/files.rs:374]
 
@@ -83,7 +83,7 @@ legacy custom-CA fallback 不是 system-proxy route 的通用兜底：只有显�
 
 `Feature::SystemProxyFallback`（key `system_proxy_fallback`，Stable，默认开）只在 **未** `respect_system_proxy` 时给 factory `with_system_proxy_fallback()`。`allows_system_proxy_fallback()` 还要求 policy 是 `ReqwestDefault`；它只允许 bootstrap 可 replay 请求失败后经 system proxy 重试，不改变普通 HTTP 的 destination routing。[E: codex-rs/features/src/lib.rs:2034][E: codex-rs/core/src/config/mod.rs:2100][E: codex-rs/http-client/src/outbound_proxy.rs:310][E: codex-rs/http-client/src/outbound_proxy.rs:315][E: codex-rs/http-client/src/outbound_proxy.rs:316]
 
-delegated/local MCP HTTP 与部分 CLI MCP login 路径显式调用 `with_tls_backend_fallback()`，因此这些任意目标请求保留 rustls 协议协商回退，而不是只给固定 OpenAI endpoint 用。[E: codex-rs/codex-mcp/src/runtime.rs:1378][E: codex-rs/cli/src/mcp_cmd.rs:385]
+delegated/local MCP HTTP 与部分 CLI MCP login 路径显式调用 `with_tls_backend_fallback()`，因此这些任意目标请求保留 rustls 协议协商回退，而不是只给固定 OpenAI endpoint 用。[E: codex-rs/codex-mcp/src/runtime.rs:1379][E: codex-rs/cli/src/mcp_cmd.rs:385]
 
 ## 边界与不确定性
 

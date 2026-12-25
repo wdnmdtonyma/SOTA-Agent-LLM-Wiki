@@ -8,7 +8,7 @@ symbols: [ThreadStartedNotification, TurnStartedNotification, ItemStartedNotific
 related: [rpc.overview, rpc.thread-methods, rpc.turn-methods, rpc.notifications-system, rpc.server-requests, subsys.core.thread-queue]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > thread/turn/item server notifications 是 app-server 从服务器推给客户端的 thread lifecycle、turn lifecycle、hook、item streaming、reasoning 和 realtime 事件 catalog。
@@ -25,7 +25,7 @@ updated: c38deaad74
 
 `ServerNotification` 是 serde tag `method`、content `params` 的 tagged enum；默认命名是 camelCase，显式 wire method 在宏实例行给出。[E: codex-rs/app-server-protocol/src/protocol/common.rs:1948]
 
-本节点按 thread lifecycle、turn/item streaming、hook、realtime 与 raw-response completion 语义列出 **56** 个 notification。两个 `thread/environment/*` connectivity notifications 仍归入 system catalog。`thread/reverted` 是稳定 wire。全量 server notification 现为 **90**（本表 56 + system 34）。新增的是 `thread/readState/changed`、`thread/section/changed`、`thread/prediction/updated`、`thread/sample/textDelta` 与 `thread/search/partial`。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2176][E: codex-rs/app-server-protocol/src/protocol/common.rs:2184][E: codex-rs/app-server-protocol/src/protocol/common.rs:2188][E: codex-rs/app-server-protocol/src/protocol/common.rs:2204][E: codex-rs/app-server-protocol/src/protocol/common.rs:2230][E: codex-rs/app-server-protocol/src/protocol/common.rs:2181][E: codex-rs/app-server-protocol/src/protocol/common.rs:2185][E: codex-rs/app-server-protocol/src/protocol/common.rs:2197][E: codex-rs/app-server-protocol/src/protocol/common.rs:2199]
+本节点按 thread lifecycle、turn/item streaming、hook、realtime 与 raw-response completion 语义列出 **56** 个 notification。两个 `thread/environment/*` connectivity notifications 仍归入 system catalog。`thread/reverted` 是稳定 wire。全量 server notification 现为 **91**（本表 56 + system 35）。本表新增的是 `thread/readState/changed`、`thread/section/changed`、`thread/prediction/updated`、`thread/sample/textDelta` 与 `thread/search/partial`（第 6 个新增通知 `model/list/changed` 归入 `rpc.notifications-system`）。[E: codex-rs/app-server-protocol/src/protocol/common.rs:2176][E: codex-rs/app-server-protocol/src/protocol/common.rs:2184][E: codex-rs/app-server-protocol/src/protocol/common.rs:2188][E: codex-rs/app-server-protocol/src/protocol/common.rs:2204][E: codex-rs/app-server-protocol/src/protocol/common.rs:2230][E: codex-rs/app-server-protocol/src/protocol/common.rs:2181][E: codex-rs/app-server-protocol/src/protocol/common.rs:2185][E: codex-rs/app-server-protocol/src/protocol/common.rs:2197][E: codex-rs/app-server-protocol/src/protocol/common.rs:2199]
 
 ## Notification catalog
 
@@ -71,22 +71,22 @@ updated: c38deaad74
 | `FileChangeOutputDelta` | `item/fileChange/outputDelta` | `v2::FileChangeOutputDeltaNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2237] |
 | `FileChangePatchUpdated` | `item/fileChange/patchUpdated` | `v2::FileChangePatchUpdatedNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2238] |
 | `McpToolCallProgress` | `item/mcpToolCall/progress` | `v2::McpToolCallProgressNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2240] |
-| `ReasoningSummaryTextDelta` | `item/reasoning/summaryTextDelta` | `v2::ReasoningSummaryTextDeltaNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2253] |
-| `ReasoningSummaryPartAdded` | `item/reasoning/summaryPartAdded` | `v2::ReasoningSummaryPartAddedNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2254] |
-| `ReasoningTextDelta` | `item/reasoning/textDelta` | `v2::ReasoningTextDeltaNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2255] |
-| `ContextCompacted` | `thread/compacted` | `v2::ContextCompactedNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2257] |
-| `TurnModerationMetadata` | `turn/moderationMetadata` | `v2::TurnModerationMetadataNotification` | experimental: turn/moderationMetadata | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2263] |
-| `ThreadRealtimeStarted` | `thread/realtime/started` | `v2::ThreadRealtimeStartedNotification` | experimental: thread/realtime/started | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2272] |
-| `ThreadRealtimeItemAdded` | `thread/realtime/itemAdded` | `v2::ThreadRealtimeItemAddedNotification` | experimental: thread/realtime/itemAdded | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2274] |
-| `ThreadRealtimeItemStarted` | `thread/realtime/item/started` | `v2::ThreadRealtimeItemStartedNotification` | experimental: thread/realtime/item/started | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2276] |
-| `ThreadRealtimeItemTranscriptDelta` | `thread/realtime/item/transcript/delta` | `v2::ThreadRealtimeItemTranscriptDeltaNotification` | experimental: thread/realtime/item/transcript/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2278] |
-| `ThreadRealtimeItemCompleted` | `thread/realtime/item/completed` | `v2::ThreadRealtimeItemCompletedNotification` | experimental: thread/realtime/item/completed | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2280] |
-| `ThreadRealtimeTranscriptDelta` | `thread/realtime/transcript/delta` | `v2::ThreadRealtimeTranscriptDeltaNotification` | experimental: thread/realtime/transcript/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2282] |
-| `ThreadRealtimeTranscriptDone` | `thread/realtime/transcript/done` | `v2::ThreadRealtimeTranscriptDoneNotification` | experimental: thread/realtime/transcript/done | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2284] |
-| `ThreadRealtimeOutputAudioDelta` | `thread/realtime/outputAudio/delta` | `v2::ThreadRealtimeOutputAudioDeltaNotification` | experimental: thread/realtime/outputAudio/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2286] |
-| `ThreadRealtimeSdp` | `thread/realtime/sdp` | `v2::ThreadRealtimeSdpNotification` | experimental: thread/realtime/sdp | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2288] |
-| `ThreadRealtimeError` | `thread/realtime/error` | `v2::ThreadRealtimeErrorNotification` | experimental: thread/realtime/error | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2290] |
-| `ThreadRealtimeClosed` | `thread/realtime/closed` | `v2::ThreadRealtimeClosedNotification` | experimental: thread/realtime/closed | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2292] |
+| `ReasoningSummaryTextDelta` | `item/reasoning/summaryTextDelta` | `v2::ReasoningSummaryTextDeltaNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2254] |
+| `ReasoningSummaryPartAdded` | `item/reasoning/summaryPartAdded` | `v2::ReasoningSummaryPartAddedNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2255] |
+| `ReasoningTextDelta` | `item/reasoning/textDelta` | `v2::ReasoningTextDeltaNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2256] |
+| `ContextCompacted` | `thread/compacted` | `v2::ContextCompactedNotification` | stable | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2258] |
+| `TurnModerationMetadata` | `turn/moderationMetadata` | `v2::TurnModerationMetadataNotification` | experimental: turn/moderationMetadata | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2264] |
+| `ThreadRealtimeStarted` | `thread/realtime/started` | `v2::ThreadRealtimeStartedNotification` | experimental: thread/realtime/started | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2273] |
+| `ThreadRealtimeItemAdded` | `thread/realtime/itemAdded` | `v2::ThreadRealtimeItemAddedNotification` | experimental: thread/realtime/itemAdded | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2275] |
+| `ThreadRealtimeItemStarted` | `thread/realtime/item/started` | `v2::ThreadRealtimeItemStartedNotification` | experimental: thread/realtime/item/started | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2277] |
+| `ThreadRealtimeItemTranscriptDelta` | `thread/realtime/item/transcript/delta` | `v2::ThreadRealtimeItemTranscriptDeltaNotification` | experimental: thread/realtime/item/transcript/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2279] |
+| `ThreadRealtimeItemCompleted` | `thread/realtime/item/completed` | `v2::ThreadRealtimeItemCompletedNotification` | experimental: thread/realtime/item/completed | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2281] |
+| `ThreadRealtimeTranscriptDelta` | `thread/realtime/transcript/delta` | `v2::ThreadRealtimeTranscriptDeltaNotification` | experimental: thread/realtime/transcript/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2283] |
+| `ThreadRealtimeTranscriptDone` | `thread/realtime/transcript/done` | `v2::ThreadRealtimeTranscriptDoneNotification` | experimental: thread/realtime/transcript/done | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2285] |
+| `ThreadRealtimeOutputAudioDelta` | `thread/realtime/outputAudio/delta` | `v2::ThreadRealtimeOutputAudioDeltaNotification` | experimental: thread/realtime/outputAudio/delta | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2287] |
+| `ThreadRealtimeSdp` | `thread/realtime/sdp` | `v2::ThreadRealtimeSdpNotification` | experimental: thread/realtime/sdp | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2289] |
+| `ThreadRealtimeError` | `thread/realtime/error` | `v2::ThreadRealtimeErrorNotification` | experimental: thread/realtime/error | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2291] |
+| `ThreadRealtimeClosed` | `thread/realtime/closed` | `v2::ThreadRealtimeClosedNotification` | experimental: thread/realtime/closed | [E: codex-rs/app-server-protocol/src/protocol/common.rs:2293] |
 
 `thread/reverted` 只带 `thread_id`，在 paginated revert 成功并 reload 后发出。[E: codex-rs/app-server-protocol/src/protocol/v2/thread.rs:2556][E: codex-rs/app-server/src/request_processors/thread_processor.rs:786]
 

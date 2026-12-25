@@ -3,12 +3,12 @@ id: subsys.platform.telemetry-otel
 title: 遥测 / OTEL
 kind: subsystem
 tier: T2
-source: [codex-rs/otel/src/lib.rs, codex-rs/otel/src/config.rs, codex-rs/otel/src/provider.rs, codex-rs/otel/src/otlp.rs, codex-rs/otel/src/trace_context.rs, codex-rs/otel/src/metrics/config.rs, codex-rs/otel/src/metrics/client.rs, codex-rs/otel/src/metrics/names.rs, codex-rs/otel/src/events/session_telemetry.rs, codex-rs/ext/extension-api/src/capabilities/metrics.rs, codex-rs/core/src/session/extension_metrics.rs, codex-rs/otel-trace-websocket/src/lib.rs, codex-rs/code-mode-host/src/main.rs, codex-rs/otel/src/provider/exporters.rs, codex-rs/otel/src/headers_helper.rs]
+source: [codex-rs/otel/src/lib.rs, codex-rs/otel/src/config.rs, codex-rs/otel/src/provider.rs, codex-rs/otel/src/otlp.rs, codex-rs/otel/src/trace_context.rs, codex-rs/otel/src/metrics/config.rs, codex-rs/otel/src/metrics/client.rs, codex-rs/otel/src/metrics/names.rs, codex-rs/otel/src/events/session_telemetry.rs, codex-rs/ext/extension-api/src/capabilities/metrics.rs, codex-rs/core/src/session/extension_metrics.rs, codex-rs/core/src/session/mod.rs, codex-rs/otel-trace-websocket/src/lib.rs, codex-rs/code-mode-host/src/main.rs, codex-rs/otel/src/provider/exporters.rs, codex-rs/otel/src/headers_helper.rs]
 symbols: [OtelSettings, OtelExporter, OtelProvider, OtelHeadersHelper, BlockingHttpService, TelemetryAuthMode, MetricsConfig, MetricsClient, resolve_exporter, build_header_map, resolve_otlp_timeout, validate_tracestate_entries, validate_tracestate_member, TraceWebSocket]
 related: [subsys.platform.analytics, subsys.platform.diagnostics, spine.extension-system, config.storage-telemetry-misc]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex_otel` 是 Codex 的 OpenTelemetry provider crate：它导出 OTEL settings/exporter types、trace-context validators 和 `OtelProvider`，把 Statsig exporter 解析成 OTLP HTTP JSON 或在 debug build 中禁用，并按 settings 构造 logs/traces/metrics exporters。[E: codex-rs/otel/src/lib.rs:29][E: codex-rs/otel/src/lib.rs:32][E: codex-rs/otel/src/lib.rs:48][E: codex-rs/otel/src/lib.rs:63][E: codex-rs/otel/src/config.rs:16][E: codex-rs/otel/src/config.rs:23][E: codex-rs/otel/src/config.rs:27][E: codex-rs/otel/src/provider.rs:75][E: codex-rs/otel/src/provider.rs:211]
@@ -43,7 +43,7 @@ updated: c38deaad74
 
 Statsig metrics config 有一个排除列表(API call、conversation turn、exec-server client request、Responses API 时延、tool call 计数/时长、turn cost/token 等):client 仍先校验并构造 attributes,但在创建 instrument 前返回；显式 OTLP exporter 不套用该列表，不能概括成全局禁用。[E: codex-rs/otel/src/metrics/config.rs:27][E: codex-rs/otel/src/metrics/config.rs:28][E: codex-rs/otel/src/metrics/config.rs:36][E: codex-rs/otel/src/metrics/config.rs:39][E: codex-rs/otel/src/metrics/client.rs:170][E: codex-rs/otel/src/metrics/client.rs:172]
 
-Extension API 的 host-provided `ExtensionMetrics` capability 提供 counter、histogram 和带显式 buckets 的 histogram;core adapter 委托 `SessionTelemetry`。Session telemetry 先接收 extension tags,再追加 host metadata tags,使同名 session attribution 由 host 值覆盖；底层 metrics client 的 caller tags 又覆盖 exporter default tags,这两个 merge 层级不可混写。[E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:5][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:7][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:10][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:14][E: codex-rs/core/src/session/extension_metrics.rs:10][E: codex-rs/core/src/session/extension_metrics.rs:12][E: codex-rs/otel/src/events/session_telemetry.rs:600][E: codex-rs/otel/src/events/session_telemetry.rs:604][E: codex-rs/otel/src/events/session_telemetry.rs:605][E: codex-rs/otel/src/metrics/client.rs:321][E: codex-rs/otel/src/metrics/client.rs:330][E: codex-rs/otel/src/metrics/client.rs:334]
+Extension API 的 host-provided `ExtensionMetrics` capability 提供 counter、histogram 和带显式 buckets 的 histogram;core adapter 委托 `SessionTelemetry`。`MetricsClient::is_active()` 检查是否存在活跃 inner，`SessionTelemetry::metrics_enabled()` 据此供 core `capture_step_context_inner` 在无活跃 exporter 时省略 `ExtensionMetrics`。Session telemetry 先接收 extension tags,再追加 host metadata tags,使同名 session attribution 由 host 值覆盖；底层 metrics client 的 caller tags 又覆盖 exporter default tags,这两个 merge 层级不可混写。[E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:5][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:7][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:10][E: codex-rs/ext/extension-api/src/capabilities/metrics.rs:14][E: codex-rs/core/src/session/extension_metrics.rs:10][E: codex-rs/core/src/session/extension_metrics.rs:12][E: codex-rs/core/src/session/mod.rs:5195][E: codex-rs/otel/src/metrics/client.rs:495][E: codex-rs/otel/src/events/session_telemetry.rs:232][E: codex-rs/otel/src/events/session_telemetry.rs:605][E: codex-rs/otel/src/events/session_telemetry.rs:609][E: codex-rs/otel/src/events/session_telemetry.rs:610][E: codex-rs/otel/src/metrics/client.rs:321][E: codex-rs/otel/src/metrics/client.rs:330][E: codex-rs/otel/src/metrics/client.rs:334]
 
 logs 和 traces 各自构造 Resource;attributes 包含 service version 和 env,logs 在 host name 可用时加 `host.name`，显式 OTLP 目的地再合并 `resource_attributes`。[E: codex-rs/otel/src/provider.rs:452][E: codex-rs/otel/src/provider.rs:463][E: codex-rs/otel/src/provider.rs:470][E: codex-rs/otel/src/provider.rs:473][E: codex-rs/otel/src/provider.rs:478][E: codex-rs/otel/src/provider.rs:488] 启用时先校验 span attributes(仅 trace)、tracestate 与 resource attributes,之后才安装 process-global 状态。[E: codex-rs/otel/src/provider.rs:270][E: codex-rs/otel/src/provider.rs:272][E: codex-rs/otel/src/provider.rs:273]
 
@@ -84,6 +84,7 @@ Statsig 被解析成 OTLP HTTP JSON，而不是独立 transport，说明 Codex �
 - `codex-rs/otel/src/events/session_telemetry.rs`
 - `codex-rs/ext/extension-api/src/capabilities/metrics.rs`
 - `codex-rs/core/src/session/extension_metrics.rs`
+- `codex-rs/core/src/session/mod.rs`
 - `codex-rs/otel-trace-websocket/src/lib.rs`
 - `codex-rs/code-mode-host/src/main.rs`
 - `codex-rs/otel/src/provider/exporters.rs`

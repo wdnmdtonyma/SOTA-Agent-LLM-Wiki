@@ -8,7 +8,7 @@ symbols: [ToolOrchestrator]
 related: [spine.tool-call-anatomy, spine.trace-apply-patch, tool.exec-command, tool.shell-command, tool.write-stdin, subsys.core.unified-exec, subsys.exec-sandbox.overview, ref.protocol-event-lifecycle]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > shell exec flow 是当前命令执行面：`add_shell_tools` 只注册 `ExecCommandHandler`（UnifiedExec 开则加 `WriteStdinHandler`，关则 `ExecCommandHandler::one_shot`）。handler 解析参数、拦截 apply_patch、再经 `UnifiedExecProcessManager` → `ToolOrchestrator` → `UnifiedExecRuntime` 做 approval/sandbox 并 spawn。`shell_command` 不再注册 handler，只是 reserved name。[E: codex-rs/core/src/tools/spec_plan.rs:1571][E: codex-rs/core/src/tools/spec_plan.rs:1572][E: codex-rs/core/src/tools/spec_plan.rs:1578][E: codex-rs/core/src/tools/registry.rs:72][E: codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:234]

@@ -8,7 +8,7 @@ symbols: [AppEvent, HistoryLookupResponse, RateLimitRefreshOrigin, TranscriptExp
 related: [subsys.tui.architecture, subsys.tui.chatwidget, subsys.tui.keymap, subsys.app-server.session-management]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > TUI 事件系统的主要入口是内部 `AppEvent` channel、active thread event channel、terminal input stream，以及多个 backend 的 app-server event stream（`BackendSessions` 轮询）。`App::run` 的 `wait::select!` 位于 `app/startup.rs`。[E: codex-rs/tui/src/app/startup.rs:2034][E: codex-rs/tui/src/app/startup.rs:2098][E: codex-rs/tui/src/app/startup.rs:2233][E: codex-rs/tui/src/app/startup.rs:2258][E: codex-rs/tui/src/app/startup.rs:2264][E: codex-rs/tui/src/app/startup.rs:2299][E: codex-rs/tui/src/app/startup.rs:2312][E: codex-rs/tui/src/app/backend_sessions.rs:101][E: codex-rs/tui/src/app/backend_sessions.rs:106]

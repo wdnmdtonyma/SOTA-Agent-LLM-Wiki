@@ -8,7 +8,7 @@ symbols: [SlashCommand::New, SlashCommand::Rename, SlashCommand::Archive, SlashC
 related: [spine.sq-eq-architecture, spine.process-lifecycle, subsys.core.session-lifecycle, subsys.core.rollout-persistence, cli.subcommands]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 会话与线程 slash commands 是 `SlashCommand` enum 中负责新建、恢复、fork、worktree、归档、删除、压缩、目标、桌面接续、清屏、退出和定位 rollout 文件的 TUI built-in command 子集。当前 `SlashCommand` 共 **68** 个变体（enum 顺序不是字母序），没有 `Personality`。[E: codex-rs/tui/src/slash_command.rs:12][E: codex-rs/tui/src/slash_command.rs:92]

@@ -8,7 +8,7 @@ symbols: [RequestUserInputToolArgs, RequestUserInputHandler, normalize_request_u
 related: [spine.tool-call-anatomy, subsys.core.tool-system, subsys.core.collaboration-modes]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `message_user.request_user_input` 的模型输入只有 `questions`。`isBlocking` 与 deprecated `autoResolutionMs` 属于 core→client protocol event,不是 model-call schema:handler 按 collaboration mode 设置 blocking,并把 auto resolution 设为 `None`。不阻塞 turn 的异步提问走 `request_user_input_async`,异步消息走 `send_message_to_user_async`。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:28][E: codex-rs/core/src/tools/handlers/request_user_input.rs:78][E: codex-rs/core/src/tools/handlers/request_user_input.rs:79][E: codex-rs/core/src/tools/handlers/request_user_input.rs:80][E: codex-rs/core/src/tools/handlers/request_user_input_spec.rs:111]
@@ -42,9 +42,9 @@ Plan mode 设置 `is_blocking=true`,其他获准 mode 为 false;`auto_resolution
 
 protocol 保留 deprecated `autoResolutionMs` 字段;`RequestUserInputEvent` 缺少 `isBlocking` 时反序列化为 true,这不意味着模型可提交这两个字段。[E: codex-rs/protocol/src/request_user_input.rs:39][E: codex-rs/protocol/src/request_user_input.rs:41][E: codex-rs/protocol/src/request_user_input.rs:73][E: codex-rs/protocol/src/request_user_input.rs:75][E: codex-rs/protocol/src/request_user_input.rs:101]
 
-`Session::prompt_user` 注册 pending prompt、发出带 `reply_id` 的 `RequestUserInputEvent` 并等待回应;回应经 `answer_question` 唤醒 handler,handler 序列化为成功 JSON tool output,取消时返回 model error。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:84][E: codex-rs/core/src/tools/handlers/request_user_input.rs:85][E: codex-rs/core/src/tools/handlers/request_user_input.rs:93][E: codex-rs/core/src/session/mod.rs:4199][E: codex-rs/core/src/session/mod.rs:4219][E: codex-rs/core/src/session/mod.rs:4235][E: codex-rs/core/src/session/mod.rs:4236][E: codex-rs/core/src/session/mod.rs:4238][E: codex-rs/core/src/session/mod.rs:4253]
+`Session::prompt_user` 注册 pending prompt、发出带 `reply_id` 的 `RequestUserInputEvent` 并等待回应;回应经 `answer_question` 唤醒 handler,handler 序列化为成功 JSON tool output,取消时返回 model error。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:84][E: codex-rs/core/src/tools/handlers/request_user_input.rs:85][E: codex-rs/core/src/tools/handlers/request_user_input.rs:93][E: codex-rs/core/src/session/mod.rs:4219][E: codex-rs/core/src/session/mod.rs:4239][E: codex-rs/core/src/session/mod.rs:4255][E: codex-rs/core/src/session/mod.rs:4256][E: codex-rs/core/src/session/mod.rs:4258][E: codex-rs/core/src/session/mod.rs:4273]
 
-`Feature::GuardianApproval` 开启时 handler 传 `verify=true`,答案被整理成 `RetainedContextEvent::VerifiedAnswer` 写入 retained context。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:83][E: codex-rs/core/src/session/mod.rs:4217][E: codex-rs/core/src/session/mod.rs:4243][E: codex-rs/core/src/session/mod.rs:4244][E: codex-rs/core/src/session/retained_context.rs:55][E: codex-rs/core/src/session/retained_context.rs:89]
+`Feature::GuardianApproval` 开启时 handler 传 `verify=true`,答案被整理成 `RetainedContextEvent::VerifiedAnswer` 写入 retained context。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:83][E: codex-rs/core/src/session/mod.rs:4237][E: codex-rs/core/src/session/mod.rs:4263][E: codex-rs/core/src/session/mod.rs:4264][E: codex-rs/core/src/session/retained_context.rs:55][E: codex-rs/core/src/session/retained_context.rs:89]
 
 `CoreToolRuntime::is_builtin_control_tool()` 返回 `true`。[E: codex-rs/core/src/tools/handlers/request_user_input.rs:106][E: codex-rs/core/src/tools/handlers/request_user_input.rs:107]
 

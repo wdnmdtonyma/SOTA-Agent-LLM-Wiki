@@ -8,7 +8,7 @@ symbols: [append_tool_search_executor, create_tool_search_tool, ToolSearchHandle
 related: [tool.list-available-plugins-to-install, tool.request-plugin-install, tool.mcp-namespace-tools, tool.dynamic-tools, subsys.core.tool-system, subsys.mcp.connectors]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `tool_search` 是 Codex 的 deferred tool discovery runtime。finalizer 在模型支持 search tool、tool policy 允许 `tool_search` 且 registry 存在可搜索 Deferred runtime 时，追加一个 BM25-backed `ToolSearchHandler`，让模型按查询找到匹配的 deferred tools。[E: codex-rs/core/src/tools/spec_plan.rs:595][E: codex-rs/core/src/tools/spec_plan.rs:600][E: codex-rs/core/src/tools/spec_plan.rs:670][E: codex-rs/core/src/tools/spec_plan.rs:1224][E: codex-rs/core/src/tools/spec_plan.rs:1225][E: codex-rs/core/src/tools/handlers/tool_search.rs:49][E: codex-rs/core/src/tools/handlers/tool_search.rs:423]

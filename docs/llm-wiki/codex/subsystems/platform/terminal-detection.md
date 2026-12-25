@@ -8,7 +8,7 @@ symbols: [TerminalInfo, TerminalName, Multiplexer, TerminalBackend, StdoutColorL
 related: [cli.global-flags, subsys.tui.architecture]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex_terminal_detection` 从 process environment 推导 terminal name/version/TERM/multiplexer/backend,并把结果格式化为 sanitized User-Agent token,同时提供 stdout 色深判断。源码注释说明该 metadata 服务 OpenTelemetry user-agent logging 与 TUI terminal-specific configuration choices,且 detection 不从 PATH 执行 helper。[E: codex-rs/terminal-detection/src/lib.rs:279][E: codex-rs/terminal-detection/src/lib.rs:312]

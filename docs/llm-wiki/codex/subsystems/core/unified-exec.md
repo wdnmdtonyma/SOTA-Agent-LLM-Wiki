@@ -8,7 +8,7 @@ symbols: [UnifiedExecProcess, UnifiedExecProcessManager, UnifiedExecRuntime, Uni
 related: [subsys.core.tool-system, subsys.core.tool-router, subsys.core.approval-guardian, subsys.core.session-lifecycle, tool.exec-command, tool.write-stdin]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Unified Exec 是 Codex 当前唯一的命令执行面：`add_shell_tools` 只注册 `ExecCommandHandler`；`Feature::UnifiedExec` 开则加 `WriteStdinHandler`，关则 `ExecCommandHandler::one_shot`。`Feature::UnifiedExecTty`（key `unified_exec_tty`，默认 true）控制 schema 是否暴露 `tty` 以及 runtime 是否允许 PTY。handler 解析模型参数，`UnifiedExecProcessManager` 管进程生命周期，`UnifiedExecRuntime` 经 `ToolOrchestrator` 接入 approval/sandbox。已删除的 `ShellCommandHandler` / `ShellRuntime` 不再参与。[E: codex-rs/core/src/tools/spec_plan.rs:1571][E: codex-rs/core/src/tools/spec_plan.rs:1578][E: codex-rs/features/src/lib.rs:1427][E: codex-rs/core/src/unified_exec/process_manager.rs:488]
@@ -92,7 +92,7 @@ approval cache key 是 `UnifiedExecApprovalKey`：environment_id、executable、
 
 `start_streaming_output` 后台读取 process output，写入 transcript，并在 UTF-8 边界发送 `ExecCommandOutputDelta`。[E: codex-rs/core/src/unified_exec/async_watcher.rs:59]
 
-`SessionServices` 初始化 `UnifiedExecProcessManager::new(config.background_terminal_max_timeout)`；session shutdown 调用 `terminate_all_processes()`。[E: codex-rs/core/src/session/session.rs:2164][E: codex-rs/core/src/session/handlers.rs:580]
+`SessionServices` 初始化 `UnifiedExecProcessManager::new(config.background_terminal_max_timeout)`；session shutdown 调用 `terminate_all_processes()`。[E: codex-rs/core/src/session/session.rs:2171][E: codex-rs/core/src/session/handlers.rs:580]
 
 ## Sources
 

@@ -8,7 +8,7 @@ symbols: [ConfigProfile, ProfileTui, ProjectConfig, TrustLevel, resolve_profile_
 related: [subsys.config-auth.config-loading, config.approval-sandbox, config.model-provider, config.storage-telemetry-misc]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Current Codex profile handling is split: legacy `ConfigToml.profile`/`ConfigToml.profiles` still deserialize, but runtime config rejects `profile = "..."`; profile-v2 uses `--profile <name>` to load `<name>.config.toml` as an additional User config layer, while project trust still comes from `[projects]` entries and influences default approval/sandbox behavior。[E: codex-rs/config/src/config_toml.rs:378][E: codex-rs/core/src/config/mod.rs:2468][E: codex-rs/core/src/config/mod.rs:2440][E: codex-rs/config/src/config_toml.rs:637][E: codex-rs/core/src/config/mod.rs:4367]

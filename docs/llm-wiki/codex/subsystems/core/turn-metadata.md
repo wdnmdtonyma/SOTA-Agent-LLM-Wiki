@@ -8,7 +8,7 @@ symbols: [TurnMetadataState, CodexResponsesMetadata, TurnMetadataWorkspace, Exec
 related: [subsys.core.tool-system, subsys.core.context-manager, ref.data-model]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `TurnMetadataState` 是单 turn 的 Responses metadata source of truth：它携带 thread/turn lineage、sandbox tags、workspace enrichment、turn timing 与 caller extra metadata；`ExecutedToolCalls` 则把模型尝试执行的 direct/nested tool calls 以有界、warehouse-only metadata 附到对应 tool output 上。[E: codex-rs/core/src/turn_metadata.rs:178][E: codex-rs/core/src/turn_metadata.rs:182][E: codex-rs/core/src/turn_metadata.rs:186][E: codex-rs/core/src/turn_metadata.rs:188][E: codex-rs/core/src/tools/executed_tool_calls.rs:71][E: codex-rs/protocol/src/models.rs:1123]

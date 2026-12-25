@@ -8,7 +8,7 @@ symbols: [StateRuntime, RuntimeDbSpec, ThreadMetadata, ThreadMetadataBuilder, Th
 related: [subsys.core.rollout-persistence, subsys.core.thread-store, subsys.core.session-lifecycle, subsys.core.thread-queue, subsys.core.rollout-migration]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Codex 的 `RUNTIME_DBS` 有七个 SQLite path specs：metadata、logs、goals、memories、`memories_v2_1.sqlite`、queue，以及 rebuildable paginated history (`thread_history_1.sqlite`)。`StateRuntime::init` 打开 state/goals/memories/queue 与（尽力而为的）logs；memories v2 仅在文件已存在时于 init 末尾打开；thread-history DB 按需打开。另有一个不在 `RUNTIME_DBS` 里的 rollout image DB（`<codex_home>/rollout-images/images_1.sqlite`），跟随 Codex home 而非 SQLite home，懒打开且损坏时绝不重建。[E: codex-rs/state/src/sqlite.rs:159][E: codex-rs/state/src/sqlite.rs:134][E: codex-rs/state/src/runtime.rs:154][E: codex-rs/state/src/runtime.rs:165][E: codex-rs/state/src/runtime.rs:182][E: codex-rs/state/src/runtime.rs:193][E: codex-rs/state/src/runtime.rs:212][E: codex-rs/state/src/runtime.rs:296][E: codex-rs/state/src/runtime.rs:298][E: codex-rs/state/src/sqlite/rollout_images.rs:27][E: codex-rs/state/src/sqlite/rollout_images.rs:24][E: codex-rs/state/src/sqlite/rollout_images.rs:28]

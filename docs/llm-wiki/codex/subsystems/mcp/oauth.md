@@ -8,7 +8,7 @@ symbols: [StoredOAuthTokens, OAuthPersistor, ResolvedOAuthCredentialStore, resol
 related: [subsys.mcp.client, subsys.mcp.transports, subsys.config-auth.auth-flows, config.mcp-tools]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > MCP OAuth is the auth layer for streamable HTTP MCP servers: Codex classifies bearer/header/stored-token/discovery status, performs browser callback login, persists tokens to keyring/secrets/file depending on configuration, and refreshes/persists runtime OAuth credentials around RMCP operations.[E: codex-rs/rmcp-client/src/auth_status.rs:83][E: codex-rs/rmcp-client/src/perform_oauth_login.rs:121][E: codex-rs/rmcp-client/src/oauth.rs:141][E: codex-rs/rmcp-client/src/rmcp_client.rs:1744]

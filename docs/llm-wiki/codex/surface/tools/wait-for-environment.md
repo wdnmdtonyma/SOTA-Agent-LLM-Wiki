@@ -3,12 +3,12 @@ id: tool.wait-for-environment
 title: wait_for_environment 工具
 kind: tool
 tier: T1
-source: [codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/wait_for_environment.rs, codex-rs/core/src/environment_selection.rs, codex-rs/core/src/environment_selection/state.rs, codex-rs/features/src/lib.rs, codex-rs/tools/src/tool_executor.rs]
+source: [codex-rs/core/src/tools/spec_plan.rs, codex-rs/core/src/tools/handlers/wait_for_environment.rs, codex-rs/core/src/environment_selection.rs, codex-rs/core/src/environment_selection/state.rs, codex-rs/core/src/environment_selection/state/snapshot.rs, codex-rs/core/src/session/step_context.rs, codex-rs/features/src/lib.rs, codex-rs/tools/src/tool_executor.rs]
 symbols: [WaitForEnvironmentHandler, WaitForEnvironmentToolConfig, WaitForEnvironmentArgs, TurnEnvironmentState::wait_for_readiness, EnvironmentStatus, Feature::DeferredExecutor]
 related: [subsys.core.tool-system, subsys.core.tool-router, tool.exec-command, tool.write-stdin]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `wait_for_environment` 让模型等待一个已选中、仍在 `starting` 的 execution environment。它不会启动新环境；已 attach 时立即返回其状态，starting 时阻塞到启动完成，未选中或启动失败时返回可供模型继续处理的错误。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:21][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:147][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:153][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:155]
@@ -27,7 +27,7 @@ wire name 是 plain `wait_for_environment`，类型是 non-strict Function tool�
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---:|---|
-| `environment_id` | string | 是 | 处于 `starting` 的精确 environment 名称。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:41][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:121][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:121] |
+| `environment_id` | string | 是 | 处于 `starting` 的精确 environment 名称。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:41][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:121] |
 
 schema 禁止额外字段，且没有声明 output schema；runtime 成功输出仍是 JSON tool output。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:39][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:118][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:126][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:157]
 
@@ -41,8 +41,12 @@ host 可定制 tool description 和 `environment_id` description（ID-only conte
 
 1. handler 只接受 Function payload，解析并拒绝未知参数。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:137][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:138][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:145][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:39]
 2. 按模型可见名称在当前 step 的选中环境里查找 `selected_environment(id)`；找不到时返回 `environment ... is neither ready nor starting`。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:147][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:149][E: codex-rs/core/src/session/step_context.rs:97][E: codex-rs/core/src/session/step_context.rs:98]
-3. 命中后调用 `wait_for_readiness()`：`Starting` 状态 await 启动完成，其他状态直接返回当前 readiness；失败经截断后返回 `Environment ... failed to start`。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:153][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:155][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:168][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:170][E: codex-rs/core/src/environment_selection/state.rs:198][E: codex-rs/core/src/environment_selection/state.rs:199][E: codex-rs/core/src/environment_selection/state.rs:200][E: codex-rs/core/src/environment_selection/state.rs:203][E: codex-rs/core/src/environment_selection.rs:362]
-4. 成功输出为 `{"environment_id":"<id>","status":"<status>"}`，status 取 `ready`，已 attach 但连接异常时可为 `reconnecting` 或 `offline`。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:157][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:158][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:159][E: codex-rs/core/src/environment_selection/state.rs:50][E: codex-rs/core/src/environment_selection/state.rs:51][E: codex-rs/core/src/environment_selection/state.rs:52][E: codex-rs/core/src/environment_selection/state.rs:59][E: codex-rs/core/src/environment_selection/state.rs:61][E: codex-rs/core/src/environment_selection/state.rs:62]
+3. 命中后调用 `wait_for_readiness()`：`Starting` 状态 await 启动完成，其他状态直接返回当前 readiness；失败经截断后返回 `Environment ... failed to start`。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:153][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:155][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:168][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:170][E: codex-rs/core/src/environment_selection/state.rs:200][E: codex-rs/core/src/environment_selection/state.rs:201][E: codex-rs/core/src/environment_selection/state.rs:202][E: codex-rs/core/src/environment_selection/state.rs:205][E: codex-rs/core/src/environment_selection.rs:385]
+4. 成功输出为 `{"environment_id":"<id>","status":"<status>"}`，status 取 `ready`，已 attach 但连接异常时可为 `reconnecting` 或 `offline`。[E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:157][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:158][E: codex-rs/core/src/tools/handlers/wait_for_environment.rs:159][E: codex-rs/core/src/environment_selection/state.rs:51][E: codex-rs/core/src/environment_selection/state.rs:52][E: codex-rs/core/src/environment_selection/state.rs:53][E: codex-rs/core/src/environment_selection/state.rs:60][E: codex-rs/core/src/environment_selection/state.rs:62][E: codex-rs/core/src/environment_selection/state.rs:63]
+
+## Offline 远端环境保留
+
+`TurnEnvironmentState::from_resolution` 把失败的启动句柄保存在 `Lifecycle::Failed { selection, captured: Option<Arc<StartingTurnEnvironment>>, error }` 中，`DelegatedBinding { inherited_offline: bool }` 在 delegated binding 间传播该标记；当存在 `inherited_offline` 或失败的远端 captured handle 时，`TurnEnvironmentSnapshot::prepare_native_worker` 把 `Lifecycle::Failed` 条目的 `captured.inherited_offline` 置为 `true` 并输出完整目标列表（否则回退 `inheritable_requests()`），并在 `resume_without_eviction && state.inherited_offline()` 时通过 `resume_config(&selection, None)` 重写配置（无 owner 时校验失败），避免恢复时回退创建默认环境。该机制不改变 `wait_for_environment` 的 `wait_for_readiness()` 输出契约。[E: codex-rs/core/src/environment_selection.rs:235][E: codex-rs/core/src/environment_selection/state.rs:81][E: codex-rs/core/src/environment_selection/state.rs:85][E: codex-rs/core/src/environment_selection/state/snapshot.rs:392][E: codex-rs/core/src/environment_selection/state/snapshot.rs:407][E: codex-rs/core/src/environment_selection/state/snapshot.rs:415]
 
 ## Sources
 
@@ -51,6 +55,8 @@ host 可定制 tool description 和 `environment_id` description（ID-only conte
 - `codex-rs/core/src/environment_selection.rs`
 - `codex-rs/features/src/lib.rs`
 - `codex-rs/core/src/environment_selection/state.rs`
+- `codex-rs/core/src/environment_selection/state/snapshot.rs`
+- `codex-rs/core/src/session/step_context.rs`
 - `codex-rs/tools/src/tool_executor.rs`
 
 ## 相关

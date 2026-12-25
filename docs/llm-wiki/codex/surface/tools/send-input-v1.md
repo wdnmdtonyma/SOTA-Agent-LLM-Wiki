@@ -8,7 +8,7 @@ symbols: [create_send_input_tool_v1, SendInputHandler, multi_agents::send_input:
 related: [tool.spawn-agent-v1, tool.wait-agent-v1, tool.close-agent-v1]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `send_input` V1 是 `multi_agent_v1` namespace 下的消息投递工具；它按 thread id 寻址，支持 plain `message` 或 structured `items`，并可用 `interrupt` 先打断目标 agent。

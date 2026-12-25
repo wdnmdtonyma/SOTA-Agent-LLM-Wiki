@@ -8,7 +8,7 @@ symbols: [ToolSpec::WebSearch, WebSearchToolOptions, create_web_search_tool, hos
 related: [spine.extension-system, tool.tool-search, tool.image-generation, subsys.providers.responses-api, subsys.core.tool-system, subsys.config-auth.features-system]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `web_search` 是 Codex 发送给模型/provider 的 hosted Responses tool spec；当前源码把 hosted specs 保存在 registry 之外，并在构造 model-visible spec 列表时直接追加，而不是为 `web_search` 建本地 `ToolExecutor` runtime。[E: codex-rs/core/src/tools/spec_plan.rs:526][E: codex-rs/core/src/tools/spec_plan.rs:941][E: codex-rs/core/src/tools/spec_plan.rs:986]

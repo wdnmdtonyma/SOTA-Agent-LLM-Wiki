@@ -8,7 +8,7 @@ symbols: [config_override_args::try_parse_from]
 related: [subsys.cloud.cloud-task-api, subsys.cloud.cloud-config, subsys.platform.git-utils]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex cloud`(别名 `cloud-tasks`)与 `codex apply`(别名 `a`)已从 Codex CLI 移除。原 `cloud-tasks`、`cloud-tasks-client`、`cloud-tasks-mock-client` 三个 crate 及其 TUI 不再存在;当前剩下的行为是把这些退役命令名当作无法识别的子命令拒绝。[E: codex-rs/cli/src/config_override_args.rs:19][E: codex-rs/cli/src/config_override_args.rs:25]

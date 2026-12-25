@@ -8,7 +8,7 @@ symbols: [SlashCommand::Agents, SlashCommand::Dot, SlashCommand::MultiAgents, Sl
 related: [subsys.core.realtime-conversation, spine.trace-subagent, tool.spawn-agent-v2, config.ui-tui, config.agents-memory]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 实时、子代理与调试 slash commands 是 `SlashCommand` enum（当前 **68** 个变体）中负责 voice、agent command center、Dot conversation、side conversation、approval testing 和 memory debug hooks 的子集。[E: codex-rs/tui/src/slash_command.rs:12][E: codex-rs/tui/src/slash_command.rs:45][E: codex-rs/tui/src/slash_command.rs:48][E: codex-rs/tui/src/slash_command.rs:49][E: codex-rs/tui/src/slash_command.rs:92]

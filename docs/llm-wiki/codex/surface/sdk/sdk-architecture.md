@@ -8,7 +8,7 @@ symbols: []
 related: [sdk.ts-overview, sdk.ts-events-items, sdk.ts-structured-output, sdk.py-overview, sdk.py-inputs-errors, rpc.overview]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 两套 SDK 现在都建立在 `codex app-server --listen stdio://` 的 JSON-RPC 之上：TypeScript 每个 turn 起一个进程并把通知适配成 exec 风格的 `ThreadEvent`；Python `openai_codex` 持有长连接，用 reader thread 加 message router 分发消息。TS 旧的 `codex exec --experimental-json` 路径已移除。[E: sdk/typescript/src/cli.ts:31][E: sdk/typescript/src/cli.ts:93][E: sdk/typescript/src/cli.ts:94][E: sdk/typescript/src/cli.ts:95][E: sdk/typescript/src/appServer.ts:77][E: sdk/python/src/openai_codex/client.py:257][E: sdk/python/src/openai_codex/client.py:282]
@@ -42,7 +42,7 @@ Python typed helpers call app-server v2 methods directly: `thread_start` sends `
 
 `_start_turn` attaches the turn subscription at the `turn/start` request: `pending_turn` buffers events from that write, then `prepare_turn` binds the handle or default consumer. `Thread.turn()` / `AsyncThread.turn()` pass that subscription into the handle instead of subscribing after the fact.[E: sdk/python/src/openai_codex/client.py:678][E: sdk/python/src/openai_codex/client.py:680][E: sdk/python/src/openai_codex/_message_router.py:146][E: sdk/python/src/openai_codex/_message_router.py:159][E: sdk/python/src/openai_codex/api.py:707][E: sdk/python/src/openai_codex/api.py:857]
 
-Python 的 generated schema 还有一层手工 post-processing：`PlanType` 保留当前 known constants，同时以 `_missing_` 接受未来非空 string；这是 app-server runtime 与较旧 Python wheel 的版本偏斜防护。TypeScript SDK 不使用这套 Python generated enum。[E: sdk/python/scripts/update_sdk_artifacts.py:620][E: sdk/python/scripts/update_sdk_artifacts.py:747][E: sdk/python/src/openai_codex/generated/v2_all.py:3607][E: sdk/python/src/openai_codex/generated/v2_all.py:3633]
+Python 的 generated schema 还有一层手工 post-processing：`PlanType` 保留当前 known constants，同时以 `_missing_` 接受未来非空 string；这是 app-server runtime 与较旧 Python wheel 的版本偏斜防护。TypeScript SDK 不使用这套 Python generated enum。[E: sdk/python/scripts/update_sdk_artifacts.py:620][E: sdk/python/scripts/update_sdk_artifacts.py:747][E: sdk/python/src/openai_codex/generated/v2_all.py:3614][E: sdk/python/src/openai_codex/generated/v2_all.py:3640]
 
 `MessageRouter` is the split point for Python transport ordering: the reader thread classifies server requests, notifications, and responses; the router routes errors through `map_jsonrpc_error`, turn-scoped notifications to turn event cursors, login notifications to login queues, goal notifications to goal state, and everything else to the global queue.[E: sdk/python/src/openai_codex/client.py:862][E: sdk/python/src/openai_codex/client.py:867][E: sdk/python/src/openai_codex/client.py:874][E: sdk/python/src/openai_codex/client.py:878][E: sdk/python/src/openai_codex/_message_router.py:258][E: sdk/python/src/openai_codex/_message_router.py:276][E: sdk/python/src/openai_codex/_message_router.py:285][E: sdk/python/src/openai_codex/_message_router.py:316]
 

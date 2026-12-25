@@ -8,7 +8,7 @@ symbols: [create_spawn_agent_tool_v2, SpawnAgentHandlerV2, multi_agents_v2::spaw
 related: [spine.trace-subagent, subsys.core.tool-system, subsys.core.collaboration-modes]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `spawn_agent` V2 是 MultiAgentV2（V3 runtime 共用）协作工具集中创建子 agent 的 function tool；它用 `task_name` 生成 canonical task path。handler 只做参数解析和上报，子 agent 的准备与启动在 `core/src/thread_spawn.rs`；角色文件由 `codex-rs/agent-roles` 加载，spawn 时经 `apply_spawn_agent_role` 应用到 child config。

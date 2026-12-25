@@ -8,7 +8,7 @@ symbols: [TurnItem, UserMessageItem, FunctionCallOutputItem, AgentMessageItem, I
 related: [ref.protocol-event-streaming, ref.protocol-op, subsys.core.approval-guardian]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `items.rs` 定义 turn-item stream 的 `TurnItem` tagged union；`approvals.rs` 定义 approval、guardian assessment、network policy amendment、MCP elicitation 和 apply-patch approval 的交互 payload。[E: codex-rs/protocol/src/items.rs:61][E: codex-rs/protocol/src/approvals.rs:218][E: codex-rs/protocol/src/approvals.rs:287][E: codex-rs/protocol/src/approvals.rs:183][E: codex-rs/protocol/src/approvals.rs:428][E: codex-rs/protocol/src/approvals.rs:507]

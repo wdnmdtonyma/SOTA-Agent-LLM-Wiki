@@ -8,7 +8,7 @@ symbols: [typescript::Codex, typescript::Thread, Turn, RunResult, StreamedTurn, 
 related: [sdk.ts-events-items, sdk.ts-structured-output, sdk.sdk-architecture]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > TypeScript SDK 是 `Codex` / `Thread` 之下的一层 app-server 客户端：每个 turn 由 `CodexCli` 启动一个独立的 `codex app-server --listen stdio://` 进程，经 stdio 交换 JSON-RPC，再把通知适配成 `ThreadEvent` 流。旧的 `codex exec --experimental-json` 传输（`exec.ts` / `CodexExec`）已移除。[E: sdk/typescript/src/codex.ts:12][E: sdk/typescript/src/codex.ts:15][E: sdk/typescript/src/thread.ts:71][E: sdk/typescript/src/cli.ts:31][E: sdk/typescript/src/cli.ts:90][E: sdk/typescript/src/cli.ts:93][E: sdk/typescript/src/cli.ts:94][E: sdk/typescript/src/cli.ts:95][E: sdk/typescript/src/appServer.ts:77][E: sdk/typescript/src/appServer.ts:77]

@@ -8,7 +8,7 @@ symbols: [create_resume_agent_tool, ResumeAgentHandler, multi_agents::resume_age
 related: [tool.spawn-agent-v1, tool.close-agent-v1, tool.send-input-v1]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `resume_agent` V1 是 `multi_agent_v1` namespace 下的恢复工具；它按 agent id 尝试从 recorded rollout 重新加载当前 not-live/missing 的 agent，并返回恢复后的 status。
@@ -35,7 +35,7 @@ handler 读取目标 metadata,child depth 超过 `agent_max_depth` 时拒绝,再
 
 随后用 `build_agent_resume_config` 构造 config,调用 `local_agent_control.resume_agent`。该方法复用本 session 的已加载 thread;其他 session 的同 id thread 视为 not found;thread 不存在时才走 `resume_agent_tree_from_rollout`。[E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:92][E: codex-rs/core/src/tools/handlers/multi_agents/resume_agent.rs:101][E: codex-rs/core/src/agent/control/resume.rs:105][E: codex-rs/core/src/agent/control/resume.rs:113][E: codex-rs/core/src/agent/control/resume.rs:114][E: codex-rs/core/src/agent/control/resume.rs:115][E: codex-rs/core/src/agent/control/resume.rs:116]
 
-`resume_agent_tree_from_rollout` 先恢复目标 rollout;当前配置或恢复出的版本使用 V2 runtime 时直接返回,否则按 agent graph store 中 open 的 spawn edges 广度遍历恢复 descendants。[E: codex-rs/core/src/agent/control/spawn.rs:1106][E: codex-rs/core/src/agent/control/spawn.rs:1115][E: codex-rs/core/src/agent/control/spawn.rs:1124][E: codex-rs/core/src/agent/control/spawn.rs:1125][E: codex-rs/core/src/agent/control/spawn.rs:1140][E: codex-rs/core/src/agent/control/spawn.rs:1142]
+`resume_agent_tree_from_rollout` 先恢复目标 rollout;当前配置或恢复出的版本使用 V2 runtime 时直接返回,否则按 agent graph store 中 open 的 spawn edges 广度遍历恢复 descendants。[E: codex-rs/core/src/agent/control/spawn.rs:1139][E: codex-rs/core/src/agent/control/spawn.rs:1148][E: codex-rs/core/src/agent/control/spawn.rs:1157][E: codex-rs/core/src/agent/control/spawn.rs:1158][E: codex-rs/core/src/agent/control/spawn.rs:1173][E: codex-rs/core/src/agent/control/spawn.rs:1175]
 
 ## 输出
 

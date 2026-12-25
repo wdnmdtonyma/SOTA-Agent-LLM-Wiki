@@ -8,7 +8,7 @@ symbols: [run_windows_sandbox_capture, ResolvedWindowsSandboxPermissions, token_
 related: [subsys.exec-sandbox.overview, subsys.exec-sandbox.exec-server, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Windows sandbox 有两条可执行 backend：`WindowsRestrictedToken`（restricted token / ACL / 可选 private desktop / elevated runner）和 `SandboxType::WindowsMxc`（把 argv 包成 MXC helper）。TUI setup 走 app-server `WindowsSandboxSetupStart`，elevated provisioning 实现在 `setup_provisioning.rs`。[E: codex-rs/protocol/src/sandbox.rs:33][E: codex-rs/protocol/src/sandbox.rs:34][E: codex-rs/sandboxing/src/manager.rs:668][E: codex-rs/tui/src/app/platform_actions.rs:202][E: codex-rs/windows-sandbox-rs/src/lib.rs:197]

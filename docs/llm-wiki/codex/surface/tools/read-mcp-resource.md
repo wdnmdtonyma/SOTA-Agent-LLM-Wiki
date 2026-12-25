@@ -8,7 +8,7 @@ symbols: [create_read_mcp_resource_tool, ReadMcpResourceHandler, ReadResourceArg
 related: [tool.list-mcp-resources, tool.list-mcp-resource-templates, subsys.mcp.server, subsys.mcp.client]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `read_mcp_resource` 是本地工具,用给定 server 名和 resource URI 读取单个 MCP resource。[E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:139][E: codex-rs/core/src/tools/handlers/mcp_resource_spec.rs:141][E: codex-rs/core/src/tools/handlers/mcp_resource/read_mcp_resource.rs:118]

@@ -8,7 +8,7 @@ symbols: [create_followup_task_tool, FollowupTaskHandlerV2, multi_agents_v2::fol
 related: [tool.spawn-agent-v2, tool.send-message, tool.wait-agent-v2]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `followup_task` 是 MultiAgent V2 的 trigger-turn 消息工具：它给现有非 root agent 投递纯文本任务，并让目标 agent 处理该任务。V3 虽复用 V2 runtime，但不注册本工具。

@@ -8,7 +8,7 @@ symbols: [ThreadStartParams, ThreadStartResponse, ThreadResumeParams, ThreadFork
 related: [rpc.overview, rpc.turn-methods, rpc.notifications-thread, rpc.mcp-skills-plugin-methods, subsys.app-server.message-processor, subsys.core.session-lifecycle, subsys.core.thread-store, subsys.core.thread-queue]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > thread 方法是 app-server v2 管理 Codex thread 生命周期、订阅、目标、队列、设置、附件、历史读取和 thread-local 操作的 client request catalog。

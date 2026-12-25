@@ -8,7 +8,7 @@ symbols: [LinuxSandboxCommand, linux_sandbox::run_main, apply_seccomp_to_current
 related: [subsys.exec-sandbox.overview, subsys.exec-sandbox.arg0-dispatch, subsys.exec-sandbox.file-system, spine.shell-exec-flow]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Linux sandbox backend 接收序列化的 `PermissionProfile`，解析为 filesystem/network policy，用两阶段 bubblewrap helper 执行：outer stage 构造 mount/user/pid/ipc/network namespace，inner stage 安装 seccomp 后 fork 并 exec 用户命令。Landlock filesystem enforcement 已移除。[E: codex-rs/linux-sandbox/src/linux_run_main.rs:379][E: codex-rs/linux-sandbox/src/linux_run_main.rs:557][E: codex-rs/linux-sandbox/src/linux_run_main.rs:621][E: codex-rs/linux-sandbox/src/linux_run_main.rs:641][E: codex-rs/linux-sandbox/src/linux_run_main.rs:345]

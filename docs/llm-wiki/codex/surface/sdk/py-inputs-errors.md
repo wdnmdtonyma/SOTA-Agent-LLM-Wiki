@@ -8,7 +8,7 @@ symbols: [ParsedTurnResult, OutputParseError, TextInput, ImageInput, LocalImageI
 related: [sdk.py-overview, sdk.sdk-architecture, rpc.server-requests]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Python inputs/errors describes the `openai_codex` public input dataclasses (including run-level `ExternalMessage`), their conversion into app-server v2 `UserInput`-style JSON items, the SDK's typed JSON-RPC exception hierarchy, overload retry helper, and the `MessageRouter` that maps raw responses/errors/notifications from the single stdout reader thread.[E: sdk/python/src/openai_codex/_inputs.py:10][E: sdk/python/src/openai_codex/_inputs.py:48][E: sdk/python/src/openai_codex/_inputs.py:67][E: sdk/python/src/openai_codex/errors.py:6][E: sdk/python/src/openai_codex/errors.py:86][E: sdk/python/src/openai_codex/retry.py:12][E: sdk/python/src/openai_codex/_message_router.py:69][E: sdk/python/src/openai_codex/client.py:862]

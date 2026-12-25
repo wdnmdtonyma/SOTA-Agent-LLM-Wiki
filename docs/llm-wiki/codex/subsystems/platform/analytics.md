@@ -8,7 +8,7 @@ symbols: [AnalyticsEventsClient, AnalyticsEventsQueue, AnalyticsFact, CodeModeTo
 related: [subsys.platform.telemetry-otel, subsys.config-auth.auth-flows, subsys.core.code-mode-runtime, tool.code-mode-exec, tool.code-mode-wait, tool.image-generation, config.storage-telemetry-misc]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `codex_analytics` 是 Codex 的 product analytics 管道：runtime 记录 `AnalyticsFact`，`AnalyticsReducer` 把 facts 转成 `TrackEventRequest`，queue 在后台消费并发送 events；Codex-backend auth 可发送正常事件，API-key auth 只保留带 plugin identity 的子集，再用认证 headers POST 到 `<base_url>/codex/analytics-events/events`。[E: codex-rs/analytics/src/facts.rs:551][E: codex-rs/analytics/src/reducer.rs:223][E: codex-rs/analytics/src/client.rs:209][E: codex-rs/analytics/src/client.rs:1143][E: codex-rs/analytics/src/client.rs:1160][E: codex-rs/analytics/src/client.rs:189][E: codex-rs/analytics/src/events.rs:220]
@@ -66,7 +66,7 @@ Reducer 维护 call→response、child call→cell 与 cell→parent/response st
 
 ## Image preparation 与 interrupt attribution
 
-每个成功 decode 的 image preparation 会记录为 `ImagePreparationFact`（含 `ImagePreparationMetadata`）；session 在 durable history boundary 调用 `prepare_image_response_items`，再逐项 `track_image_preparation`。[E: codex-rs/analytics/src/facts.rs:166][E: codex-rs/analytics/src/facts.rs:180][E: codex-rs/core/src/session/mod.rs:4483][E: codex-rs/core/src/session/mod.rs:4753][E: codex-rs/core/src/session/mod.rs:4756]
+每个成功 decode 的 image preparation 会记录为 `ImagePreparationFact`（含 `ImagePreparationMetadata`）；session 在 durable history boundary 调用 `prepare_image_response_items`，再逐项 `track_image_preparation`。[E: codex-rs/analytics/src/facts.rs:166][E: codex-rs/analytics/src/facts.rs:180][E: codex-rs/core/src/session/mod.rs:4503][E: codex-rs/core/src/session/mod.rs:4773][E: codex-rs/core/src/session/mod.rs:4776]
 
 Turn event 因此携带 `image_preparations` 和首个成功 explicit interrupt 请求时间；app-server 在 notification fan-out 前按引用交给 analytics。[E: codex-rs/analytics/src/events.rs:1232][E: codex-rs/analytics/src/events.rs:1237][E: codex-rs/app-server/src/outgoing_message.rs:274][E: codex-rs/app-server/src/outgoing_message.rs:277][E: codex-rs/analytics/src/client.rs:1004]
 

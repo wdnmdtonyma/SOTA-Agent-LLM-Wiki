@@ -8,7 +8,7 @@ symbols: [SlashCommand::ElevateSandbox, SlashCommand::Memories, SlashCommand::St
 related: [config.approval-sandbox, config.ui-tui, config.storage-telemetry-misc, subsys.platform.telemetry-otel, subsys.core.unified-exec]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 配置与系统 slash commands 是 `SlashCommand` enum（当前 **68** 个变体）中负责 sandbox setup、memory settings、config panel、status/usage/debug views、daemon、remote control、retained warnings、title/statusline、logout、feedback 和 background terminal 的 TUI built-in command 子集。[E: codex-rs/tui/src/slash_command.rs:12][E: codex-rs/tui/src/slash_command.rs:23][E: codex-rs/tui/src/slash_command.rs:42][E: codex-rs/tui/src/slash_command.rs:59][E: codex-rs/tui/src/slash_command.rs:61]

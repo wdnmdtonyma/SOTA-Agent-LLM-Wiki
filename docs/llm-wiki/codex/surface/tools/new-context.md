@@ -8,7 +8,7 @@ symbols: [NewContextWindowHandler, create_new_context_window_tool, NEW_CONTEXT_W
 related: [tool.get-context-remaining, subsys.core.tool-system, subsys.core.context-manager]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `new_context` 是 token-budget 工具族的一员,用于请求开启新的 context window;tool description 声明不会清除、重置或影响 environment state,成功文本声明不会总结会话历史,且禁用 auto compaction 的 thread 会拒绝调用。[E: codex-rs/core/src/tools/handlers/new_context_window_spec.rs:13][E: codex-rs/core/src/tools/handlers/new_context_window.rs:14][E: codex-rs/core/src/tools/handlers/new_context_window.rs:45][E: codex-rs/core/src/tools/handlers/new_context_window.rs:47]

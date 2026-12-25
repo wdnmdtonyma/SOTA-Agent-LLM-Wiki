@@ -8,7 +8,7 @@ symbols: [SandboxManager, SandboxType, SandboxCommand, SandboxExecRequest, Sandb
 related: [spine.shell-exec-flow, tool.exec-command, tool.write-stdin]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > exec sandbox 是 Codex 在真正 spawn 进程前，把 permission profile、per-OS sandbox backend、managed network 和 argv wrapper 收敛成 `WrappedSandboxCommand`（内含 `SandboxExecRequest`）的转换层。[E: codex-rs/sandboxing/src/manager.rs:108][E: codex-rs/sandboxing/src/manager.rs:203][E: codex-rs/sandboxing/src/manager.rs:469][E: codex-rs/sandboxing/src/launch.rs:47]

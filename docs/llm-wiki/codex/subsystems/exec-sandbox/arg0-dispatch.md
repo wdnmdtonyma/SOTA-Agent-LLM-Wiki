@@ -8,7 +8,7 @@ symbols: [arg0_dispatch, arg0_dispatch_or_else, Arg0DispatchPaths, prepare_path_
 related: [spine.process-lifecycle, subsys.exec-sandbox.sandbox-linux, subsys.exec-sandbox.apply-patch-engine, subsys.exec-sandbox.shell-escalation]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > arg0 dispatch 是 Codex 单二进制多入口机制:同一个 executable 可以根据 argv0/argv1 伪装成 `apply_patch`、`codex-linux-sandbox`、Windows MXC helper、Unix exec helper、exec-server fs helper、Windows sandbox wrapper 或 core apply-patch helper。旧的 `codex-execve-wrapper` 入口已随 `shell-escalation` crate 一起删除。[E: codex-rs/arg0/src/lib.rs:71][E: codex-rs/arg0/src/lib.rs:109][E: codex-rs/arg0/src/lib.rs:110][E: codex-rs/arg0/src/lib.rs:115][E: codex-rs/arg0/src/lib.rs:119][E: codex-rs/arg0/src/lib.rs:122][E: codex-rs/arg0/src/lib.rs:126][E: codex-rs/arg0/src/lib.rs:129]

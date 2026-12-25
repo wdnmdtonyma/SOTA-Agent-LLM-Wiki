@@ -8,7 +8,7 @@ symbols: [Overlay, TranscriptOverlay, StaticOverlay, PagerView, PickerState, Pag
 related: [command.session-thread, command.code-review, subsys.tui.architecture, subsys.tui.bottom-pane, subsys.tui.event-system, subsys.tui.keymap, rpc.thread-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 当前 TUI 有两类弹层：alternate-screen pager `Overlay`（`Transcript` / `Static` / `Analytics`）用于 transcript/diff/analytics 等全屏查看；bottom-pane `BottomPaneView` 用于 composer 区域内的 modal/popup。resume/fork picker 是独立 screen loop，带 paginated listing 和 bounded transcript preview。TUI 仍没有 thread-section CRUD UI。[E: codex-rs/tui/src/pager_overlay.rs:45][E: codex-rs/tui/src/pager_overlay.rs:48][E: codex-rs/tui/src/bottom_pane/bottom_pane_view.rs:30]

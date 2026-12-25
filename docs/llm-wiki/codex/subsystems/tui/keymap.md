@@ -8,7 +8,7 @@ symbols: [TuiKeymap, RuntimeKeymap, KeymapContext, KeymapActionId, RuntimeChordK
 related: [config.ui-tui, command.model-mode, subsys.tui.architecture, subsys.tui.event-system, subsys.tui.bottom-pane, subsys.tui.overlays-dialogs]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > TUI keymap 子系统把 `[tui.keymap]` 的持久化配置解析成 context-aware runtime bindings；目标版本同时支持单键和最多两段的 chord，并让 `/keymap` picker 复用同一套解析、冲突校验与在线更新路径。composer、textarea、startup draft、notes overlay 都通过同一份 `RuntimeKeymap` 安装 editor bindings。[E: codex-rs/config/src/tui_keymap.rs:617][E: codex-rs/tui/src/keymap.rs:812][E: codex-rs/tui/src/bottom_pane/chat_composer.rs:1136][E: codex-rs/tui/src/bottom_pane/textarea.rs:271]

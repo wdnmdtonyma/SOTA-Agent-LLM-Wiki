@@ -8,7 +8,7 @@ symbols: [ExecCommandHandler, ExecCommandHandlerOptions, ExecCommandArgs, ExecCo
 related: [tool.write-stdin, tool.shell-command, subsys.core.unified-exec, subsys.core.tool-system, subsys.core.tool-router]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `exec_command` 是当前唯一注册的命令执行 handler：模型提交 `cmd`，handler 解析环境、工作目录、shell/login/TTY/权限字段，reserve process id 后交给 `UnifiedExecProcessManager`。UnifiedExec=on 时未结束的命令带 `session_id` 供 `write_stdin` 续写；UnifiedExec=off 时走 `ExecCommandHandler::one_shot`，跑到 completion 且不可 resume。`tty` 受 `Feature::UnifiedExecTty` 门控。[E: codex-rs/core/src/tools/handlers/shell_spec.rs:93][E: codex-rs/core/src/tools/spec_plan.rs:1571][E: codex-rs/core/src/tools/spec_plan.rs:1578][E: codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:138][E: codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:288][E: codex-rs/features/src/lib.rs:1425]

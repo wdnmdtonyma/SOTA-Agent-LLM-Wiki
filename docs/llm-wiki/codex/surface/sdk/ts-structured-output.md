@@ -8,7 +8,7 @@ symbols: [TurnOptions, appServerOptions]
 related: [sdk.ts-overview, sdk.ts-events-items, sdk.sdk-architecture]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > TypeScript structured output 是 per-turn `outputSchema`：SDK 只接受 plain JSON object，直接放进 app-server `turn/start` 的 `outputSchema` 参数；不再写临时文件，`outputSchemaFile.ts` 已删除。[E: sdk/typescript/src/turnOptions.ts:12][E: sdk/typescript/src/appServerOptions.ts:33][E: sdk/typescript/src/appServerOptions.ts:100]

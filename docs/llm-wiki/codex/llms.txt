@@ -2,7 +2,7 @@
 
 > OpenAI Codex 真实源码(`Best/codex/`,177-crate Rust workspace + TS/Py SDK)的 agent 可检索知识库。用法:grep 本文件或 `index.json` 里的 id/title/symbol → 打开节点路径读对应自包含 `.md`。证据分级 `[E]/[I]/[U]`,staleness 用 git SHA。机读清单见 `index.json`,规范见 `conventions.md`。
 >
-> **状态:185 个节点已按 `c38deaad74` 做增量更新；本轮核对以变更处为主，独立 L2 证伪只覆盖 30 页（见 `_UPDATE-SCOPE.md`）。** `grouped catalog` 节点逐实例覆盖该组(见每行/groups 的 count)。
+> **状态:185 个节点已按 `f8cc658d46` 做增量更新；本轮核对覆盖 22 个语义修改节点与 11 个行号平移抽检节点（共 33 页通过独立 L2 证伪与修正，见 `_UPDATE-SCOPE.md`）。** `grouped catalog` 节点逐实例覆盖该组(见每行/groups 的 count)。
 
 ## 怎么用
 - **agent**:grep id / title / 符号名 → 打开 path;每个节点自包含,不必跨页拼。
@@ -84,7 +84,7 @@
 
 > 工具系统机制(ToolSpec/CoreToolRuntime/registry/discovery/code-mode)见 `subsystems/core/tool-system.md`。
 
-## T1 — Surface / Slash 命令(按类目 catalog,6 节点,覆盖 59 命令)
+## T1 — Surface / Slash 命令(按类目 catalog,6 节点,覆盖 68 命令)
 - [会话与线程命令](surface/slash-commands/session-thread.md): /new /clear /resume /fork /worktree /compact /rename /rollout /quit /cd /pwd … — tui/src/slash_command.rs
 - [模型与模式命令](surface/slash-commands/model-mode.md): /model /fast /plan /collab /approvals /permissions /experimental /theme … — tui/src/slash_command.rs
 - [代码与评审命令](surface/slash-commands/code-review.md): /review /diff /copy /init — tui/src/slash_command.rs
@@ -108,7 +108,7 @@
 - [skills/plugins/features 设置](surface/config/skills-plugins-features.md): skills · plugins · marketplaces · features · suppress_unstable_features_warning — config/src/config_toml.rs
 - [存储/遥测/杂项设置](surface/config/storage-telemetry-misc.md): sqlite_home · log_dir · history · analytics · feedback · otel · ghost_snapshot · projects · windows · oss_provider · commit_attribution · instructions — config/src/config_toml.rs
 
-## T1 — Surface / App-Server 协议(集成面 catalog,9 节点,覆盖 300 个 RPC 实例：200 client requests + 90 notifications + 10 server requests)
+## T1 — Surface / App-Server 协议(集成面 catalog,9 节点,覆盖 301 个 RPC 实例：200 client requests + 91 notifications + 10 server requests)
 - [协议总览](surface/app-server/overview.md): JSON-RPC 2.0 · v1/v2 · ClientRequest/Response/ServerRequest/ServerNotification · 传输 — app-server-protocol/src/protocol/common.rs
 - [thread 方法](surface/app-server/thread-methods.md): thread/start|resume|fork|archive|list|read|revert|compact · thread/attachment/* · project/* · thread/timeline/list — app-server-protocol/src/protocol/v2.rs
 - [turn 方法](surface/app-server/turn-methods.md): turn/start|steer|interrupt · turn/settings/update — app-server-protocol/src/protocol/common.rs
@@ -116,7 +116,7 @@
 - [config/account/model 方法](surface/app-server/config-account-methods.md): config/* · account/* · account/bedrock/* · model/* · modelProvider/capabilities/read · userVerification/* · experimentalFeature/* — app-server-protocol/src/protocol/common.rs
 - [mcp/skills/plugin 方法](surface/app-server/mcp-skills-plugin-methods.md): mcpServer/* · mcpServer/event/stream/* · skills/* · plugin/* · plugin/reconcile · marketplace/* · device/key/* · memory/status — app-server-protocol/src/protocol/common.rs
 - [server notifications:thread/turn/item](surface/app-server/notifications-thread.md): thread/turn/item/hook/raw-response/realtime 流 56 个通知 — app-server-protocol/src/protocol/common.rs
-- [server notifications:account/mcp/fs/hook/realtime](surface/app-server/notifications-system.md): 其余 34 个通知 — app-server-protocol/src/protocol/common.rs
+- [server notifications:account/mcp/fs/hook/realtime](surface/app-server/notifications-system.md): 其余 35 个通知 — app-server-protocol/src/protocol/common.rs
 - [server→client requests](surface/app-server/server-requests.md): 审批/elicitation 等 10 个反向请求 — app-server-protocol/src/protocol/common.rs
 
 ## T1 — Surface / SDK(6 节点,TS + Python)

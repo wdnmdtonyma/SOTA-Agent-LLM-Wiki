@@ -8,7 +8,7 @@ symbols: [GhostSnapshotToml, GhostSnapshotConfig, Feature::GhostCommit, CodexErr
 related: [ref.protocol-items, ref.protocol-event-lifecycle, subsys.core.turn-engine, subsys.core.thread-store, rpc.thread-methods]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Ghost snapshot/undo 不是当前 runtime 子系统。旧 `ghost_snapshot` config 与 `undo` feature key 只为兼容保留；legacy rollout 的 `ghost_snapshot` item 反序列化为 `Other`。`Op::ThreadRollback` 已删除。磁盘安全的 paginated 撤销是 `thread/revert` / `ThreadStore::revert_thread`。错误枚举 `CodexErrorInfo::ThreadRollbackFailed` 仍在，只为反序列化旧 rollout，不是活 Op。[E: codex-rs/features/src/lib.rs:636][E: codex-rs/protocol/src/models.rs:4104][E: codex-rs/protocol/src/protocol.rs:703][E: codex-rs/protocol/src/protocol.rs:2143][E: codex-rs/app-server-protocol/src/protocol/common.rs:849]

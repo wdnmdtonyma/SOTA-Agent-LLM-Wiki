@@ -8,7 +8,7 @@ symbols: [ResponsesApiRequest, ResponseStream, StreamOptions, ReasoningSummaryDe
 related: [subsys.providers.overview, subsys.providers.http-client, subsys.providers.sse-streaming, subsys.providers.retry-errors, subsys.providers.auth-layer]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Responses API subsystem defines Codex 的 canonical streaming request/response shape，并把 `ResponsesApiRequest` 通过 `ResponsesClient` 编码后 POST 到 provider path `/responses`，再把 HTTP SSE stream 交给 `spawn_response_stream`。[E: codex-rs/codex-api/src/common.rs:419][E: codex-rs/codex-api/src/common.rs:201][E: codex-rs/codex-api/src/common.rs:576][E: codex-rs/codex-api/src/endpoint/responses.rs:65][E: codex-rs/codex-api/src/endpoint/responses.rs:100][E: codex-rs/codex-api/src/endpoint/responses.rs:181][E: codex-rs/codex-api/src/endpoint/responses.rs:198][E: codex-rs/codex-api/src/endpoint/responses.rs:194]

@@ -8,7 +8,7 @@ symbols: [Feature, Features, FeatureOverrides, FeatureConfigSource, FeaturesToml
 related: [subsys.config-auth.config-loading, subsys.config-auth.profiles, subsys.core.tool-system, subsys.core.rollout-budget, subsys.core.token-budget, config.skills-plugins-features]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Codex feature 系统集中定义 `Feature` enum、`FEATURES` registry、structured `FeaturesToml`、legacy aliases 和 runtime `Features` enabled set；`Features::from_sources` 从 defaults 开始应用 base/profile sources、runtime overrides，再做 dependency normalization。[E: codex-rs/features/src/lib.rs:108][E: codex-rs/features/src/lib.rs:720][E: codex-rs/features/src/lib.rs:729][E: codex-rs/features/src/lib.rs:734][E: codex-rs/features/src/lib.rs:962][E: codex-rs/features/src/lib.rs:1292]

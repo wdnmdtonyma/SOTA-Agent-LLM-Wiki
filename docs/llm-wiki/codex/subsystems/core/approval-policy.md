@@ -8,7 +8,7 @@ symbols: [ApprovalPreset, AskForApproval, PermissionProfile, PermissionProfileSn
 related: [subsys.core.approval-guardian, subsys.core.approval-guardian-v2, subsys.exec-sandbox.execpolicy-dsl, config.approval-sandbox, ref.protocol-items]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > Approval policy 是 Codex 把 preset、`AskForApproval`、permission profile、sandbox policy 和 execpolicy rules 折叠为命令运行要求的状态机。preset 携带 `active_permission_profile` 和 `permission_profile`，每个 environment 带 `PermissionProfileSnapshot`。exec cache 走 `UnifiedExecApprovalKey`。Guardian 审查走 `Op` 之外的 child session；用户审批仍经 `Session::request_approval`。[E: codex-rs/utils/approval-presets/src/lib.rs:10][E: codex-rs/protocol/src/permission_profile_snapshot.rs:49][E: codex-rs/core/src/tools/runtimes/unified_exec.rs:90]
@@ -64,7 +64,7 @@ updated: c38deaad74
 6. `Decision::Allow` 返回 `Skip`；只有每个 command segment 都显式匹配 allow policy 时才设置 `bypass_sandbox: true`。[E: codex-rs/core/src/exec_policy.rs:495][E: codex-rs/core/src/exec_policy.rs:498]
 7. unmatched command fallback **不再**有 known-safe 特例。dangerous command，以及缺少 managed-filesystem backend 的 Windows legacy case，会先进入更严格分支：`Never` 直接 forbidden，其余 approval policies prompt。[E: codex-rs/core/src/exec_policy.rs:857][E: codex-rs/core/src/exec_policy.rs:897]
 8. 对没有命中上述分支的 unmatched command：`Never` allow（靠 sandbox 保护）；`UnlessTrusted` 一律 prompt；`OnRequest` 和 `Granular` 在 unrestricted/external filesystem policy 下 allow，restricted sandbox 只有请求 sandbox override 时 prompt。[E: codex-rs/core/src/exec_policy.rs:913][E: codex-rs/core/src/exec_policy.rs:930][E: codex-rs/core/src/exec_policy.rs:938]
-9. 接受 execpolicy amendment 时，`append_amendment_and_update` 写入默认 policy file，并在内存 policy 中补一条 allow prefix rule。[E: codex-rs/core/src/session/mod.rs:3639]
+9. 接受 execpolicy amendment 时，`append_amendment_and_update` 写入默认 policy file，并在内存 policy 中补一条 allow prefix rule。[E: codex-rs/core/src/session/mod.rs:3659]
 10. network policy amendment 由 `persist_network_policy_amendment` 同时应用到运行中的 proxy 并落盘；实际放行决定取决于规则是否已被应用（`on_policy_applied` 回调），落盘结果只决定上报内容。失败时发 warning；若 allow 规则未生效则当前请求被拒绝，若已生效则仍按 `AllowForSession` 处理。[E: codex-rs/core/src/tools/network_approval.rs:1076][E: codex-rs/core/src/tools/network_approval.rs:1075][E: codex-rs/core/src/tools/network_approval.rs:1082][E: codex-rs/core/src/tools/network_approval.rs:1096]
 
 Tool runtime 请求审批时统一进入 `Session::request_approval()`。先跑 `check_approval_requirement`：需要人工批准（`NeedsHumanApproval`）但 policy 不允许 prompt、或 session 要求自动审查时直接 `Rejected`。若 `ApprovalAction::WriteStdin` 请求 sandbox override 且当前 policy 不允许 prompt，也直接拒绝。其余路径跑 permission-request hooks，再按需走用户或 Guardian reviewer。[E: codex-rs/core/src/tools/approvals.rs:587][E: codex-rs/core/src/tools/approvals.rs:549][E: codex-rs/core/src/tools/approvals.rs:603][E: codex-rs/core/src/tools/approvals.rs:628]

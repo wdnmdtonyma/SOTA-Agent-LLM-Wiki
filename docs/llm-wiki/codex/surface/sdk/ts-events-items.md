@@ -8,7 +8,7 @@ symbols: [ThreadEvent, ThreadStartedEvent, TurnCompletedEvent, typescript::ItemC
 related: [sdk.ts-overview, sdk.ts-structured-output]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > TypeScript SDK 的 events/items 是沿用 `codex exec` JSONL 形状的 public surface：SDK 现在从 app-server v2 通知出发，由 `AppServerEvents` 适配出这套事件。[E: sdk/typescript/src/events.ts:76][E: sdk/typescript/src/items.ts:223][E: sdk/typescript/src/appServerEvents.ts:44][E: sdk/typescript/src/appServerEvents.ts:56]

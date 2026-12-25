@@ -8,7 +8,7 @@ symbols: [RawResponseItemEvent, RawResponseCompletedEvent, ItemStartedEvent, Ite
 related: [spine.tool-call-anatomy, subsys.providers.sse-streaming, ref.protocol-event-lifecycle, ref.protocol-items]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > `Event` 是 agent 发回客户端的 queue entry,用 `id` 关联 submission,用 `msg: EventMsg` 承载 payload；`EventMsg` 是 `serde(tag = "type", rename_all = "snake_case")` 的 agent response event enum，当前共 88 个变体，本页收录其中 32 个 streaming 变体。[E: codex-rs/protocol/src/protocol.rs:1527][E: codex-rs/protocol/src/protocol.rs:1531][E: codex-rs/protocol/src/protocol.rs:1545][E: codex-rs/protocol/src/protocol.rs:1789]

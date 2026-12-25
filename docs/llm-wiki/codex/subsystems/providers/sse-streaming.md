@@ -8,7 +8,7 @@ symbols: [spawn_response_stream, CyberRefusal, parse_error_event, process_sse, p
 related: [subsys.providers.responses-api, subsys.providers.retry-errors, subsys.providers.http-client, subsys.core.rollout-budget]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > SSE streaming subsystem converts a `ByteStream` parsed as SSE via `eventsource()` into `ResponseEvent` values, pre-emits response headers such as model/rate limits/etag/reasoning flags, then parses each Responses stream event until `response.completed` or an error terminal condition。[E: codex-rs/codex-api/src/sse/responses.rs:49][E: codex-rs/codex-api/src/sse/responses.rs:55][E: codex-rs/codex-api/src/sse/responses.rs:56][E: codex-rs/codex-api/src/sse/responses.rs:57][E: codex-rs/codex-api/src/sse/responses.rs:62][E: codex-rs/codex-api/src/sse/responses.rs:85][E: codex-rs/codex-api/src/sse/responses.rs:88][E: codex-rs/codex-api/src/sse/responses.rs:91][E: codex-rs/codex-api/src/sse/responses.rs:94][E: codex-rs/codex-api/src/sse/responses.rs:99][E: codex-rs/codex-api/src/sse/responses.rs:562][E: codex-rs/codex-api/src/sse/responses.rs:618][E: codex-rs/codex-api/src/sse/responses.rs:701][E: codex-rs/codex-api/src/sse/responses.rs:709][E: codex-rs/codex-api/src/sse/responses.rs:798][E: codex-rs/codex-api/src/sse/responses.rs:803]

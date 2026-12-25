@@ -8,7 +8,7 @@ symbols: [codex_cloud_client::Client, ThreadActivation, ThreadListQuery, History
 related: [subsys.cloud.cloud-tasks, subsys.platform.git-utils]
 evidence: explicit
 status: verified
-updated: c38deaad74
+updated: f8cc658d46
 ---
 
 > 旧的 Cloud tasks API（`cloud-tasks` / `cloud-tasks-client` / `cloud-tasks-mock-client` crate、`CloudBackend` trait、`codex cloud` 子命令）已从源码树删除。现在对应的后端接口是 `codex-cloud-client`（`codex-rs/cloud-client`）：一个对 Codex Cloud ThreadService 走原生 gRPC（HTTP/2）的客户端，以 thread/turn 为单位，而不是 task/attempt。[E: codex-rs/cloud-client/src/lib.rs:120][E: codex-rs/cli/src/main.rs:341]
