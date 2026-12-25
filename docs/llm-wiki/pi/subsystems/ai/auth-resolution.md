@@ -18,7 +18,7 @@ related:
  - ref.ai.auth-types
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 > `subsys.ai.auth-resolution` 是 `pi-ai` 的 provider auth 决策层: 它把 provider 的 auth contract、credential store、`AuthContext` 和 request override 解析成可用于模型请求的 `AuthResult | undefined`；OAuth token 默认在剩余有效期不足五分钟时提前刷新。调用方 `signal` 只取消这次刷新的等锁；refresh 一开始就改用 15s timeout，刷新结果从 `modify` 回调返回。
@@ -78,7 +78,7 @@ updated: b9ab918c62
 
 `resolveProviderAuth()` 用 `operationSignal(overrides?.signal)` 得到 signal，再 `raceWithAbortSignal` 与内层解析竞速；已开始的 `oauth.refresh` 使用的是 timeout signal。[E: packages/ai/src/auth/resolve.ts:39] [E: packages/ai/src/auth/resolve.ts:40] [E: packages/ai/src/auth/resolve.ts:140]
 
-`packages/ai/test/models-runtime.test.ts` 在 provider `refresh` 回调里 abort 请求：`getAuth` 以 `AbortError` 拒绝，credential store 随后仍读到 `refresh: "new-refresh"`。[E: packages/ai/test/models-runtime.test.ts:781] [E: packages/ai/test/models-runtime.test.ts:798] [E: packages/ai/test/models-runtime.test.ts:806] [E: packages/ai/test/models-runtime.test.ts:808] 测试注释把同一次失败称为 `refresh_token_invalidated`。这个错误名不在 `refreshStoredOAuthCredential` 里。[I]
+`packages/ai/test/models-runtime.test.ts` 在 provider `refresh` 回调里 abort 请求：`getAuth` 以 `AbortError` 拒绝，credential store 随后仍读到 `refresh: "new-refresh"`。[E: packages/ai/test/models-runtime.test.ts:931] [E: packages/ai/test/models-runtime.test.ts:948] [E: packages/ai/test/models-runtime.test.ts:956] [E: packages/ai/test/models-runtime.test.ts:958] 测试注释把同一次失败称为 `refresh_token_invalidated`。这个错误名不在 `refreshStoredOAuthCredential` 里。[I]
 
 OAuth refresh 抛错会被包装成 `ModelsError("oauth", "OAuth refresh failed ...")`。`credentials.modify` 抛出的其它异常若是 `ModelsError` 会原样再抛；否则先 `signal.throwIfAborted()`，等锁被取消时 abort 直接抛出，其余情况才包成 `ModelsError("auth", "Credential store modify failed ...")`。[E: packages/ai/src/auth/resolve.ts:141] [E: packages/ai/src/auth/resolve.ts:142] [E: packages/ai/src/auth/resolve.ts:148] [E: packages/ai/src/auth/resolve.ts:149] [E: packages/ai/src/auth/resolve.ts:150]
 

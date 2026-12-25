@@ -10,22 +10,39 @@ source:
   - packages/codemode/src/index.ts
   - packages/codemode/src/types.ts
   - packages/codemode/src/source.ts
-  - packages/codemode/src/identifier.ts
+  - packages/codemode/src/names.ts
+  - packages/codemode/src/discovery.ts
+  - packages/codemode/src/ranking.ts
   - packages/codemode/src/declarations.ts
+  - packages/codemode/src/portable.ts
+  - packages/codemode/src/cloudflare.ts
   - packages/codemode/src/wasm.ts
+  - packages/codemode/src/runtime/execution.ts
   - packages/codemode/src/runtime/host.ts
+  - packages/codemode/src/runtime/inline.ts
+  - packages/codemode/src/runtime/remote.ts
+  - packages/codemode/src/runtime/vm.ts
   - packages/codemode/src/runtime/worker.ts
   - packages/codemode/src/runtime/prelude-source.ts
   - packages/codemode/src/runtime/protocol.ts
   - packages/codemode/test/sandbox.test.ts
   - packages/codemode/test/source.test.ts
-  - packages/codemode/test/declarations.test.ts
   - package.json
   - packages/coding-agent/package.json
 symbols:
   - CodemodeSandbox
+  - CodemodeSandboxBase
+  - InlineCodemodeSandbox
+  - RemoteCodemodeSandbox
+  - CodemodeSandboxDurableObject
+  - createInlineCodemodeSandbox
+  - serveCodemodeRemote
+  - startVm
   - CodemodeSandboxOptions
+  - CodemodeSandboxBaseOptions
   - CodemodeExecuteOptions
+  - CodemodeRunOptions
+  - CodemodeRun
   - CodemodeResult
   - CodemodeTool
   - CodemodeToolContext
@@ -41,13 +58,29 @@ symbols:
   - CODEMODE_OPTIONS_PREFIX
   - CODEMODE_SOURCE_GRAMMAR
   - toCodemodeIdentifier
+  - comparableName
+  - findToolNamed
+  - pendingNamespaceOf
+  - DISCOVERY_GLOBALS
+  - CODEMODE_DESCRIPTION
+  - discover
+  - codemodeSection
+  - namedNamespaces
+  - offeredToolsLine
+  - searchCatalog
+  - rankDocuments
   - MAX_OUTPUT_CHARS
   - MAX_OUTPUT_ITEMS
   - MAX_STORE_VALUE_CHARS
   - MAX_STORE_TOTAL_CHARS
+  - DEFAULT_INTERRUPT_BUDGET
+  - INLINE_MAX_STACK_SIZE
   - loadQuickJSWasm
   - renderDeclarations
   - renderToolSignature
+  - renderToolSample
+  - describeToolOutput
+  - resolveSchemaRef
   - schemaToType
 related:
   - spine.layered-architecture
@@ -56,118 +89,107 @@ related:
   - subsys.coding-agent.codemode
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `@earendil-works/pi-codemode`（**1.0.3**）在 worker 线程里用 QuickJS WASM 跑模型写的 JavaScript：脚本能用的能力只有注入的 `tools` / globals，以及 `ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load`、`console.*`。`CodemodeSandbox.execute()` 每次新建 worker + VM；嵌套 tool 的参数与结果只在 VM↔host JSON 通道里，不进入 `result.output`。本包 `dependencies` 只有 `quickjs-wasi`，没有其它 Pi workspace 包。
+> `@earendil-works/pi-codemode`（**1.11.0**）在 QuickJS WASM VM 中执行模型写的 JavaScript：脚本仅能使用注入的 `tools` / globals，以及 `ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load`、`console.*`。v1.11.0 抽离出共享宿主层 `runtime/execution.ts` 与共享 VM 驱动 `runtime/vm.ts`，提供三种沙箱：`CodemodeSandbox`（Node/Bun worker 线程）、`InlineCodemodeSandbox`（调用线程，`./portable`）与 `RemoteCodemodeSandbox`（远端 Durable Object / RPC，`./portable` + `./cloudflare`）。本包 `dependencies` 只有 `quickjs-wasi`，零其它 Pi workspace 依赖。[E: packages/codemode/package.json:2] [E: packages/codemode/package.json:3] [E: packages/codemode/package.json:79]
 
 ## 能回答的问题
 
-- `CodemodeSandbox.execute()` 如何起 worker、跑 QuickJS、处理超时 / abort / `close()`？
-- 脚本里的 `tools`、`ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load` 各做什么，输出与 store 上限是多少？
-- 第一行 `// @options:` 由谁解析？sandbox 会不会执行 `timeout_ms` / `max_output_tokens`？
-- `toCodemodeIdentifier()` 怎样把 `my-tool` 变成 `my_tool`，`ALL_TOOLS` 列出的是哪个名字？
-- 嵌套 `tools.*` 调用为什么默认不进 LLM context？
-- 本包为何能单独使用，和 coding-agent 内置 `codemode` 扩展的边界在哪？
+- `CodemodeSandbox`、`InlineCodemodeSandbox`、`RemoteCodemodeSandbox` 怎样共享 `runtime/execution.ts` 与 `runtime/vm.ts`？
+- `names.ts`、`discovery.ts`、`ranking.ts`、`portable.ts`、`cloudflare.ts` 各自负责什么？原标识符转换逻辑迁到了哪里？
+- 脚本里的 `tools`、`ALL_TOOLS`、`text`、`image`、`exit`、`store`、`load`、`console.*` 以及 `pendingNamespaces` 行为是什么？
+- `acquireWorker` / `onWorkerStarted` 怎样协助宿主做 worker 准入与生命周期追踪？
+- `renderDeclarations()` / `schemaToType()` 如何输出 JSON Schema 约束 `@` 标签并展开本地 `$ref`（含 MCP `CallToolResult`）？
+- `sandbox.start()` 的确定性回放模式固定了哪些环境来源？
 
 ## 职责边界
 
-`@earendil-works/pi-codemode` 的 description 是 sandboxed JavaScript，唯一 capability 是调用注入的 tools。[E: packages/codemode/package.json:2] [E: packages/codemode/package.json:3] [E: packages/codemode/package.json:4]
-
-npm `exports` 拆成四个入口：
+`@earendil-works/pi-codemode` 描述为 sandboxed JavaScript，唯一能力是调用注入的 tools。[E: packages/codemode/package.json:2] [E: packages/codemode/package.json:4] npm `exports` 现包含 **8** 个子路径：[E: packages/codemode/package.json:8]
 
 | subpath | 源 | 角色 |
 |---|---|---|
-| `.` | `src/index.ts` | `CodemodeSandbox`、limits、types、`loadQuickJSWasm` |
-| `./declarations` | `src/declarations.ts` | `renderDeclarations()` 等模型侧 TypeScript 声明 |
+| `.` | `src/index.ts` | `CodemodeSandbox`、`CodemodeSandboxBase`、`InlineCodemodeSandbox`、`RemoteCodemodeSandbox`、`names`/`declarations`/`source`/limits/`loadQuickJSWasm` |
+| `./declarations` | `src/declarations.ts` | `renderDeclarations()`、`renderToolSample()`、`describeToolOutput()`、`resolveSchemaRef()`、`schemaToType()` |
+| `./names` | `src/names.ts` | `toCodemodeIdentifier()`、`comparableName()`、`findToolNamed()`、`pendingNamespaceOf()`（取代已移除的旧标识符模块） |
+| `./discovery` | `src/discovery.ts` | `DISCOVERY_GLOBALS`、`CODEMODE_DESCRIPTION`、`discover()`、`codemodeSection()`、`namedNamespaces()`、`offeredToolsLine()`、`searchCatalog()` |
 | `./source` | `src/source.ts` | `parseCodemodeSource()` / `CODEMODE_SOURCE_GRAMMAR`，不拉 WASM |
-| `./worker` | `src/runtime/worker.ts` | worker 入口；import 即启动 |
+| `./portable` | `src/portable.ts` | 零 `node:*` 依赖入口：`InlineCodemodeSandbox`、`RemoteCodemodeSandbox`、`serveCodemodeRemote`、`CodemodeSandboxBase` |
+| `./cloudflare` | `src/cloudflare.ts` | Wrangler `CompiledWasm` 入口：`CodemodeSandboxDurableObject`、`createInlineCodemodeSandbox`、`cloudflareQuickJSWasm` |
+| `./worker` | `src/runtime/worker.ts` | Node/Bun worker 入口；import 即启动 |
 
-[E: packages/codemode/package.json:9] [E: packages/codemode/package.json:14] [E: packages/codemode/package.json:19] [E: packages/codemode/package.json:24] [E: packages/codemode/src/index.ts:13]
+[E: packages/codemode/package.json:9] [E: packages/codemode/package.json:14] [E: packages/codemode/package.json:19] [E: packages/codemode/package.json:24] [E: packages/codemode/package.json:29] [E: packages/codemode/package.json:34] [E: packages/codemode/package.json:39] [E: packages/codemode/package.json:44]
 
-`dependencies` 只有 `quickjs-wasi@3.6.2`。没有 `@earendil-works/*`。[E: packages/codemode/package.json:58] [E: packages/codemode/README.md:5] 根 build 把本包插在 `telemetry` 与 `mcp` 之间。[E: package.json:15] coding-agent 依赖 `@earendil-works/pi-codemode` `^1.0.3`，产品工具与 settings 不在本节点。[E: packages/coding-agent/package.json:53]
+`dependencies` 只有 `quickjs-wasi` `3.6.2`，无 `@earendil-works/*`。[E: packages/codemode/package.json:79] [E: packages/codemode/package.json:80] 根 build 把本包排在 `tui` 与 `mcp` 之间。[E: package.json:14] coding-agent 依赖 `@earendil-works/pi-codemode` 并提供产品工具、settings 与 worker 池，详见 [subsys.coding-agent.codemode](../coding-agent/codemode.md)。
 
-本包不解析 `// @options:`、不把结果写成 provider 消息、不实现 `searchTools`。`CodemodeSandbox.execute(code)` 把 `code` 当 async function body；options 行是调用方用 `parseCodemodeSource()` 剥掉之后再传入的事。[E: packages/codemode/src/runtime/host.ts:339] [E: packages/codemode/src/source.ts:100]
+本包不解析 `// @options:` 后自动改 `timeoutMs`，也不把结果写成 provider 消息。[E: packages/codemode/src/source.ts:101] [E: packages/codemode/src/runtime/execution.ts:461]
 
 ## 关键文件
 
-- `packages/codemode/src/runtime/host.ts`：`CodemodeSandbox`、每轮 `Execution`、tool 调度、超时 / abort / `terminate()`。[E: packages/codemode/src/runtime/host.ts:285] [E: packages/codemode/src/runtime/host.ts:339]
-- `packages/codemode/src/runtime/worker.ts`：`QuickJS.create()`、prelude、把 `code` 编成 `codemode.js`。[E: packages/codemode/src/runtime/worker.ts:54] [E: packages/codemode/src/runtime/worker.ts:146]
-- `packages/codemode/src/runtime/prelude-source.ts`：VM 内 `PRELUDE_SOURCE`；limits 常量从这里 export。[E: packages/codemode/src/runtime/prelude-source.ts:28] [E: packages/codemode/src/runtime/prelude-source.ts:36] [E: packages/codemode/src/runtime/prelude-source.ts:42]
-- `packages/codemode/src/runtime/protocol.ts`：host↔worker 消息；参数 / 结果 / 返回值都是 JSON 字符串。[E: packages/codemode/src/runtime/protocol.ts:31] [E: packages/codemode/src/runtime/protocol.ts:41]
-- `packages/codemode/src/source.ts`：`parseCodemodeSource()`、`CODEMODE_OPTIONS_PREFIX`、`CODEMODE_SOURCE_GRAMMAR`。[E: packages/codemode/src/source.ts:11] [E: packages/codemode/src/source.ts:100]
-- `packages/codemode/src/identifier.ts`：`toCodemodeIdentifier()`。[E: packages/codemode/src/identifier.ts:5]
-- `packages/codemode/src/wasm.ts`：`loadQuickJSWasm()`，按 path 缓存 `WebAssembly.compile`。[E: packages/codemode/src/wasm.ts:21]
-- `packages/codemode/src/declarations.ts`：`renderDeclarations()` / `schemaToType()`；schema 只生成声明。[E: packages/codemode/src/declarations.ts:105] [E: packages/codemode/README.md:113]
+- `packages/codemode/src/runtime/execution.ts`：`CodemodeSandboxBase`、每轮 `Execution`、tool/pending 调度、确定性 `start()`、超时 / abort / `close()`。[E: packages/codemode/src/runtime/execution.ts:193] [E: packages/codemode/src/runtime/execution.ts:476] [E: packages/codemode/src/runtime/execution.ts:517] [E: packages/codemode/src/runtime/execution.ts:547]
+- `packages/codemode/src/runtime/vm.ts`：`startVm()` 统一驱动 QuickJS 实例、WASI 丢输出 / 确定性时钟与 PRNG、逐批 promise job 中断检查与 prelude/script 求值。[E: packages/codemode/src/runtime/vm.ts:160]
+- `packages/codemode/src/runtime/host.ts`：`CodemodeSandbox` + `workerLauncher()`，处理 `wasm` 加载、`acquireWorker`、`onWorkerStarted`、中断标志与 `worker.terminate()` + `unref()`。[E: packages/codemode/src/runtime/host.ts:20] [E: packages/codemode/src/runtime/host.ts:84]
+- `packages/codemode/src/runtime/inline.ts`：`InlineCodemodeSandbox` + `inlineLauncher()`，引入 `DEFAULT_INTERRUPT_BUDGET = 100_000` 与 `INLINE_MAX_STACK_SIZE = 256 * 1024`。[E: packages/codemode/src/runtime/inline.ts:39] [E: packages/codemode/src/runtime/inline.ts:42] [E: packages/codemode/src/runtime/inline.ts:122]
+- `packages/codemode/src/runtime/remote.ts`：`RemoteCodemodeSandbox` + `serveCodemodeRemote()`，经 `exchange` RPC 回调运行工具，批量缓冲输出（`FLUSH_ITEMS = 1_000`、`FLUSH_CHARS = 1 << 20`）。[E: packages/codemode/src/runtime/remote.ts:88] [E: packages/codemode/src/runtime/remote.ts:104] [E: packages/codemode/src/runtime/remote.ts:273]
+- `packages/codemode/src/runtime/worker.ts`：worker 入口，读取 `workerData` 并调 `startVm()`。[E: packages/codemode/src/runtime/worker.ts:21]
+- `packages/codemode/src/runtime/prelude-source.ts`：VM 内 `PRELUDE_SOURCE`、built-in lockdown、输出与 store 上限常量。[E: packages/codemode/src/runtime/prelude-source.ts:42] [E: packages/codemode/src/runtime/prelude-source.ts:50] [E: packages/codemode/src/runtime/prelude-source.ts:56]
+- `packages/codemode/src/runtime/protocol.ts`：`VmStartData`、`WorkerData`、`WorkerToHostMessage`、`HostToWorkerMessage`。[E: packages/codemode/src/runtime/protocol.ts:14] [E: packages/codemode/src/runtime/protocol.ts:32] [E: packages/codemode/src/runtime/protocol.ts:45] [E: packages/codemode/src/runtime/protocol.ts:62]
+- `packages/codemode/src/names.ts`：`toCodemodeIdentifier()`、`comparableName()`、`findToolNamed()`、`pendingNamespaceOf()`。[E: packages/codemode/src/names.ts:7] [E: packages/codemode/src/names.ts:21] [E: packages/codemode/src/names.ts:26] [E: packages/codemode/src/names.ts:38]
+- `packages/codemode/src/discovery.ts` 与 `src/ranking.ts`：`api()` / `searchTools()` / `describeTool()` / `describeNamespace()`、`codemodeSection()`、`offeredToolsLine()` 及带 Unicode 分词的 Okapi BM25。[E: packages/codemode/src/discovery.ts:42] [E: packages/codemode/src/discovery.ts:94] [E: packages/codemode/src/ranking.ts:32]
+- `packages/codemode/src/cloudflare.ts`：`CodemodeSandboxDurableObject`（默认 `maxMemoryLimitBytes = 32 MiB`、`maxInterruptBudget = DEFAULT_INTERRUPT_BUDGET`）与 `createInlineCodemodeSandbox()`。[E: packages/codemode/src/cloudflare.ts:32] [E: packages/codemode/src/cloudflare.ts:38] [E: packages/codemode/src/cloudflare.ts:61]
+- `packages/codemode/src/declarations.ts`：`renderDeclarations()`、`describeToolOutput()`、`resolveSchemaRef()`、`schemaToType()` 与约束 `@` 标签。[E: packages/codemode/src/declarations.ts:14] [E: packages/codemode/src/declarations.ts:45] [E: packages/codemode/src/declarations.ts:111] [E: packages/codemode/src/declarations.ts:212]
+- `packages/codemode/src/source.ts`、`src/wasm.ts`：`parseCodemodeSource()`、`CODEMODE_SOURCE_GRAMMAR`、`loadQuickJSWasm()`。[E: packages/codemode/src/source.ts:22] [E: packages/codemode/src/source.ts:101] [E: packages/codemode/src/wasm.ts:21]
 
 ## 数据模型
 
-### `CodemodeSandbox` / `CodemodeSandboxOptions`
+### 沙箱选项与 worker 准入
 
-构造时登记 `tools` 与 `globals`，保存默认 `timeoutMs`（`DEFAULT_TIMEOUT_MS = 300_000`）、可选 `memoryLimitBytes`、`wasm`、`workerUrl`。[E: packages/codemode/src/runtime/host.ts:22] [E: packages/codemode/src/runtime/host.ts:296] [E: packages/codemode/src/runtime/host.ts:339]
+`CodemodeSandboxBaseOptions` 提供 `tools`、`globals`、`timeoutMs`（默认 `DEFAULT_TIMEOUT_MS = 300_000`；非有限值不设 timer）与 `memoryLimitBytes`。[E: packages/codemode/src/runtime/execution.ts:49] [E: packages/codemode/src/runtime/execution.ts:217] [E: packages/codemode/src/types.ts:112]
 
-`globals` 名必须是 identifier 或恰好一段 `ns.member`；首段不得落在保留名 `tools` / `ALL_TOOLS` / `console` / `text` / `image` / `exit` / `globalThis` / `store` / `load`。[E: packages/codemode/src/runtime/host.ts:24] [E: packages/codemode/src/runtime/host.ts:304] `spread: true` 时 host 把调用参数数组交给 `execute`，而不是第一个参数。[E: packages/codemode/src/types.ts:29] [E: packages/codemode/test/sandbox.test.ts:450]
+`globals` 名必须是 identifier 或恰好一段 `ns.member`；首段不得落在保留名 `tools` / `ALL_TOOLS` / `console` / `text` / `image` / `exit` / `globalThis` / `store` / `load`。[E: packages/codemode/src/runtime/execution.ts:51] [E: packages/codemode/src/runtime/execution.ts:152] `spread: true` 时 host 将全部参数数组传入 `execute`。[E: packages/codemode/src/types.ts:29] [E: packages/codemode/test/sandbox.test.ts:669]
 
-`timeoutMs: Infinity`（或任何非 finite 数）不设 timer，执行一直等到脚本 settle 或 `signal` / `close()`。[E: packages/codemode/src/runtime/host.ts:108] [E: packages/codemode/test/sandbox.test.ts:516]
+`CodemodeSandboxOptions` 新增两个 worker 生命周期钩子：[E: packages/codemode/src/types.ts:135]
+- `acquireWorker?(): () => void`：在 WASM 加载完成后、创建 `new Worker(...)` 前同步预留槽位；抛错则拒启 worker，返回的 release 在 worker 真实 `exit`（或构造失败）时调用一次，而不是脚本结果 settle 时。[E: packages/codemode/src/runtime/host.ts:30] [E: packages/codemode/src/runtime/host.ts:38]
+- `onWorkerStarted?(exited: Promise<void>): void`：每次启动 worker 回调一次，`exited` 在 worker 实际退出时 resolve（Bun 上非可中断内置函数可能使退出晚于结果 settle）。[E: packages/codemode/src/runtime/host.ts:68] [E: packages/codemode/src/types.ts:162]
 
-`memoryLimitBytes` 原样传给 `QuickJS.create({ memoryLimit })`；省略则为 `undefined`（types 注释：默认不超过 wasm32 的 4 GiB）。[E: packages/codemode/src/runtime/host.ts:149] [E: packages/codemode/src/runtime/worker.ts:56] [I]
+`CodemodeExecuteOptions` 除 `signal`、`timeoutMs`、`store` 外，还支持 `pendingNamespaces` 与 `executePending(name, args, ctx)`：脚本访问尚未注册的 pending namespace 成员时（例如 `tools.mcp__docs__search`、`tools.MCP.Docs.Search`），prelude 将其交给 `executePending`，最长匹配前缀由 `pendingNamespaceOf()` 决定。[E: packages/codemode/src/types.ts:247] [E: packages/codemode/src/names.ts:38] [E: packages/codemode/src/runtime/execution.ts:390]
 
 ### `CodemodeResult` / `CodemodeCall` / 错误 kind
 
-`execute()` 对脚本失败 **resolve** `{ ok: false }`，不 reject。已 `close()` 的 sandbox 对后续 `execute()` **reject** `Sandbox is closed`。[E: packages/codemode/src/runtime/host.ts:339] [E: packages/codemode/src/runtime/host.ts:340] [E: packages/codemode/test/sandbox.test.ts:610]
+`execute()` 对脚本失败 **resolve** `{ ok: false }`；已 `close()` 的 sandbox 对后续 `execute()` **reject** `Sandbox is closed`。[E: packages/codemode/src/runtime/execution.ts:500] [E: packages/codemode/test/sandbox.test.ts:832]
 
 | `ok` | 字段 | 含义 |
 |---|---|---|
-| `true` | `value`、`output`、`calls`、`storeWrites` | 脚本 settle 或 `exit()`（`value` 为 `undefined`） |
-| `false` | `error`、`output`、`calls` | **没有** `storeWrites` |
+| `true` | `value`、`output`、`calls`、`storeWrites`、`during?` | 脚本 settle 或 `exit()`（`value` 为 `undefined`） |
+| `false` | `error`、`output`、`calls`、`during?` | **没有** `storeWrites` |
 
-[E: packages/codemode/src/types.ts:82] [E: packages/codemode/src/types.ts:90] [E: packages/codemode/src/types.ts:75]
+[E: packages/codemode/src/types.ts:94] [E: packages/codemode/src/types.ts:104]
 
-`CodemodeCall` 只有 `name`、`status`（`"ok" \| "error" \| "cancelled"`）、`durationMs`。没有参数、没有返回值。[E: packages/codemode/src/types.ts:51] [E: packages/codemode/src/types.ts:53] globals 调用不写入 `calls`。[E: packages/codemode/src/runtime/host.ts:213] [E: packages/codemode/test/sandbox.test.ts:441]
+`CodemodeCall` 为 `{ name, status: "ok" | "error" | "cancelled", durationMs }`，不含参数和返回值；globals 调用不记入 `calls`。[E: packages/codemode/src/types.ts:53] [E: packages/codemode/src/runtime/execution.ts:380] [E: packages/codemode/test/sandbox.test.ts:660]
 
-| `error.kind` | 何时 |
-|---|---|
-| `script` | 脚本抛错、语法错、输出超限、永远等不到的 Promise |
-| `timeout` | 总时限到；worker `terminate()` |
-| `aborted` | `options.signal` 或 `close()`；worker `terminate()` |
-| `sandbox` | worker/VM 失败（缺 worker 文件、wasm 加载失败、wasm trap） |
+`CodemodeErrorKind` 含 `script`、`timeout`（总时限到或 inline/remote interrupt budget 用尽）、`aborted`、`sandbox`（wasm trap、缺 worker 文件、remote 失败或 bridge JSON 被篡改）。[E: packages/codemode/src/types.ts:59] [E: packages/codemode/src/runtime/execution.ts:313]
 
-[E: packages/codemode/src/types.ts:59] [E: packages/codemode/src/types.ts:61] [E: packages/codemode/src/types.ts:63] [E: packages/codemode/src/types.ts:65] [E: packages/codemode/src/runtime/host.ts:110] [E: packages/codemode/src/runtime/host.ts:176]
+`CodemodeOutputItem` 为 `{ type: "text"; text; console?: true }` 或 `{ type: "image"; data; mimeType }`（`console.*` 带 `console: true`）。[E: packages/codemode/src/types.ts:47] [E: packages/codemode/src/runtime/vm.ts:268]
 
-`CodemodeOutputItem` 是 `{ type: "text"; text }` 或 `{ type: "image"; data; mimeType }`（`data` 为 base64），与 `pi-ai` 的 text/image block 同形。[E: packages/codemode/src/types.ts:47] [E: packages/codemode/README.md:161]
+### 命名、发现与 BM25 排序
 
-### 脚本可见 API
+`packages/codemode/src/names.ts` 取代了旧的标识符转换模块：
+- `toCodemodeIdentifier(name)` 将非 JS identifier 字符替换为 `_`，空串返回 `"_"`；`my-tool` 变 `my_tool`、`mcp__docs__search` 保持不变。[E: packages/codemode/src/names.ts:7]
+- `comparableName(name)` 转小写并去掉非 `[a-z0-9]`，使 `Delete-File`、`delete_file`、`deleteFile` 等价；prelude 的 `guard()` 对单义近似拼写直接放行（如 `tools.Bash` → `tools.bash`）。[E: packages/codemode/src/names.ts:21] [E: packages/codemode/src/runtime/prelude-source.ts:251]
+- `findToolNamed(tools, name)` 先精确匹配，否则在 `comparableName` 唯一匹配时返回。[E: packages/codemode/src/names.ts:26]
+- `pendingNamespaceOf(name, namespaces)` 找最长的 `<ns>__` 前缀。[E: packages/codemode/src/names.ts:38]
 
-Prelude 把 host `bridge` 关在闭包里，再挂到 `globalThis`：[E: packages/codemode/src/runtime/prelude-source.ts:349]
+`discovery.ts` 与 `ranking.ts` 为宿主提供统一目录与搜索：
+- `DISCOVERY_GLOBALS = ["api", "searchTools", "describeTool", "describeNamespace"]`。[E: packages/codemode/src/discovery.ts:42]
+- `api(...args)` 接收 namespace 名、工具名（任意拼写，最多列 `MAX_NAME_MATCHES = 5` 个近似后缀）或 `{ query, namespace?, limit? }`（默认 `API_SEARCH_LIMIT = 6`），返回紧凑 TypeScript；超过 `NAMESPACE_BUDGET = 6000` 字符的 namespace 退化为工具名索引；带 `title` 的嵌套对象类型每次回答只声明一次；前 `FULL_SEARCH_HITS = 2` 条命中显示最多 `HIT_DESCRIPTION_CHARS = 600` 字符完整描述。[E: packages/codemode/src/discovery.ts:318] [E: packages/codemode/src/discovery.ts:341] [E: packages/codemode/src/discovery.ts:342] [E: packages/codemode/src/discovery.ts:387]
+- `CODEMODE_DESCRIPTION` 是跨会话稳定的工具描述文本；`codemodeSection(catalog, budget, inline?)` 生成 `codemode` 系统提示段，命名空间行合计上限 `NAMESPACE_LINES_CHARS = 4096`，按估算 token（`CHARS_PER_TOKEN = 4`）轮询塞入工具声明，`inline` 中的工具无视预算强制内联。[E: packages/codemode/src/discovery.ts:69] [E: packages/codemode/src/discovery.ts:77] [E: packages/codemode/src/discovery.ts:83] [E: packages/codemode/src/discovery.ts:94]
+- `namedNamespaces(catalog, global, args)` 返回某次 discovery 调用点名的 namespace，供宿主等待仍在连接的 pending namespace。[E: packages/codemode/src/discovery.ts:149]
+- `offeredToolsLine(tools)` 生成一行例外说明，列出输出非纯文本的已声明工具形状。[E: packages/codemode/src/discovery.ts:189]
+- `rankDocuments()` 实现 Okapi BM25（`K1 = 1.2`、`B = 0.75`、`NAME_WEIGHT = 3`、`NAMESPACE_WEIGHT = 0.5`），优先按精确名匹配 → 命中词覆盖数 → 分数排序；纯 ASCII 走空格切分，非 ASCII（如无空格中文）走 `Intl.Segmenter`。[E: packages/codemode/src/ranking.ts:32] [E: packages/codemode/src/ranking.ts:76] [E: packages/codemode/src/ranking.ts:84] [E: packages/codemode/src/ranking.ts:149]
 
-| 名字 | 行为 |
-|---|---|
-| `tools.<jsName>(args)` / `tools["<name>"](args)` | 返回 Promise；参数与结果 JSON 往返。抛错在脚本里变成同 message 的 `Error` |
-| `ALL_TOOLS` | frozen `{ name: jsName, description }[]` |
-| `text(value)` | 追加 text item；非 string 走 `JSON.stringify`（primitive 用 `String`） |
-| `image(urlOrItem)` | 追加 image item：base64 `data:` URL、`{ image_url }`、或 MCP `{ type: "image", data, mimeType }` |
-| `exit()` | 立刻成功结束，保留已有 output 与 store writes，`value: undefined` |
-| `console.log/info/warn/error/debug` | 与 `text()` 一样追加 text item |
-| `store(key, value)` / `load(key)` | 同步读写 JSON；`undefined` 删除 key |
-| 配置的 globals | 顶层函数或冻结的 `ns.member`；不记入 `result.calls` |
+### 输出、store 上限与 `// @options:`
 
-[E: packages/codemode/src/runtime/prelude-source.ts:111] [E: packages/codemode/src/runtime/prelude-source.ts:264] [E: packages/codemode/src/runtime/prelude-source.ts:301] [E: packages/codemode/src/runtime/prelude-source.ts:329] [E: packages/codemode/src/runtime/prelude-source.ts:341] [E: packages/codemode/src/runtime/prelude-source.ts:184] [E: packages/codemode/src/runtime/prelude-source.ts:220]
-
-`image()` 拒绝 `http`/`https`；MIME 按 PNG/JPEG/GIF/WebP 签名检测，忽略声明的 type。无效 base64 或非这四种格式抛 `TypeError`。[E: packages/codemode/src/runtime/prelude-source.ts:306] [E: packages/codemode/src/runtime/prelude-source.ts:322] [E: packages/codemode/test/sandbox.test.ts:77]
-
-没有 timers、`fetch`、`process`、`require`、modules、`WebAssembly`。`eval` / `Function` 仍在同一 VM 里，读不到 host 全局。[E: packages/codemode/test/sandbox.test.ts:661] [E: packages/codemode/test/sandbox.test.ts:686] [E: packages/codemode/README.md:47]
-
-### `toCodemodeIdentifier`
-
-非 JavaScript identifier 字符变成 `_`。空串变成 `"_"`。`mcp__docs__search` 保持原样，`my-tool` 变成 `my_tool`。[E: packages/codemode/src/identifier.ts:5] [E: packages/codemode/src/identifier.ts:8] [E: packages/codemode/src/identifier.ts:11]
-
-Host 把每个 tool 的 `jsName` 交给 worker；prelude 同时挂 `tools[jsName]` 与 `tools[name]`。两个 tool 归一到同一 identifier 时 **先登记的赢**：`ALL_TOOLS` 只收第一次，后登记的同 identifier 被挡住。[E: packages/codemode/src/runtime/host.ts:141] [E: packages/codemode/src/runtime/prelude-source.ts:116] [E: packages/codemode/test/sandbox.test.ts:259]
-
-CJK 等非 `A-Za-z0-9_$` 字符同样变成 `_`，多个 CJK 名会撞到同一 identifier。[E: packages/codemode/src/identifier.ts:8]
-
-### 输出与 store 上限
-
-常量在 prelude 里定义，并从包根 re-export：[E: packages/codemode/src/index.ts:15]
+常量在 `prelude-source.ts` 定义并从 `.` 与 `./portable` 再导出：[E: packages/codemode/src/index.ts:20] [E: packages/codemode/src/portable.ts:14]
 
 | 常量 | 值 | 作用 |
 |---|---|---|
@@ -176,94 +198,64 @@ CJK 等非 `A-Za-z0-9_$` 字符同样变成 `_`，多个 CJK 名会撞到同一 
 | `MAX_STORE_VALUE_CHARS` | `256 * 1024`（256 Ki） | 单个 `store()` 值的 JSON 字符 |
 | `MAX_STORE_TOTAL_CHARS` | `1024 * 1024`（1 Mi） | 全部 key+JSON 合计 |
 
-[E: packages/codemode/src/runtime/prelude-source.ts:28] [E: packages/codemode/src/runtime/prelude-source.ts:29] [E: packages/codemode/src/runtime/prelude-source.ts:36] [E: packages/codemode/src/runtime/prelude-source.ts:37]
+[E: packages/codemode/src/runtime/prelude-source.ts:42] [E: packages/codemode/src/runtime/prelude-source.ts:43] [E: packages/codemode/src/runtime/prelude-source.ts:50] [E: packages/codemode/src/runtime/prelude-source.ts:51]
 
-输出超限时 prelude 先 `done(false, …)` 再抛 `RangeError`：脚本 `catch` 也恢复不了输出，host 结束这一轮。[E: packages/codemode/src/runtime/prelude-source.ts:244] [E: packages/codemode/src/runtime/prelude-source.ts:249] [E: packages/codemode/test/sandbox.test.ts:582]
+输出超限时 prelude 先 `done(false, …)` 再抛 `RangeError`，脚本 `catch` 无法恢复。[E: packages/codemode/src/runtime/prelude-source.ts:446] [E: packages/codemode/src/runtime/prelude-source.ts:451] [E: packages/codemode/test/sandbox.test.ts:800] `store()`/`load()` 不持久化；成功结果通过 `storeWrites.{ set, delete }` 交回。[E: packages/codemode/src/runtime/execution.ts:440]
 
-`store()` 超限抛脚本内 `RangeError`；非 JSON / 非 string key 抛 `TypeError`。`load()` 返回 `JSON.parse` 的副本，改它不会改 store。[E: packages/codemode/src/runtime/prelude-source.ts:202] [E: packages/codemode/src/runtime/prelude-source.ts:209] [E: packages/codemode/src/runtime/prelude-source.ts:223] [E: packages/codemode/test/sandbox.test.ts:383]
+`parseCodemodeSource()` 只接受第一行 `// @options:`（含 `max_output_tokens`、`timeout_ms`），剥离时保留前导换行保持行号不变；非法 JSON、未知字段、非首行 options、仅 options 无代码、`timeout_ms === 0` 或 `> 2_147_483_647` 抛 `CodemodeSourceError`。[E: packages/codemode/src/source.ts:11] [E: packages/codemode/src/source.ts:16] [E: packages/codemode/src/source.ts:101] [E: packages/codemode/src/source.ts:119] `CODEMODE_SOURCE_GRAMMAR` 是对应的 Lark 文法。[E: packages/codemode/src/source.ts:22]
 
-Sandbox **不**持久化 store：调用方把快照经 `options.store` 传入，成功结果用 `storeWrites.{ set, delete }` 交回。[E: packages/codemode/src/types.ts:135] [E: packages/codemode/src/runtime/host.ts:348]
+### `renderDeclarations` 与 schema `@` 标签
 
-### `parseCodemodeSource` 与 `// @options:`
+`schemaToType(schema, { maxChars })` 将 JSON Schema 转为 TypeScript 类型，本地 `$ref`（`#`、`#/$defs/...`、`#/definitions/...`）经 `resolveSchemaRef()` 展开（单 schema 最多 `MAX_REF_EXPANSIONS = 32` 次，递归/远端为 `unknown`）。[E: packages/codemode/src/declarations.ts:12] [E: packages/codemode/src/declarations.ts:212] [E: packages/codemode/src/declarations.ts:231]
 
-`CODEMODE_OPTIONS_PREFIX` 是 `"// @options:"`。只看 **第一行**（允许行首空白）。支持字段只有 `max_output_tokens`、`timeout_ms`。[E: packages/codemode/src/source.ts:11] [E: packages/codemode/src/source.ts:13] [E: packages/codemode/src/source.ts:109]
-
-剥掉 options 行时留下开头的 `\n`，后面源码行号不变。[E: packages/codemode/src/source.ts:110] [E: packages/codemode/src/source.ts:114] [E: packages/codemode/test/source.test.ts:15]
-
-| 输入 | 结果 |
-|---|---|
-| 空 / 空白 | `CodemodeSourceError` |
-| 非法 JSON、未知字段、非 object | `CodemodeSourceError` |
-| 只有 options 行、后面没有代码 | `CodemodeSourceError` |
-| `timeout_ms` 为 0 或大于 `2_147_483_647` | `CodemodeSourceError` |
-| `max_output_tokens` 为非负安全整数（含 0） | 写入 `options.maxOutputTokens` |
-
-[E: packages/codemode/src/source.ts:101] [E: packages/codemode/src/source.ts:86] [E: packages/codemode/src/source.ts:16] [E: packages/codemode/test/source.test.ts:35]
-
-`CODEMODE_SOURCE_GRAMMAR` 是 Lark 文法，只固定 options 行形状；JSON 与代码仍由 `parseCodemodeSource` 检查。[E: packages/codemode/src/source.ts:22]
-
-**Sandbox 不读这些字段。** `timeout_ms` / `max_output_tokens` 由调用方接到 `execute({ timeoutMs })` 或自己的 token 预算上。[E: packages/codemode/README.md:77] [E: packages/codemode/src/runtime/host.ts:345]
-
-### `renderDeclarations`
-
-`inputSchema` / `outputSchema` 只用来生成模型看到的 TypeScript。`handleCall` 对 args / return 只做 `JSON.parse` / `JSON.stringify`，不按 schema 校验。[E: packages/codemode/src/runtime/host.ts:223] [E: packages/codemode/src/runtime/host.ts:225] [E: packages/codemode/README.md:113]
-
-`renderToolSignature` 用 `toCodemodeIdentifier(tool.name)` 当方法名。输入类型超过 `DEFAULT_INPUT_SCHEMA_MAX_CHARS`（16_000）渲染成 `unknown`。MCP `CallToolResult` 形 output schema 渲染成 `Promise<CallToolResult<T>>`，需要 `MCP_TYPESCRIPT_PREAMBLE`。[E: packages/codemode/src/declarations.ts:10] [E: packages/codemode/src/declarations.ts:146] [E: packages/codemode/src/declarations.ts:181]
+属性约束无法由 TS 类型表达时以 `// @keyword value` 标签输出（含 `minimum`、`exclusiveMinimum`、`maximum`、`exclusiveMaximum`、`multipleOf`、`minLength`、`maxLength`、`pattern`、`format`、`minItems`、`maxItems`、`@integer`、`@uniqueItems`、`@default`、`@deprecated`，超 `MAX_TAG_CHARS = 80` 省略），且超 `maxChars`（默认 `DEFAULT_INPUT_SCHEMA_MAX_CHARS = 16_000`）时先去标签重试，仍超则回退为 `unknown`。[E: packages/codemode/src/declarations.ts:10] [E: packages/codemode/src/declarations.ts:14] [E: packages/codemode/src/declarations.ts:31] [E: packages/codemode/src/declarations.ts:215] `describeToolOutput()` 生成单行输出摘要或指向 `await api("...")`。[E: packages/codemode/src/declarations.ts:115]
 
 ## 控制流
 
 ```mermaid
-sequenceDiagram
-  participant H as CodemodeSandbox host
-  participant W as worker + QuickJS
-  H->>W: WorkerData code/tools/wasm/store/interrupt
-  W->>H: call / output / done / crash
-  H->>W: result JSON
-  Note over H,W: timeout/abort: Atomics interrupt + terminate()
+flowchart LR
+  subgraph Host["CodemodeSandboxBase (Execution)"]
+    E["execute() / start()"]
+  end
+  E --> W["CodemodeSandbox (worker.ts)"]
+  E --> I["InlineCodemodeSandbox (calling thread)"]
+  E --> R["RemoteCodemodeSandbox (RPC exchange)"]
+  W --> VM["startVm() + QuickJS WASM"]
+  I --> VM
+  R --> DO["serveCodemodeRemote / CodemodeSandboxDurableObject"] --> VM
 ```
 
-1. `CodemodeSandbox.execute(code, options)`@`packages/codemode/src/runtime/host.ts:339` 若已 `close()` 则 reject；否则 new `Execution`，拷贝当前 tool 表，`serializeStore(options.store)`，`timeoutMs` 用 per-call 覆盖或默认 300_000。
-2. `Execution` 构造@`packages/codemode/src/runtime/host.ts:100`：finite timeout 则 `setTimeout` → `kind: "timeout"`；`signal` 已 abort 则立刻 `kind: "aborted"`。
-3. `loadQuickJSWasm()`@`packages/codemode/src/wasm.ts:21`（或构造时传入的 module）完成后 `new Worker(workerUrl, { workerData })`@`packages/codemode/src/runtime/host.ts:155`。默认 worker 与 host 模块同目录的 `worker.ts` / `worker.js`。[E: packages/codemode/src/runtime/host.ts:58]
-4. Worker `QuickJS.create({ wasm, memoryLimit, maxStackSize: MAX_STACK_SIZE, interruptHandler, wasi: discardOutput })`@`packages/codemode/src/runtime/worker.ts:54`。WASI `fd_write` 丢弃，避免 QuickJS 诊断打到宿主 stdout/TUI。[E: packages/codemode/src/runtime/worker.ts:32] [E: packages/codemode/src/runtime/worker.ts:61] 栈守卫打开后，过深递归是可 catch 的 `RangeError`，而不是 wasm trap。[E: packages/codemode/src/runtime/worker.ts:59] [E: packages/codemode/test/sandbox.test.ts:630]
-5. Worker `evalCode(PRELUDE_SOURCE, "codemode-prelude.js")`，再 `evalCode(\`(async (tools, console) => {${code}\\n})\`, "codemode.js")`@`packages/codemode/src/runtime/worker.ts:146`。wrapper 与脚本共享第 1 行，stack 行号与源码一致；第 1 行列号会偏移。[E: packages/codemode/src/runtime/worker.ts:146] [E: packages/codemode/README.md:189]
-6. 脚本 `tools.x(args)` → prelude `bridge("call", id, name, argsJson)` → worker 发 `{ type: "call" }` → host `handleCall`@`packages/codemode/src/runtime/host.ts:210` 在 **host 线程**跑 `tool.execute(args, { signal })`，再 `{ type: "result", ok, payload }` 回去。Prelude `settle` 把 JSON 解析成 Promise resolve/reject。
-7. `text` / `image` / `console.*` → `{ type: "output", item }`，host 推进 `output[]`@`packages/codemode/src/runtime/host.ts:186`。失败前已经 `output` 的 item 会留在结果里。[E: packages/codemode/test/sandbox.test.ts:165]
-8. 脚本 return / `exit()` / 抛错 → `{ type: "done" }`。Host `finish()`@`packages/codemode/src/runtime/host.ts:242` abort 仍在跑的 tool `signal`（未 await 的 call 记 `cancelled`），`Atomics.store(interrupt, 1)`，然后 `worker.terminate()`。[E: packages/codemode/src/runtime/host.ts:251] [E: packages/codemode/src/runtime/host.ts:268] [E: packages/codemode/src/runtime/host.ts:270] [E: packages/codemode/test/sandbox.test.ts:331]
-9. `drain()` 在 pending jobs 之后调 prelude `stalled()`：没有未完成 host call、脚本却还在等 Promise 时，立刻 `kind: "script"`（“can never settle”），而不是挂到超时。[E: packages/codemode/src/runtime/worker.ts:119] [E: packages/codemode/src/runtime/prelude-source.ts:399] [E: packages/codemode/test/sandbox.test.ts:522]
-10. 并行 `execute()` 各用独立 worker / VM，不共享 `globalThis`。[E: packages/codemode/test/sandbox.test.ts:613]
+1. `CodemodeSandboxBase.execute()`@`packages/codemode/src/runtime/execution.ts:500` 建 `Execution`，序列化 `store`，把 `tools`、`globals`、`pendingNamespaces` 编进 `VmStartData`，启动 `VmLauncher`。
+2. `CodemodeSandbox` 的 `workerLauncher()`@`packages/codemode/src/runtime/host.ts:20` 加载 `wasm`（默认 `loadQuickJSWasm()`），分配 4 字节 `SharedArrayBuffer` interrupt 标志，调用 `acquireWorker?.()` 后 `new Worker(...)`，并在 `exit` 事件释放槽位。`stop()` 置 `Atomics.store(interrupt, 0, 1)`、异步 `worker.terminate()` 并 `worker.unref()`。[E: packages/codemode/src/runtime/host.ts:28] [E: packages/codemode/src/runtime/host.ts:38] [E: packages/codemode/src/runtime/host.ts:60] [E: packages/codemode/src/runtime/host.ts:65]
+3. `startVm()`@`packages/codemode/src/runtime/vm.ts:160` 调用 `QuickJS.create({ wasm, memoryLimit, maxStackSize, interruptHandler, wasi })`，WASI 默认丢弃 `fd_write` 防污染宿主 stdout/TUI。[E: packages/codemode/src/runtime/vm.ts:133] [E: packages/codemode/src/runtime/vm.ts:170] `evalCode(PRELUDE_SOURCE, "codemode-prelude.js")` 执行 built-in lockdown，挂上 `tools`、`ALL_TOOLS`、`console`、`text`、`image`、`exit`、`store`、`load` 与 globals。[E: packages/codemode/src/runtime/prelude-source.ts:66] [E: packages/codemode/src/runtime/prelude-source.ts:551]
+4. 脚本被包为 `(async () => {${code}\n})` 编译为 `"codemode.js"`，共享第 1 行保证栈行号准确。[E: packages/codemode/src/runtime/vm.ts:328]
+5. `drain()` 每执行 `JOBS_PER_POLL = 50` 个 promise job 检查一次 `shouldInterrupt()`，排空后调用 prelude `stalled()`，在无未决 host call 时立即报 `kind: "script"`。[E: packages/codemode/src/runtime/vm.ts:154] [E: packages/codemode/src/runtime/vm.ts:242] [E: packages/codemode/src/runtime/prelude-source.ts:609]
+6. `Execution.handleCall()`@`packages/codemode/src/runtime/execution.ts:386` 在宿主线程跑 `tool.execute()`，或对 `pendingNamespaceOf(name, pendingNamespaces)` 命中的未登记工具调用 `executePending()`。
+7. 确定性模式 `sandbox.start(code, options)`@`packages/codemode/src/runtime/execution.ts:535`：禁用 `WeakRef`/`FinalizationRegistry`（`Intrinsics.ALL & ~Intrinsics.WEAK_REF`）、固定 UTC（`timezoneOffset: 0`）、用 `startedAt` + 结果 `now` 驱动单调虚拟时钟、用 mulberry32 PRNG + `seed` 驱动 `random_get` 与初始时钟种子，并按 `seq`（1, 2, …）严格有序应用结果；启动前发出含 `PRELUDE_HASH` 与引擎版本的 `started` fingerprint，每次排空发出 `idle`。[E: packages/codemode/src/runtime/vm.ts:86] [E: packages/codemode/src/runtime/vm.ts:181] [E: packages/codemode/src/runtime/vm.ts:206] [E: packages/codemode/src/runtime/vm.ts:316]
 
 ## 设计动机与权衡
 
-每次 `execute()` 新 worker：失控的同步死循环或微任务空转可以用 `terminate()` 杀掉，不会毒化下一轮。[E: packages/codemode/src/runtime/host.ts:155] [E: packages/codemode/src/runtime/host.ts:270] QuickJS 是同步解释器，放 host 线程会堵事件循环，所以脚本在 worker 里跑。[E: packages/codemode/README.md:184]
-
-Host 在 `terminate()` 前写 `SharedArrayBuffer` interrupt：Bun 上 `terminate()` 停不了正在 wasm 里空转的线程（`while (true) {}` 或 `while (true) await null`）。[E: packages/codemode/src/runtime/protocol.ts:24] [E: packages/codemode/src/runtime/worker.ts:60] [E: packages/codemode/test/sandbox.test.ts:507] [E: packages/codemode/test/sandbox.test.ts:536]
-
-嵌套 tool 调用默认不进 LLM context：args/return 只在 `call`/`result` JSON 通道和 VM 里。`CodemodeResult` 给调用方的是 `output`（脚本主动 `text`/`image`/`console`）、成功时的 `value`、以及不含 payload 的 `calls` 摘要。README 把这写成产品约定：只有脚本 output 与 return value 进入 LLM context。[E: packages/codemode/README.md:3] [E: packages/codemode/src/types.ts:51] [E: packages/codemode/src/runtime/host.ts:239] 调用方若另外把 nested result 写进 session，那是产品层的事，见 [subsys.coding-agent.codemode](../coding-agent/codemode.md)。
-
-输出上限是因为 host 会把全部 `output` 留到脚本结束；循环 `text("")` 会撞 item 上限，循环打印会撞字符上限。[E: packages/codemode/src/runtime/prelude-source.ts:244] [E: packages/codemode/test/sandbox.test.ts:582] [E: packages/codemode/test/sandbox.test.ts:604]
+- **统一 `VmLauncher` 与 `startVm()`**：worker 线程、调用线程、Cloudflare Durable Object 共享一套 prelude、桥协议与错误模型，只替换传输与停止方式。[E: packages/codemode/src/runtime/execution.ts:476] [E: packages/codemode/src/runtime/vm.ts:160]
+- **Cloudflare 分离 Worker**：QuickJS 同步执行会在计算期阻塞所在线程（README 记录在会话 DO 或 Dynamic Worker 中 10 秒计算会阻塞其它请求 10 秒，而在独立 Worker 的 DO 中延迟约 50 ms），因此 `RemoteCodemodeSandbox` 把 VM 放到独立 Worker 的 Durable Object。[E: packages/codemode/README.md:145]
+- **Interrupt budget 与 `INLINE_MAX_STACK_SIZE`**：调用线程上没有事件循环运行 timer，故 `inlineLauncher()` 按 QuickJS interrupt poll 计数（默认 100,000）触发 `timeout`，并把栈守卫降到 256 KiB 以适应主线程较小原生栈。[E: packages/codemode/src/runtime/inline.ts:39] [E: packages/codemode/src/runtime/inline.ts:42]
+- **Worker `unref()` 与 `acquireWorker`**：Bun 上部分内置函数（如长 `indexOf`）不轮询中断标志，`terminate()` 内部会 ref worker，因此 `stop()` 立即异步终止并 `unref()`，宿主借 `acquireWorker` 按真实退出时间限流。[E: packages/codemode/src/runtime/host.ts:63] [E: packages/codemode/src/runtime/host.ts:65]
+- **Prelude lockdown**：脚本与 prelude 共享 VM 内建原型，若不冻结，篡改 `Array.prototype.toJSON` 可破坏桥消息；宿主侧 `BridgeError` 亦把畸形载荷转成 `kind: "sandbox"`。[E: packages/codemode/src/runtime/prelude-source.ts:66] [E: packages/codemode/src/runtime/execution.ts:102] [E: packages/codemode/src/runtime/execution.ts:313]
 
 ## gotcha
 
-- `parseCodemodeSource` 与 `CodemodeSandbox` 不通话。把带 `// @options:` 的原文直接 `execute()`，那一行只是 JS 注释，sandbox 不会改 timeout。[E: packages/codemode/src/source.ts:100] [E: packages/codemode/src/runtime/host.ts:339]
-- 失败执行没有 `storeWrites`：`store()` 之后 throw，调用方拿不到写入。[E: packages/codemode/src/types.ts:90]
-- `exit()` 在 prelude 里 `done(true)` 再 `throw EXIT`。`try { exit(); } catch {}` 留不住后续 `text()` / `return`。[E: packages/codemode/src/runtime/prelude-source.ts:337] [E: packages/codemode/test/sandbox.test.ts:151]
-- 未 await 的 tool 在脚本 return 时被 abort，`calls[].status === "cancelled"`。[E: packages/codemode/test/sandbox.test.ts:329]
-- 返回值再走一次 JSON：`return [undefined]` 变成 `[null]`；顶层 `return undefined` 仍是 `undefined`。[E: packages/codemode/test/sandbox.test.ts:378]
-- 缺 tool 成员时 prelude Proxy 抛 `TypeError`，文案提到 `searchTools(query)`。**本包不实现 `searchTools`**；那是 host（coding-agent）可注入的 tool/global 提示语。[E: packages/codemode/src/runtime/prelude-source.ts:150] [E: packages/codemode/test/sandbox.test.ts:342]
-- `tools` / `ALL_TOOLS` / `console` 冻结；给 `tools` 加成员无效。[E: packages/codemode/src/runtime/prelude-source.ts:122] [E: packages/codemode/test/sandbox.test.ts:705]
-- 同 identifier 先赢：同时登记 `my-tool` 与 `my_tool` 时，`tools.my_tool()` 与 `tools["my-tool"]()` 都打到先登记的那个，`ALL_TOOLS` 只有一条 `my_tool`。[E: packages/codemode/test/sandbox.test.ts:273]
-- 打包后默认 worker 路径与 `quickjs-wasi/quickjs.wasm` 不在磁盘上：必须传 `wasm: loadQuickJSWasm(path)` 和 `workerUrl`（URL，或 Bun 编译体里的相对 string）。[E: packages/codemode/src/types.ts:117] [E: packages/codemode/src/types.ts:124]
-- README 写每轮 worker+VM 大约 20 ms，源码没有该数字常量，不是 API 保证。[E: packages/codemode/README.md:178] [I]
+- 原标识符转换模块已迁出并删除，导入请用 `@earendil-works/pi-codemode/names` 或包根导出。[E: packages/codemode/package.json:19]
+- 缺少工具成员时，prelude 会按 `globalsJson` 是否含 `api` 在错误信息里提示 `await api("...")` 或 `ALL_TOOLS lists every tool.`（不再硬编码 `searchTools(query)`）。[E: packages/codemode/src/runtime/prelude-source.ts:275] [E: packages/codemode/src/runtime/prelude-source.ts:277]
+- 嵌套工具调用默认不进 LLM context，参数与结果只在 VM↔host JSON 通道往返；`CodemodeCall` 无 payload。[E: packages/codemode/README.md:3] [E: packages/codemode/src/types.ts:53]
+- `exit()` 抛内部 `EXIT` 哨兵；`try { exit(); } catch {}` 不会恢复输出或返回值。[E: packages/codemode/src/runtime/prelude-source.ts:539] [E: packages/codemode/test/sandbox.test.ts:239]
+- `tools` / `ALL_TOOLS` / `console` 冻结；同 identifier 先登记的赢。[E: packages/codemode/src/runtime/prelude-source.ts:238] [E: packages/codemode/src/runtime/prelude-source.ts:244] [E: packages/codemode/test/sandbox.test.ts:969]
+- 打包环境须显式传 `wasm`（`loadQuickJSWasm(path)` 或 Wrangler compiled module）和 `workerUrl`。[E: packages/codemode/src/types.ts:141] [E: packages/codemode/src/types.ts:148]
+- `parseCodemodeSource()` 与沙箱本身互不调用，传原文进 `execute()` 不会应用 `timeout_ms`。[E: packages/codemode/src/source.ts:101]
 
 ## 跨包边界
 
-- 分层位置：[spine.layered-architecture](../../spine/layered-architecture.md)。`pkg: codemode` 与 `mcp` 一起位于 chord/tui/telemetry 之后、`ai` 之前。本包不 import chord / ai / agent / durable。
-- 包索引：[ref.package-index](../../reference/package-index.md)。公开包版本 **1.0.3**；`engines.node` `>=22.19.0`。[E: packages/codemode/package.json:3] [E: packages/codemode/package.json:55]
-- 产品面：[surface.codemode.overview](../../surface/codemode/overview.md)（coding-agent 暴露给模型的 `codemode` 工具与 `CodemodeSettings`）。
-- 产品装配：[subsys.coding-agent.codemode](../coding-agent/codemode.md)（replaceable 内置扩展如何把本包 `execute()` 接到 Agent loop，以及 `tool-search` 协作）。coding-agent 依赖本包，本包不依赖 coding-agent。[E: packages/coding-agent/package.json:53]
-- 可单独使用：把任意 `execute` 函数（远程 API、MCP、应用服务）当成 `CodemodeTool` 注入即可。[E: packages/codemode/README.md:5]
-- 未安装上游 `node_modules` 时不要宣称 `packages/codemode` 的 vitest 在本机跑过。[U]
+- 分层位置：[spine.layered-architecture](../../spine/layered-architecture.md) 与 [ref.package-index](../../reference/package-index.md)。本包版本 **1.11.0**，根 build 位于 `tui` 与 `mcp` 之间，不依赖其它 pi 包。[E: packages/codemode/package.json:3] [E: package.json:14]
+- 产品面与装配：[surface.codemode.overview](../../surface/codemode/overview.md) 与 [subsys.coding-agent.codemode](../coding-agent/codemode.md)。coding-agent 依赖本包并实现 `PI_CODEMODE_MAX_WORKERS` 排队、图片落盘与 `models.*` 桥接。
+- 未安装上游 `node_modules`，本页未在本机运行 `packages/codemode` 的 vitest。[U]
 
 ## Sources
 
@@ -272,22 +264,29 @@ Host 在 `terminate()` 前写 `SharedArrayBuffer` interrupt：Bun 上 `terminate
 - packages/codemode/src/index.ts
 - packages/codemode/src/types.ts
 - packages/codemode/src/source.ts
-- packages/codemode/src/identifier.ts
+- packages/codemode/src/names.ts
+- packages/codemode/src/discovery.ts
+- packages/codemode/src/ranking.ts
 - packages/codemode/src/declarations.ts
+- packages/codemode/src/portable.ts
+- packages/codemode/src/cloudflare.ts
 - packages/codemode/src/wasm.ts
+- packages/codemode/src/runtime/execution.ts
 - packages/codemode/src/runtime/host.ts
+- packages/codemode/src/runtime/inline.ts
+- packages/codemode/src/runtime/remote.ts
+- packages/codemode/src/runtime/vm.ts
 - packages/codemode/src/runtime/worker.ts
 - packages/codemode/src/runtime/prelude-source.ts
 - packages/codemode/src/runtime/protocol.ts
 - packages/codemode/test/sandbox.test.ts
 - packages/codemode/test/source.test.ts
-- packages/codemode/test/declarations.test.ts
 - package.json
 - packages/coding-agent/package.json
 
 ## 相关
 
-- [spine.layered-architecture](../../spine/layered-architecture.md) — 13 包分层；`codemode` 在 telemetry 之后、mcp/ai 之前。
-- [ref.package-index](../../reference/package-index.md) — workspace / exports / 根 build 顺序。
-- [surface.codemode.overview](../../surface/codemode/overview.md) — coding-agent 用户可见的 `codemode` 工具、`// @options:` 与 settings。
-- [subsys.coding-agent.codemode](../coding-agent/codemode.md) — 内置 replaceable `codemode` 扩展如何调用本包，以及与 `tool-search` 的协作。
+- [spine.layered-architecture](../../spine/layered-architecture.md) — monorepo 分层与根 build 顺序。
+- [ref.package-index](../../reference/package-index.md) — workspace / exports / 依赖清单。
+- [surface.codemode.overview](../../surface/codemode/overview.md) — coding-agent 的 `codemode` 工具、`// @options:` 与 settings。
+- [subsys.coding-agent.codemode](../coding-agent/codemode.md) — 内置 `codemode` 扩展、worker 池与 `tool_search` 协作。

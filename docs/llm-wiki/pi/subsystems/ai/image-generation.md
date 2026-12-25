@@ -11,18 +11,32 @@ source:
   - packages/ai/src/models.ts
   - packages/ai/src/types.ts
   - packages/ai/src/utils/model-operations.ts
+  - packages/ai/src/api/json-request.ts
+  - packages/ai/src/api/openrouter-chat-images.ts
+  - packages/ai/src/api/openrouter-chat-images.lazy.ts
   - packages/ai/src/api/openrouter-images.ts
   - packages/ai/src/api/openrouter-images.lazy.ts
+  - packages/ai/src/api/openrouter-images-shared.ts
+  - packages/ai/src/api/pi-image.ts
+  - packages/ai/src/api/pi-image.lazy.ts
   - packages/ai/src/providers/images/register-builtins.ts
   - packages/ai/src/providers/openrouter.ts
+  - packages/ai/src/providers/radius.ts
+  - packages/ai/src/providers/radius-config.ts
   - packages/ai/src/providers/all.ts
+  - packages/ai/catalog/sources/openrouter.ts
   - packages/ai/test/images-models.test.ts
+  - packages/ai/test/classifier-models.test.ts
 symbols:
   - KnownImageApi
   - ImageModel
   - ProviderImages
+  - ImagesOptions
   - generateImages
   - registerImagesApiProvider
+  - openrouterChatImagesApi
+  - openrouterImagesApi
+  - piImageApi
   - createProvider
 related:
   - ref.ai.image-models
@@ -30,88 +44,76 @@ related:
   - surface.misc.images
   - subsys.ai.provider-registry
   - subsys.ai.wire-protocol-dispatch
+  - subsys.ai.pi-messages
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.image-generation` 描述 `pi-ai` 把图像生成并入统一 `Models` 之后的管线：`ImageModel` 必有 `type: "image"`，`Models.generateImages()` 解析 provider auth 再按 `model.api` 分派。独立 `ImagesModels` / `images-models.ts` / `providers/openrouter-images.ts` 已删除。
+> `subsys.ai.image-generation` 描述 `pi-ai` 统一在 `Models` 下的图像生成管线：`KnownImageApi` 现含 **3** 个成员——`openrouter-chat-images`（由原 chat-completions 版破坏性更名）、`openrouter-images`（新增 `POST /api/v1/images`）与 `pi-image`（Radius `POST <baseUrl>/image`）。`ImagesOptions` 新增 `{ aspectRatio, size, sessionId }`。
 
 ## 能回答的问题
 
-- `ImageModel` 与 chat `Model` 共享哪些 `BaseModel` 字段，又强制哪些图像专用字段？
-- `Models.generateImages()` 如何找 owning provider、合并鉴权，并把错误编码成 `AssistantImages`？
-- `packages/ai/src/images.ts` 的全局 `generateImages()` 与 `Models.generateImages()` 有什么边界差异？
-- OpenRouter 图像模型怎样挂在同一个 `openrouter` provider 下并共用 credential？
-- 未限定 type 的 `getModel()` / `getBuiltinModel()` 为什么读不到图像模型？
+- `openrouter-images` 更名为 `openrouter-chat-images` 后，三条 `KnownImageApi` 各自打向什么端点和请求体？
+- `ImagesOptions.aspectRatio` 与 `size` 在三个协议里分别映射成哪些 wire 字段？
+- OpenRouter 与 Radius 如何同时在同一 provider 下承载 chat / image / classifier 并共用鉴权？
+- `Models.generateImages()`（never reject）与全局 `images.ts` `generateImages()` 的差异在哪？
+- 为什么 `openrouter-chat-images` / `openrouter-images` 默认 `maxRetries: 0`？
 
 ## 职责边界
 
-已删除的 surface 不要再 cite：`ImagesModels`、`createImagesModels`、`ImagesProvider`、`builtinImagesProviders` / `builtinImagesModels`、`packages/ai/src/images-models.ts`、`image-models.generated.ts`、`providers/openrouter-images.ts`、`scripts/generate-image-models.ts`。图像生成现在是 `Models` 上的 one-shot 操作 [E: packages/ai/src/models.ts:346] [E: packages/ai/src/models.ts:953] [I]。
+`ImageModel<TApi>` 扩展 `BaseModel`，强制 `type: "image"`，`output` 必含 `"image"`、可选 `"text"` [E: packages/ai/src/types.ts:939] [E: packages/ai/src/types.ts:940] [E: packages/ai/src/types.ts:942]。`KnownImageApi` 为 `"openrouter-chat-images" | "openrouter-images" | "pi-image"` [E: packages/ai/src/types.ts:82]。`ProviderImages.generateImages()` 返回 `Promise<AssistantImages>` [E: packages/ai/src/types.ts:358] [E: packages/ai/src/types.ts:359]。
 
-`ImageModel<TApi>` 扩展 `BaseModel`，强制 `type: "image"`，`output` 必含 `"image"`，可选再含 `"text"` [E: packages/ai/src/types.ts:1149] [E: packages/ai/src/types.ts:1150] [E: packages/ai/src/types.ts:1152]。`KnownImageApi` 只有 `"openrouter-images"` [E: packages/ai/src/types.ts:31]。`ProviderImages.generateImages` 返回 `Promise<AssistantImages>`，不是 event stream [E: packages/ai/src/types.ts:309] [E: packages/ai/src/types.ts:310]。
-
-本节点覆盖 runtime 调用路径与 OpenRouter 绑定。逐模型 catalog 结构归 [ref.ai.image-models](../../reference/image-models.md)；chat/image/classifier 三分 catalog 归 [subsys.ai.model-discovery](model-discovery.md)；用户消息里的输入图像归 [surface.misc.images](../../surface/misc/images.md)。
+`openrouter-chat-images` 对应原 chat-completions 图像生成 API（更名导致 `MINIMUM_PI_VERSION` 升至 `1.7.1`）；新的 `openrouter-images` 专门对接 OpenRouter `POST /api/v1/images`；`pi-image` 是 Pi 自有 `POST <baseUrl>/image` 协议 [E: packages/ai/src/api/openrouter-chat-images.ts:22] [E: packages/ai/src/api/openrouter-images.ts:13] [E: packages/ai/src/api/pi-image.ts:70]。
 
 ## 关键文件
 
-- `packages/ai/src/models.ts`: `Provider.generateImages`、`Models.generateImages()`、`createProvider({ images })` [E: packages/ai/src/models.ts:226] [E: packages/ai/src/models.ts:346] [E: packages/ai/src/models.ts:1026]。
-- `packages/ai/src/images.ts`: 兼容全局函数，按 `model.api` 查 images API registry；auth 必须显式 `options.apiKey` [E: packages/ai/src/images.ts:19] [E: packages/ai/src/images.ts:24]。
-- `packages/ai/src/images-api-registry.ts`: `registerImagesApiProvider` / `getImagesApiProvider` [E: packages/ai/src/images-api-registry.ts:38] [E: packages/ai/src/images-api-registry.ts:51]。
-- `packages/ai/src/providers/images/register-builtins.ts`: 懒加载 OpenRouter 实现并注册 `api: "openrouter-images"` [E: packages/ai/src/providers/images/register-builtins.ts:50] [E: packages/ai/src/providers/images/register-builtins.ts:52] [E: packages/ai/src/providers/images/register-builtins.ts:57]。
-- `packages/ai/src/api/openrouter-images.ts`: OpenRouter chat-completions 图像生成 [E: packages/ai/src/api/openrouter-images.ts:42]。
-- `packages/ai/src/providers/openrouter.ts`: 同一 `openrouter` provider 同时挂 chat / image / classifier [E: packages/ai/src/providers/openrouter.ts:23] [E: packages/ai/src/providers/openrouter.ts:32]。
-- `packages/ai/src/image-models.ts`: 已 deprecated 的静态 catalog 读取，指向 `getBuiltinImageModel` / `Models.getModelOfType("image", ...)` [E: packages/ai/src/image-models.ts:32] [E: packages/ai/src/image-models.ts:45]。
+- `packages/ai/src/types.ts`: `KnownImageApi`、`ImagesOptions`（含 `aspectRatio`、`size`、`sessionId`、`metadata`）、`ImagesContext`、`AssistantImages` [E: packages/ai/src/types.ts:82] [E: packages/ai/src/types.ts:386] [E: packages/ai/src/types.ts:388] [E: packages/ai/src/types.ts:390] [E: packages/ai/src/types.ts:392] [E: packages/ai/src/types.ts:397] [E: packages/ai/src/types.ts:696] [E: packages/ai/src/types.ts:702]。
+- `packages/ai/src/models.ts`: `Models.generateImages()` 与 `createProvider({ images })` [E: packages/ai/src/models.ts:387] [E: packages/ai/src/models.ts:1059] [E: packages/ai/src/models.ts:1135] [E: packages/ai/src/models.ts:1291]。
+- `packages/ai/src/images.ts` 与 `images-api-registry.ts`: 兼容全局入口与 API registry 包装 [E: packages/ai/src/images.ts:1] [E: packages/ai/src/images.ts:19] [E: packages/ai/src/images-api-registry.ts:38] [E: packages/ai/src/images-api-registry.ts:51]。
+- `packages/ai/src/providers/images/register-builtins.ts`: 注册全部 3 个内置 image API（`openrouter-chat-images`、`openrouter-images`、`pi-image`）[E: packages/ai/src/providers/images/register-builtins.ts:77] [E: packages/ai/src/providers/images/register-builtins.ts:79] [E: packages/ai/src/providers/images/register-builtins.ts:83] [E: packages/ai/src/providers/images/register-builtins.ts:86]。
+- `packages/ai/src/api/openrouter-chat-images.ts` 与 `.lazy.ts`: OpenRouter `chat/completions` 图像生成 [E: packages/ai/src/api/openrouter-chat-images.ts:22] [E: packages/ai/src/api/openrouter-chat-images.lazy.ts:3]。
+- `packages/ai/src/api/openrouter-images.ts` 与 `.lazy.ts`: OpenRouter `POST /api/v1/images` 图像生成 [E: packages/ai/src/api/openrouter-images.ts:13] [E: packages/ai/src/api/openrouter-images.lazy.ts:3]。
+- `packages/ai/src/api/openrouter-images-shared.ts`: 共用 `parseDataUrl()`、`parseOpenRouterError()` 与 `parseOpenRouterImageUsage()`（支持 `imageOutput` 拆分与 `allowDirectCostWithoutByok`）[E: packages/ai/src/api/openrouter-images-shared.ts:27] [E: packages/ai/src/api/openrouter-images-shared.ts:33] [E: packages/ai/src/api/openrouter-images-shared.ts:57] [E: packages/ai/src/api/openrouter-images-shared.ts:67]。
+- `packages/ai/src/api/pi-image.ts` 与 `.lazy.ts`: `POST <baseUrl>/image` 实现 [E: packages/ai/src/api/pi-image.ts:70] [E: packages/ai/src/api/pi-image.lazy.ts:3]。
+- `packages/ai/src/providers/openrouter.ts` 与 `radius.ts`: 分别注册两个 OpenRouter image API 与 Radius 的 `pi-image` [E: packages/ai/src/providers/openrouter.ts:36] [E: packages/ai/src/providers/openrouter.ts:37] [E: packages/ai/src/providers/openrouter.ts:38] [E: packages/ai/src/providers/radius.ts:106] [E: packages/ai/src/providers/radius.ts:107]。
 
 ## 数据模型
 
-`ImagesContext` 只有 `input: (TextContent | ImageContent)[]` [E: packages/ai/src/types.ts:617] [E: packages/ai/src/types.ts:618]。`AssistantImages` 带 `api` / `provider` / `model` / `output` / 可选 `responseId` 与 `usage` / `stopReason: "stop" | "error" | "aborted"` [E: packages/ai/src/types.ts:621] [E: packages/ai/src/types.ts:623]。`ImagesOptions` 继承 `ProviderRequestOptions`（含 `fetch`、`apiKey`、`headers`、`onPayload`），另加可选 `metadata` [E: packages/ai/src/types.ts:335] [E: packages/ai/src/types.ts:134] [E: packages/ai/src/types.ts:144]。
+`ImagesContext` 含 `input: (TextContent | ImageContent)[]` [E: packages/ai/src/types.ts:696] [E: packages/ai/src/types.ts:697]。`AssistantImages` 含 `api`、`provider`、`model`、`output`、可选 `responseId` / `usage`、`stopReason: "stop" | "error" | "aborted"`、`errorMessage`、`timestamp` [E: packages/ai/src/types.ts:702] [E: packages/ai/src/types.ts:707] [E: packages/ai/src/types.ts:709]。
 
-`createProvider()` 的 `models` 可混放 chat / image / classifier；没有 `type` 的条目是 chat [E: packages/ai/src/models.ts:1006] [E: packages/ai/src/utils/model-operations.ts:17] [E: packages/ai/src/utils/model-operations.ts:18]。`getModels()` 过滤 `isModelType(model, "chat")`；`getAllModels()` 返回全部 type [E: packages/ai/src/models.ts:1089] [E: packages/ai/src/models.ts:1090]。动态 overlay 按 `(getModelType, id)` 替换或追加，因此同一 upstream id 可以同时有 chat 行和 image 行 [E: packages/ai/src/models.ts:1060] [E: packages/ai/src/models.ts:1061]。
+`ImagesOptions` 在 `ProviderRequestOptions` 基础上增加 `aspectRatio`（原样透传如 `"16:9"`）、`size`（如 `"2K"`）、`sessionId` 与 `metadata` [E: packages/ai/src/types.ts:386] [E: packages/ai/src/types.ts:388] [E: packages/ai/src/types.ts:390] [E: packages/ai/src/types.ts:392] [E: packages/ai/src/types.ts:397]。
 
 ## 控制流
 
-1. `Models.generateImages@packages/ai/src/models.ts:942` 先 `assertImageModel(model)`。非 image 模型不会向上 reject，而是 `imageErrorResult`（`output: []`，`stopReason` 为 `"error"` 或 `"aborted"`）[E: packages/ai/src/models.ts:959] [E: packages/ai/src/models.ts:966] [E: packages/ai/src/utils/model-operations.ts:32] [E: packages/ai/src/utils/model-operations.ts:44]。
-2. `requireProvider(model)` 用 `model.provider` 找 owning provider；没有 `generateImages` 方法时抛 `ModelsError("provider", ... does not support image generation)`，同样被编码成 error result [E: packages/ai/src/models.ts:829] [E: packages/ai/src/models.ts:960] [E: packages/ai/src/models.ts:961] [E: packages/ai/src/models.ts:962]。
-3. `applyAuth` 与 stream / classify 共用：未配置 auth 抛 `Provider is not configured`；显式 `options.apiKey` 覆盖 resolved key；headers / env 合并；auth `baseUrl` 覆盖 request model [E: packages/ai/src/models.ts:858] [E: packages/ai/src/models.ts:864] [E: packages/ai/src/models.ts:865] [E: packages/ai/src/models.ts:867] [E: packages/ai/src/models.ts:868]。
-4. `createProvider()` 在 `images` map 非空时挂 `provider.generateImages`：按 `model.api` 取 `ProviderImages`，缺失 implementation 返回 `imageErrorResult` [E: packages/ai/src/models.ts:1151] [E: packages/ai/src/models.ts:1152] [E: packages/ai/src/models.ts:1153] [E: packages/ai/src/models.ts:1163]。`api` / `images` / `classifiers` 至少要有一个非空实现，空 map 会被拒绝 [E: packages/ai/src/models.ts:1050] [E: packages/ai/src/models.ts:1051] [E: packages/ai/test/images-models.test.ts:340] [E: packages/ai/test/images-models.test.ts:341]。
-5. 底层 `generateImages@packages/ai/src/images.ts:19` 不是 collection wrapper：它 `import "./providers/images/register-builtins.ts"` 做 side-effect 注册，再 `getImagesApiProvider(model.api)`；没有 API provider 时 throw，使 Promise reject（与 `Models.generateImages()` 的 never-reject 不同）[E: packages/ai/src/images.ts:1] [E: packages/ai/src/images.ts:6] [E: packages/ai/src/images.ts:8] [E: packages/ai/src/images.ts:19] [E: packages/ai/src/images.ts:24]。该函数不调用 `applyAuth`；OpenRouter 实现在缺少 `options.apiKey` 时 throw [E: packages/ai/src/api/openrouter-images.ts:57] [E: packages/ai/src/api/openrouter-images.ts:59]。
-6. registry 的 `wrapGenerateImages` 校验 `model.api ===` 注册的 api，不匹配就 throw [E: packages/ai/src/images-api-registry.ts:30] [E: packages/ai/src/images-api-registry.ts:31] [E: packages/ai/src/images-api-registry.ts:32]。
+1. `Models.generateImages()` 调用 `assertImageModel(model)`、`requireProvider(model)` 与 `applyAuth()`；任何异常均捕获并转为 `imageErrorResult`（never reject）[E: packages/ai/src/models.ts:1059] [E: packages/ai/src/models.ts:1065] [E: packages/ai/src/models.ts:1066] [E: packages/ai/src/models.ts:1070] [E: packages/ai/src/models.ts:1073] [E: packages/ai/src/utils/model-operations.ts:33] [E: packages/ai/src/utils/model-operations.ts:55]。
+2. `createProvider()` 在 `images` map 非空时挂 `generateImages`，按 `model.api` 派发，缺失实现返回 `imageErrorResult` [E: packages/ai/src/models.ts:1291] [E: packages/ai/src/models.ts:1292] [E: packages/ai/src/models.ts:1294]。
+3. 全局 `images.ts` 的 `generateImages()` side-effect 导入 `register-builtins.ts` 后查 `getImagesApiProvider(model.api)`；缺失 API provider 直接 throw（不做 collection 级 catch）[E: packages/ai/src/images.ts:1] [E: packages/ai/src/images.ts:7] [E: packages/ai/src/images.ts:19] [E: packages/ai/src/images-api-registry.ts:26]。
+4. 三个内置实现均经 `postJsonRequest()` 发送带 bearer auth、`onPayload`、`onResponse` 与 `timeoutMs` 的 HTTP POST [E: packages/ai/src/api/json-request.ts:44] [E: packages/ai/src/api/openrouter-chat-images.ts:40] [E: packages/ai/src/api/openrouter-images.ts:31] [E: packages/ai/src/api/pi-image.ts:98]。
 
-## OpenRouter 图像绑定
+## 三条 wire 协议对比
 
-`openrouterProvider()` 的 id 仍是 `"openrouter"`。`models` 数组拼接 `OPENROUTER_MODELS`、`OPENROUTER_IMAGE_MODELS`、`OPENROUTER_CLASSIFIER_MODELS` [E: packages/ai/src/providers/openrouter.ts:12] [E: packages/ai/src/providers/openrouter.ts:23] [E: packages/ai/src/providers/openrouter.ts:24] [E: packages/ai/src/providers/openrouter.ts:25] [E: packages/ai/src/providers/openrouter.ts:26]。chat 走 `anthropic-messages` / `openai-completions` map；图像走 `images: { "openrouter-images": openrouterImagesApi() }` [E: packages/ai/src/providers/openrouter.ts:28] [E: packages/ai/src/providers/openrouter.ts:32]。auth 同时有 `OPENROUTER_API_KEY` 与 lazy OpenRouter OAuth [E: packages/ai/src/providers/openrouter.ts:16] [E: packages/ai/src/providers/openrouter.ts:17]。
+| API | Endpoint | 输入与选项映射 | 响应与计费 | 重试默认 |
+| --- | --- | --- | --- | --- |
+| `openrouter-chat-images` | `POST <baseUrl>/chat/completions` [E: packages/ai/src/api/openrouter-chat-images.ts:37] | 单条 `user` 消息（`text` + `image_url` data URL）、`modalities: ["image", "text"] \| ["image"]`、`image_config: { aspect_ratio?, image_size? }` [E: packages/ai/src/api/openrouter-chat-images.ts:58] [E: packages/ai/src/api/openrouter-chat-images.ts:59] [E: packages/ai/src/api/openrouter-chat-images.ts:60] [E: packages/ai/src/api/openrouter-chat-images.ts:66] | `choices[0].message.content` + `message.images[].image_url` data URL；检查 `finish_reason` 与 `native_finish_reason`；usage 经 `parseOpenRouterImageUsage` [E: packages/ai/src/api/openrouter-chat-images.ts:77] [E: packages/ai/src/api/openrouter-chat-images.ts:90] [E: packages/ai/src/api/openrouter-chat-images.ts:101] [E: packages/ai/src/api/openrouter-chat-images.ts:106] | `0`（按张计费）[E: packages/ai/src/api/openrouter-chat-images.ts:42] |
+| `openrouter-images` | `POST <baseUrl>/images` [E: packages/ai/src/api/openrouter-images.ts:28] | 必填文本 `prompt`、`response_format: "b64_json"`、`aspect_ratio?`、`resolution?`（对应 `options.size`）、`input_references?`（data URL 数组）[E: packages/ai/src/api/openrouter-images.ts:56] [E: packages/ai/src/api/openrouter-images.ts:61] [E: packages/ai/src/api/openrouter-images.ts:62] [E: packages/ai/src/api/openrouter-images.ts:63] [E: packages/ai/src/api/openrouter-images.ts:64] [E: packages/ai/src/api/openrouter-images.ts:65] | `body.data[].b64_json`（可为 data URL 或搭配必填 `media_type`）；`allowDirectCostWithoutByok: true` 支持无 `is_byok` 时直接信任 `usage.cost` [E: packages/ai/src/api/openrouter-images.ts:73] [E: packages/ai/src/api/openrouter-images.ts:84] [E: packages/ai/src/api/openrouter-images.ts:92] [E: packages/ai/src/api/openrouter-images-shared.ts:67] | `0`（按张计费）[E: packages/ai/src/api/openrouter-images.ts:33] |
+| `pi-image` | `POST <baseUrl>/image` [E: packages/ai/src/api/pi-image.ts:86] | `{ model, context: { input }, options?: { aspectRatio?, size?, sessionId?, metadata? } }`；提前拒绝不支持 `"image"` 输入的模型 [E: packages/ai/src/api/pi-image.ts:83] [E: packages/ai/src/api/pi-image.ts:88] [E: packages/ai/src/api/pi-image.ts:93] | `{ output, usage?, responseId? }`；严格校验 text/image block，usage 经 `parsePiUsage()` 解析 [E: packages/ai/src/api/pi-image.ts:49] [E: packages/ai/src/api/pi-image.ts:100] [E: packages/ai/src/api/pi-image.ts:101] [E: packages/ai/src/api/pi-image.ts:103] | `postJsonRequest` 默认 `2` [E: packages/ai/src/api/json-request.ts:88] |
 
-`builtinModels()` 下 `getModelsOfType("image")` 的每条都是 `type: "image"` 且 `api: "openrouter-images"`，且 `provider === "openrouter"` [E: packages/ai/test/images-models.test.ts:392] [E: packages/ai/test/images-models.test.ts:396] [E: packages/ai/test/images-models.test.ts:397]。`provider.getModels()` 仍全是 chat；图像只出现在 `getAllModels()` / `getModelsOfType("image")` [E: packages/ai/test/images-models.test.ts:394] [E: packages/ai/test/images-models.test.ts:395]。同一 upstream id 可分行：`google/gemini-3-pro-image` 的 chat 行 `api: "openai-completions"`，image 行 `api: "openrouter-images"` [E: packages/ai/test/images-models.test.ts:400] [E: packages/ai/test/images-models.test.ts:401] [E: packages/ai/test/images-models.test.ts:402] [E: packages/ai/test/images-models.test.ts:403]。两边 `getAuth` 解析同一 `OPENROUTER_API_KEY` [E: packages/ai/test/images-models.test.ts:406] [E: packages/ai/test/images-models.test.ts:407]。
+## Provider 绑定
 
-`openrouterImagesApi()` 是 lazy `ProviderImages`：第一次调用才 `import("./openrouter-images.ts")` [E: packages/ai/src/api/openrouter-images.lazy.ts:3] [E: packages/ai/src/api/openrouter-images.lazy.ts:5]。compat registry 路径用 `register-builtins.ts` 的 `generateImagesOpenRouter`，失败时返回 lazy-load error `AssistantImages` 而不是 throw [E: packages/ai/src/providers/images/register-builtins.ts:37] [E: packages/ai/src/providers/images/register-builtins.ts:45] [E: packages/ai/src/providers/images/register-builtins.ts:18]。
-
-## OpenRouter wire
-
-`api/openrouter-images.ts` 的 `generateImages` 没有 apiKey 时 throw `No API key for provider: ${model.provider}`，catch 后写成 error/aborted result [E: packages/ai/src/api/openrouter-images.ts:57] [E: packages/ai/src/api/openrouter-images.ts:59] [E: packages/ai/src/api/openrouter-images.ts:112] [E: packages/ai/src/api/openrouter-images.ts:113]。client 是 OpenAI SDK，`baseURL: model.baseUrl`，`fetch` 传入 `options.fetch`（默认 SDK 用 `globalThis.fetch`）[E: packages/ai/src/api/openrouter-images.ts:125] [E: packages/ai/src/api/openrouter-images.ts:127] [E: packages/ai/src/api/openrouter-images.ts:129]。`maxRetries` 在 SDK 侧被设为 0，重试走 `retryProviderRequest` [E: packages/ai/src/api/openrouter-images.ts:70] [E: packages/ai/src/api/openrouter-images.ts:72]。
-
-`buildParams` 把 context 编成单条 user message：text 走 `type: "text"`，image 走 `image_url` data URL；`modalities` 在 `model.output` 含 `"text"` 时是 `["image", "text"]`，否则 `["image"]` [E: packages/ai/src/api/openrouter-images.ts:139] [E: packages/ai/src/api/openrouter-images.ts:154] [E: packages/ai/src/api/openrouter-images.ts:163]。响应里字符串 `message.content` 变成 text block；`message.images[].image_url` 只接受 `data:` URL 并解析 mime + base64 [E: packages/ai/src/api/openrouter-images.ts:94] [E: packages/ai/src/api/openrouter-images.ts:99] [E: packages/ai/src/api/openrouter-images.ts:100] [E: packages/ai/src/api/openrouter-images.ts:103]。
-
-## 设计动机与权衡
-
-图像生成复用 provider / auth / model collection，但 contract 是 Promise result 而不是 `ProviderStreams`。文字模型的 [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md) 不覆盖这条路径 [E: packages/ai/src/models.ts:226] [E: packages/ai/src/types.ts:309] [I]。
-
-`Models.generateImages()` 有意把运行时错误编码成 `AssistantImages.stopReason = "error"|"aborted"`，让上层按统一 image result 处理成功和失败 [E: packages/ai/src/models.ts:346] [E: packages/ai/src/models.ts:966] [E: packages/ai/src/utils/model-operations.ts:50] [I]。全局 `images.ts` `generateImages()` 在缺 API provider 时仍 reject，因为它是按 api 的薄分派，不做 collection 级 catch [E: packages/ai/src/images.ts:8] [E: packages/ai/src/images.ts:9]。
-
-未限定 type 的读取保持 chat-only，避免把 image 行送进 stream picker：`getBuiltinModels` / `Models.getModel` / compat `getModels` 都只返回 chat；测试对 OpenRouter 断言 `compat === chat` 且 `chat + images + classifiers === getAllBuiltinModels` [E: packages/ai/src/providers/all.ts:104] [E: packages/ai/src/models.ts:477] [E: packages/ai/test/images-models.test.ts:374] [E: packages/ai/test/images-models.test.ts:383] [E: packages/ai/test/images-models.test.ts:385]。
+- **OpenRouter**: `openrouterProvider()` 同时挂 `OPENROUTER_MODELS`、`OPENROUTER_IMAGE_MODELS`、`OPENROUTER_CLASSIFIER_MODELS`，并在 `images` map 中注册 `openrouter-chat-images` 与 `openrouter-images` [E: packages/ai/src/providers/openrouter.ts:27] [E: packages/ai/src/providers/openrouter.ts:28] [E: packages/ai/src/providers/openrouter.ts:29] [E: packages/ai/src/providers/openrouter.ts:36] [E: packages/ai/src/providers/openrouter.ts:37] [E: packages/ai/src/providers/openrouter.ts:38]。catalog 构建器按 `endpoints` 分流：仅列出 `/api/v1/images` 而不含 `/api/v1/chat/completions` 的模型使用 `openrouter-images`，其余使用 `openrouter-chat-images`（如 `google/gemini-3-pro-image`）[E: packages/ai/catalog/sources/openrouter.ts:96] [E: packages/ai/catalog/sources/openrouter.ts:102] [E: packages/ai/test/images-models.test.ts:412]。
+- **Radius**: `radiusProvider()` 从 `/v1/config` 读取 `images` 数组并注入 `type: "image"`、`api: "pi-image"`，在 `imageApis: ["pi-image"]` 与 `generateImages` 中委托 `piImageApi()` [E: packages/ai/src/providers/radius-config.ts:156] [E: packages/ai/src/providers/radius-config.ts:163] [E: packages/ai/src/providers/radius.ts:52] [E: packages/ai/src/providers/radius.ts:106] [E: packages/ai/src/providers/radius.ts:107]。
 
 ## gotcha
 
-- 同名 `generateImages` 有两层：`images.ts` 按 `model.api` 查 registry；`Models.generateImages()` 按 `model.provider` 解析 auth。builtin 产品路径走后者 [E: packages/ai/src/images.ts:24] [E: packages/ai/src/models.ts:960]。
-- `hasApi()` 对 image 模型永远 false，即使把 `api` 改成某个 KnownApi 字符串 [E: packages/ai/src/models.ts:1194] [E: packages/ai/src/models.ts:1195] [E: packages/ai/test/images-models.test.ts:138]。
-- `image-models.ts` 的 `getImageModel` / `getImageModels` / `getImageProviders` 仍可读 `IMAGE_MODELS`，但全部标 `@deprecated`，新代码应走 `getBuiltinImageModel` 或 `getModelOfType("image", ...)` [E: packages/ai/src/image-models.ts:32] [E: packages/ai/src/image-models.ts:40] [E: packages/ai/src/image-models.ts:45]。
-- 当前 builtin 图像模型全部挂在 `openrouter` 下；测试断言 `getModelsOfType("image")` 的 provider 都是 `openrouter`。第三方仍可通过 `createProvider({ images })` 注册别的 ImageApi [E: packages/ai/test/images-models.test.ts:397] [E: packages/ai/src/models.ts:1026] [I]。
+- **破坏性更名**: 旧 `openrouter-images` 语义已迁至 `openrouter-chat-images`，`openrouter-images` 现专指 `POST /api/v1/images`；测试断言 `builtinModels()` 中的 OpenRouter image 行只使用这两个 api [E: packages/ai/test/images-models.test.ts:398] [E: packages/ai/test/images-models.test.ts:404] [E: packages/ai/test/classifier-models.test.ts:134]。
+- `openrouter-images` 要求 `context.input` 中必有非空文本 prompt（否则报错），且若响应既非 data URL 又缺 `media_type` 会拒绝猜测 MIME 类型 [E: packages/ai/src/api/openrouter-images.ts:56] [E: packages/ai/src/api/openrouter-images.ts:92]。
+- `openrouter-images` 里 `options.size` 映射到 wire 字段 `resolution`，而 `openrouter-chat-images` 映射到 `image_config.image_size` [E: packages/ai/src/api/openrouter-images.ts:65] [E: packages/ai/src/api/openrouter-chat-images.ts:60]。
+- `hasApi()` 对 image 模型永远返回 `false`；`image-models.ts` 的 `getImageModel` / `getImageModels` / `getImageProviders` 仍标 `@deprecated` [E: packages/ai/src/models.ts:1333] [E: packages/ai/test/images-models.test.ts:138] [E: packages/ai/src/image-models.ts:32] [E: packages/ai/src/image-models.ts:40] [E: packages/ai/src/image-models.ts:45]。
 
 ## 跨包边界
 
-[ref.ai.image-models](../../reference/image-models.md) 覆盖 `IMAGE_MODELS` 结构与 OpenRouter image catalog 的生成规则，不复制本节点的 auth/wire 走读 [I]。
-
-[surface.misc.images](../../surface/misc/images.md) 覆盖用户输入图像、`inputLimits.images.resize` 与终端渲染；那些 `ImageContent` 可以成为 `ImagesContext.input`，但 CLI/TUI 输入路径不等于 `Models.generateImages()` [I]。
+[ref.ai.image-models](../../reference/image-models.md) 覆盖 `IMAGE_MODELS` 结构；[subsys.ai.pi-messages](pi-messages.md) 说明与 `pi-image` 同源的 Pi chat wire 协议；[surface.misc.images](../../surface/misc/images.md) 覆盖用户输入图像与终端显示，而非图像生成。
 
 ## Sources
 
@@ -121,17 +123,28 @@ updated: b9ab918c62
 - packages/ai/src/models.ts
 - packages/ai/src/types.ts
 - packages/ai/src/utils/model-operations.ts
+- packages/ai/src/api/json-request.ts
+- packages/ai/src/api/openrouter-chat-images.ts
+- packages/ai/src/api/openrouter-chat-images.lazy.ts
 - packages/ai/src/api/openrouter-images.ts
 - packages/ai/src/api/openrouter-images.lazy.ts
+- packages/ai/src/api/openrouter-images-shared.ts
+- packages/ai/src/api/pi-image.ts
+- packages/ai/src/api/pi-image.lazy.ts
 - packages/ai/src/providers/images/register-builtins.ts
 - packages/ai/src/providers/openrouter.ts
+- packages/ai/src/providers/radius.ts
+- packages/ai/src/providers/radius-config.ts
 - packages/ai/src/providers/all.ts
+- packages/ai/catalog/sources/openrouter.ts
 - packages/ai/test/images-models.test.ts
+- packages/ai/test/classifier-models.test.ts
 
 ## 相关
 
-- [ref.ai.image-models](../../reference/image-models.md): `IMAGE_MODELS` 结构 catalog 与 OpenRouter 图像模型的生成/读取边界。
-- [subsys.ai.model-discovery](model-discovery.md): `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 三分 catalog 与 chat-only 默认读取。
-- [surface.misc.images](../../surface/misc/images.md): 输入图像与终端显示，不是 provider 生成调用。
-- [subsys.ai.provider-registry](provider-registry.md): `builtinProviders()` 含 `openrouterProvider()`；不再有独立 `builtinImagesProviders()`。
-- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md): chat `stream`/`streamSimple`；图像生成不走该 contract。
+- [ref.ai.image-models](../../reference/image-models.md): `IMAGE_MODELS` 结构 catalog。
+- [subsys.ai.model-discovery](model-discovery.md): 三分 catalog 与 chat-only 默认读取。
+- [surface.misc.images](../../surface/misc/images.md): 输入图像与终端渲染。
+- [subsys.ai.provider-registry](provider-registry.md): `openrouterProvider()` 与 `radiusProvider()` 注册。
+- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md): chat `ProviderStreams` 调度边界。
+- [subsys.ai.pi-messages](pi-messages.md): 与 `pi-image` 同源的 Pi chat wire 协议。

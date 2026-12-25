@@ -9,116 +9,123 @@ source:
   - packages/ai/src/api/lazy.ts
   - packages/ai/src/types.ts
   - packages/ai/src/utils/transcript.ts
+  - packages/ai/package.json
   - packages/ai/src/api/openai-responses.lazy.ts
   - packages/ai/src/api/anthropic-messages.lazy.ts
   - packages/ai/src/api/google-generative-ai.lazy.ts
+  - packages/ai/src/api/google-interactions.lazy.ts
   - packages/ai/src/api/bedrock-converse-stream.lazy.ts
+  - packages/ai/src/api/openrouter-chat-images.lazy.ts
   - packages/ai/src/api/openrouter-images.lazy.ts
+  - packages/ai/src/api/pi-image.lazy.ts
+  - packages/ai/src/api/openai-decisions.lazy.ts
+  - packages/ai/src/api/pi-decision.lazy.ts
   - packages/ai/src/api/openai-responses.ts
   - packages/ai/src/api/openai-responses-shared.ts
   - packages/ai/src/api/anthropic-messages.ts
   - packages/ai/src/api/openai-completions.ts
   - packages/ai/src/api/transform-messages.ts
   - packages/ai/src/providers/github-copilot.ts
+  - packages/ai/src/providers/images/register-builtins.ts
+  - packages/ai/src/providers/classifiers/register-builtins.ts
 symbols:
   - ProviderStreams
+  - ProviderImages
+  - ProviderClassifier
   - TranscriptContext
   - stream
   - streamSimple
   - normalizeContext
+  - KnownApi
+  - KnownImageApi
+  - KnownClassifierApi
 related:
   - spine.provider-stream
   - ref.ai.wire-protocol-catalog
   - subsys.ai.message-transform
+  - subsys.ai.google-interactions
+  - subsys.ai.image-generation
+  - subsys.ai.classifiers
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.wire-protocol-dispatch` 说明 `pi-ai` 如何把统一的 `Model` + `Context` streaming request 先 `normalizeContext()` 成 `TranscriptContext`,再按 `Model.api` 分派到 `packages/ai/src/api/<name>.ts` 的 `stream` / `streamSimple` wire implementation。
+> `subsys.ai.wire-protocol-dispatch` 说明 `pi-ai` 如何把统一的 `Model` + `Context` streaming 请求先 `normalizeContext()` 成 `TranscriptContext`，再按 `Model.api` 派发到 `packages/ai/src/api/<name>.ts` 的 `stream` / `streamSimple`；同时列出全部 **19** 个内置 wire API 枚举（**11** `KnownApi` + **3** `KnownImageApi` + **5** `KnownClassifierApi`）与内置默认注册的 `sideEffects` 边界。
 
 ## 能回答的问题
 
-- `ProviderStreams` 对每个 wire implementation 要求哪些导出函数,context 类型是什么?
-- `Models.stream` 和 `Models.streamSimple` 在调用 provider 前如何把 `Context` 收成 `TranscriptContext`?
-- wire module 必须用 `getCurrentSystemPrompt` / `getCurrentTools` 读什么?
-- `onProviderStreamEvent` 属于哪一层的 options,dispatch 是否改写它?
-- `createProvider` 如何在单一 API implementation 与 `model.api` map 之间选择?
-- `<name>.lazy.ts` 文件在 dispatch 链路中承担什么职责?
-- 缺失 `model.api` implementation 时,错误为什么表现为 stream error 而不是同步 throw?
+- `KnownApi`、`KnownImageApi` 与 `KnownClassifierApi` 当前分别有哪些成员？
+- `ProviderStreams`、`ProviderImages`、`ProviderClassifier` 的 contract 各自是什么？
+- `Models.stream` 和 `Models.streamSimple` 如何把 `Context` 收成 `TranscriptContext` 并经 `lazyStream` 派发？
+- `createProvider` 如何在单一 API implementation 与 `model.api` map 之间选择？
+- `<name>.lazy.ts` 与 `packages/ai/package.json` 的 `sideEffects` 在默认注册中承担什么角色？
+- 缺失 `model.api` implementation 时，错误为什么表现为 stream error 而不是同步 throw？
+
+## 19 个内置 Wire API 枚举
+
+`packages/ai/src/types.ts` 定义了三组互不混用的 wire API 枚举：
+
+- **`KnownApi`（11 个 chat/text API）**: `openai-completions`、`mistral-conversations`、`openai-responses`、`azure-openai-responses`、`openai-codex-responses`、`anthropic-messages`、`bedrock-converse-stream`、`google-generative-ai`、`google-vertex`、`google-interactions`（新增）、`pi-messages` [E: packages/ai/src/types.ts:67] [E: packages/ai/src/types.ts:77] [E: packages/ai/src/types.ts:78]。
+- **`KnownImageApi`（3 个图像生成 API）**: `openrouter-chat-images`（由原 chat-completions 版更名）、`openrouter-images`（新增 `POST /api/v1/images`）、`pi-image` [E: packages/ai/src/types.ts:82]。
+- **`KnownClassifierApi`（5 个结构化分类器 API）**: `typesafe-system-one`、`cloudflare-workers-ai-system-one`、`llama-cpp-classify`、`openai-decisions`、`pi-decision` [E: packages/ai/src/types.ts:86] [E: packages/ai/src/types.ts:87] [E: packages/ai/src/types.ts:90] [E: packages/ai/src/types.ts:91]。
+
+三个开放类型 `Api`、`ImageApi`、`ClassifierApi` 分别通过 `| (string & {})` 允许自定义字符串 [E: packages/ai/src/types.ts:80] [E: packages/ai/src/types.ts:84] [E: packages/ai/src/types.ts:93]。
 
 ## 职责边界
 
-wire 协议调度层的职责是选择并调用一个 `ProviderStreams` implementation;`ProviderStreams` 的 runtime contract 必选 `stream` 与 `streamSimple`(二者接收 `TranscriptContext`,返回 `AssistantMessageEventStream`),并可选 `fetchDeferred` / `cancelDeferred`。[E: packages/ai/src/types.ts:288] [E: packages/ai/src/types.ts:289] [E: packages/ai/src/types.ts:290] [E: packages/ai/src/types.ts:295] [E: packages/ai/src/types.ts:300] 因此 provider-specific payload 构造与 event normalization 不属于 dispatch contract 本身,而属于具体 `api/<name>.ts` implementation 的职责边界。[I]
+chat 调度层的运行时 contract 是 `ProviderStreams`：必选 `stream` 与 `streamSimple`（接收 `TranscriptContext`，返回 `AssistantMessageEventStream`），可选 `fetchDeferred` / `cancelDeferred` [E: packages/ai/src/types.ts:337] [E: packages/ai/src/types.ts:338] [E: packages/ai/src/types.ts:339] [E: packages/ai/src/types.ts:344] [E: packages/ai/src/types.ts:349]。`ProviderImages` 与 `ProviderClassifier` 是平行的 Promise contract（`generateImages` / `classify`），不走 `ProviderStreams` [E: packages/ai/src/types.ts:358] [E: packages/ai/src/types.ts:359] [E: packages/ai/src/types.ts:367] [E: packages/ai/src/types.ts:368]。
 
-dispatch 的输入模型是 `Model<TApi>`,其中 `api` 字段保存 wire 协议名,`provider` 字段保存 provider id;因此同一个 provider 可以持有多个 API implementation,选择键来自 model metadata 而不是 caller 手写的协议枚举。[E: packages/ai/src/models.ts:1039] [E: packages/ai/src/models.ts:1068]
-
-`Models.stream` / `Models.streamSimple` 是上层统一入口、auth 边界和 transcript 归一边界:它们先 `normalizeContext(context)` 得到 `TranscriptContext`,再返回 `lazyStream` 包装的 `AssistantMessageEventStream`,在异步 setup 中执行 provider lookup、auth 合并和 `provider.stream(requestModel, transcript, requestOptions)`。[E: packages/ai/src/models.ts:876] [E: packages/ai/src/models.ts:881] [E: packages/ai/src/models.ts:888] [E: packages/ai/src/models.ts:900] [E: packages/ai/src/models.ts:901] [E: packages/ai/src/utils/transcript.ts:30]
+内置全局 registry 路径通过 `packages/ai/package.json` 的 `sideEffects` 保留自动注册入口：`./dist/compat.js`、`./dist/images.js`、`./dist/providers/classifiers/register-builtins.js` 与 `./dist/providers/images/register-builtins.js` [E: packages/ai/package.json:8] [E: packages/ai/package.json:9] [E: packages/ai/package.json:10] [E: packages/ai/package.json:11] [E: packages/ai/package.json:12]。`registerBuiltInImagesApiProviders()` 注册全部 3 个 image API；`registerBuiltInClassifierApiProviders()` 以 `satisfies Record<KnownClassifierApi, ProviderClassifier>` 注册全部 5 个 classifier API [E: packages/ai/src/providers/images/register-builtins.ts:77] [E: packages/ai/src/providers/images/register-builtins.ts:79] [E: packages/ai/src/providers/images/register-builtins.ts:83] [E: packages/ai/src/providers/images/register-builtins.ts:86] [E: packages/ai/src/providers/classifiers/register-builtins.ts:10] [E: packages/ai/src/providers/classifiers/register-builtins.ts:16] [E: packages/ai/src/providers/classifiers/register-builtins.ts:18]。
 
 ## 关键文件
 
-- `packages/ai/src/types.ts`:定义 `KnownApi` 名称集合、`ApiOptionsMap` / `ApiStreamOptions<TApi>` 的类型映射、`ProviderStreams` 的 wire module contract(`TranscriptContext`)、`StreamFunction` 的函数形状,以及 `onProviderStreamEvent`。[E: packages/ai/src/types.ts:17] [E: packages/ai/src/types.ts:259] [E: packages/ai/src/types.ts:276] [E: packages/ai/src/types.ts:288] [E: packages/ai/src/types.ts:200] [E: packages/ai/src/types.ts:373] [E: packages/ai/src/types.ts:375]
-- `packages/ai/src/models.ts`:实现 `ModelsImpl.stream` / `streamSimple` 的 `normalizeContext` + provider/auth wrapper,以及 `createProvider` 对单 API 与 per-API map 的 dispatch。[E: packages/ai/src/models.ts:876] [E: packages/ai/src/models.ts:1039] [E: packages/ai/src/models.ts:1068] [E: packages/ai/src/models.ts:1121]
-- `packages/ai/src/utils/transcript.ts`:`normalizeContext` / `getCurrentSystemPrompt` / `getCurrentTools` / `resolveTranscript`。[E: packages/ai/src/utils/transcript.ts:30] [E: packages/ai/src/utils/transcript.ts:58] [E: packages/ai/src/utils/transcript.ts:99]
-- `packages/ai/src/api/lazy.ts`:实现 `lazyStream` 和 `lazyApi`,把 lazy import/auth/setup 的异步失败转为 terminal `error` event。[E: packages/ai/src/api/lazy.ts:46] [E: packages/ai/src/api/lazy.ts:54] [E: packages/ai/src/api/lazy.ts:73]
-- `packages/ai/src/api/<name>.lazy.ts`:文字模型 wire 协议的常规 lazy wrapper 返回 `ProviderStreams`,并直接 `lazyApi(() => import("./<name>.ts"))`。[E: packages/ai/src/api/openai-responses.lazy.ts:4] [E: packages/ai/src/api/anthropic-messages.lazy.ts:4] [E: packages/ai/src/api/google-generative-ai.lazy.ts:4]
-- `packages/ai/src/api/<name>.ts`:`StreamFunction` 要求 `stream(model, context: TranscriptContext, options?)`。OpenAI Responses 与 Anthropic Messages 是这一路径的代表性 implementation。[E: packages/ai/src/api/openai-responses.ts:127] [E: packages/ai/src/api/openai-responses.ts:129] [E: packages/ai/src/api/anthropic-messages.ts:571] [E: packages/ai/src/api/anthropic-messages.ts:573]
+- `packages/ai/src/types.ts`: `KnownApi` / `KnownImageApi` / `KnownClassifierApi`、`ApiOptionsMap` / `ApiStreamOptions`、`ProviderStreams` / `ProviderImages` / `ProviderClassifier`、`StreamFunction`、`onProviderStreamEvent` [E: packages/ai/src/types.ts:67] [E: packages/ai/src/types.ts:82] [E: packages/ai/src/types.ts:86] [E: packages/ai/src/types.ts:307] [E: packages/ai/src/types.ts:337] [E: packages/ai/src/types.ts:241] [E: packages/ai/src/types.ts:424]。
+- `packages/ai/src/models.ts`: `ModelsImpl.stream` / `streamSimple` 与 `createProvider` 单 API / by-API map dispatch [E: packages/ai/src/models.ts:967] [E: packages/ai/src/models.ts:996] [E: packages/ai/src/models.ts:1148] [E: packages/ai/src/models.ts:1195] [E: packages/ai/src/models.ts:1197]。
+- `packages/ai/src/utils/transcript.ts`: `normalizeContext` / `getCurrentSystemPrompt` / `getCurrentTools` / `resolveTranscript` / `resolveTranscriptTools` [E: packages/ai/src/utils/transcript.ts:30] [E: packages/ai/src/utils/transcript.ts:58] [E: packages/ai/src/utils/transcript.ts:99] [E: packages/ai/src/utils/transcript.ts:115] [E: packages/ai/src/utils/transcript.ts:252]。
+- `packages/ai/src/api/lazy.ts`: `lazyStream` 与 `lazyApi`（按 `LazyApiCapabilities` 转发 deferred 方法）[E: packages/ai/src/api/lazy.ts:65] [E: packages/ai/src/api/lazy.ts:82] [E: packages/ai/src/api/lazy.ts:100] [E: packages/ai/src/api/lazy.ts:105]。
+- `packages/ai/src/api/<name>.lazy.ts`: chat 懒包装调用 `lazyApi(() => import("./<name>.ts"))`；`anthropicMessagesApi(settings?)` 支持可选配置闭包缓存；`googleInteractionsApi()` 包装 `google-interactions.ts` [E: packages/ai/src/api/openai-responses.lazy.ts:4] [E: packages/ai/src/api/anthropic-messages.lazy.ts:6] [E: packages/ai/src/api/anthropic-messages.lazy.ts:7] [E: packages/ai/src/api/google-generative-ai.lazy.ts:4] [E: packages/ai/src/api/google-interactions.lazy.ts:4]。
+- `packages/ai/src/api/openrouter-chat-images.lazy.ts`、`openrouter-images.lazy.ts`、`pi-image.lazy.ts`: 返回 `ProviderImages` [E: packages/ai/src/api/openrouter-chat-images.lazy.ts:3] [E: packages/ai/src/api/openrouter-images.lazy.ts:3] [E: packages/ai/src/api/pi-image.lazy.ts:3]。
+- `packages/ai/src/api/openai-decisions.lazy.ts`、`pi-decision.lazy.ts`: 返回 `ProviderClassifier` [E: packages/ai/src/api/openai-decisions.lazy.ts:3] [E: packages/ai/src/api/pi-decision.lazy.ts:3]。
 
 ## 数据模型
 
-`ProviderStreams` 是调度层的最小可执行值:必选 `stream(model, context: TranscriptContext, options?)` 和 `streamSimple(model, context: TranscriptContext, options?)`,二者都返回 `AssistantMessageEventStream`;可选 `fetchDeferred` / `cancelDeferred` 由 `createProvider` 在任一 implementation 声明时挂到 provider,并由 `lazyApi` 按 `LazyApiCapabilities` 转发。[E: packages/ai/src/types.ts:289] [E: packages/ai/src/types.ts:290] [E: packages/ai/src/models.ts:1121] [E: packages/ai/src/models.ts:1126] [E: packages/ai/src/api/lazy.ts:68]
+`TranscriptContext` 仅携带 `messages`，prompt 与 tool 变更位于 system messages；`Context` 是公开调用入口的简写 [E: packages/ai/src/types.ts:825] [E: packages/ai/src/types.ts:839]。`ApiOptionsMap` 把全部 11 个 `KnownApi` 映射到具体 options 类型（含 `"google-interactions": GoogleInteractionsOptions`），未知字符串回退到 `StreamOptions & Record<string, unknown>` [E: packages/ai/src/types.ts:307] [E: packages/ai/src/types.ts:315] [E: packages/ai/src/types.ts:325]。`onProviderStreamEvent` 位于 `StreamOptions` 上，dispatch 层原样透传不改写 [E: packages/ai/src/types.ts:241]。
 
-`TranscriptContext` 只有 `messages`;prompt 与 tools 活在 system messages 的 `content` / `toolsAdded` / `toolsRemoved` 上。`Context` 仍是公开入口的 shorthand。[E: packages/ai/src/types.ts:734] [E: packages/ai/src/types.ts:748] [E: packages/ai/src/utils/transcript.ts:10] [E: packages/ai/src/utils/transcript.ts:20]
+`CreateProviderOptions.api` 接受单一 `ProviderStreams` 或 `Partial<Record<TApi, ProviderStreams>>`；若提供 `images` 或 `classifiers`，chat `api` 可省略，但三者至少需要一个非空实现 [E: packages/ai/src/models.ts:1133] [E: packages/ai/src/models.ts:1137] [E: packages/ai/src/models.ts:1160]。
 
-`StreamFunction<TApi, TOptions>` 是 wire implementation 的函数形状,第一个数据参数是 `TranscriptContext`,返回 `AssistantMessageEventStream`。[E: packages/ai/src/types.ts:373] [E: packages/ai/src/types.ts:375]
-
-`CreateProviderOptions.api` 接受两种形态:一个 `ProviderStreams` 供所有 models 复用,或一个 `Partial<Record<TApi, ProviderStreams>>` 供 mixed-API provider 按 `model.api` 分派。也可以只给 `images` / `classifiers` 而不给 chat `api`(例如 TypeSafe)。[E: packages/ai/src/models.ts:994] [E: packages/ai/src/models.ts:1024] [E: packages/ai/src/models.ts:1050]
-
-`ApiStreamOptions<TApi>` 把 known API string 映射到 provider-specific options type;未知自定义 API string 退回到 generic `StreamOptions & Record<string, unknown>`。`onProviderStreamEvent` 在 `StreamOptions` 上,dispatch 原样转交,不改写。[E: packages/ai/src/types.ts:200] [E: packages/ai/src/types.ts:276] [E: packages/ai/src/models.ts:1121]
-
-`SimpleStreamOptions` 是统一 convenience surface,在 `StreamOptions` 上额外携带 `toolChoice`、`reasoning`、`deferred` 与 `thinkingBudgets`。[E: packages/ai/src/types.ts:352] [E: packages/ai/src/types.ts:354] [E: packages/ai/src/types.ts:355] [E: packages/ai/src/types.ts:357]
+`SimpleStreamOptions` 在 `StreamOptions` 上叠加 `toolChoice`、`reasoning`、`deferred` 与 `thinkingBudgets` [E: packages/ai/src/types.ts:403] [E: packages/ai/src/types.ts:405] [E: packages/ai/src/types.ts:406] [E: packages/ai/src/types.ts:408] [E: packages/ai/src/types.ts:410]。
 
 ## 控制流
 
-1. `ModelsImpl.stream@packages/ai/src/models.ts:865` 先 `normalizeContext(context)`,再 `lazyStream(model, async () => ...)`,所以 caller 立即得到一个 `AssistantMessageEventStream`;真正的 provider lookup 在 setup 回调内执行。[E: packages/ai/src/models.ts:876] [E: packages/ai/src/models.ts:881] [E: packages/ai/src/models.ts:882] [E: packages/ai/src/api/lazy.ts:50] [E: packages/ai/src/api/lazy.ts:60]
-2. setup 回调执行 `requireChatProvider(model)`,再执行 `applyAuth(model, options)`,最后调用 `provider.stream(requestModel, transcript, requestOptions)`;`streamSimple` 用同样框架调用 `provider.streamSimple(...)`。[E: packages/ai/src/models.ts:883] [E: packages/ai/src/models.ts:884] [E: packages/ai/src/models.ts:888] [E: packages/ai/src/models.ts:905]
-3. `applyAuth` 把 resolved auth 的 `baseUrl` 写入 request model,并合并 `apiKey`、`headers`、`env`;显式 request options 对 `apiKey` 优先。[E: packages/ai/src/models.ts:842] [E: packages/ai/src/models.ts:864] [E: packages/ai/src/models.ts:865]
-4. `createProvider@packages/ai/src/models.ts:1028` 先判断 `input.api` 是否有 callable `stream`;有则视作 single `ProviderStreams`,否则视作 by-API map。[E: packages/ai/src/models.ts:1040] [E: packages/ai/src/models.ts:1041] [E: packages/ai/src/models.ts:1044]
-5. `apiFor(model)` 返回 single implementation 或 `byApi?.[model.api]`;这就是 wire 协议按 `Model.api` 派发的核心代码路径。[E: packages/ai/src/models.ts:1068]
-6. `dispatch(model, run)` 找不到 implementation 时返回 `lazyStream` 包装的 `ModelsError("stream", ...)`;因此缺失 API implementation 会进入 `lazyStream` 的 async setup failure 路径,而不是从 provider method 同步抛出。[E: packages/ai/src/models.ts:1074] [E: packages/ai/src/models.ts:1075] [E: packages/ai/src/models.ts:1077] [E: packages/ai/src/api/lazy.ts:54]
-7. provider 的 `stream` / `streamSimple` method 只把 `model/context/options` 转交给 dispatch 选出的 `ProviderStreams.stream` 或 `ProviderStreams.streamSimple`。[E: packages/ai/src/models.ts:1121] [E: packages/ai/src/models.ts:1122]
-8. `lazyApi(load, capabilities?)` 自身返回 `ProviderStreams`:它的 `stream` / `streamSimple` 等待 `load()` 后调用目标 module,并把同一个 `TranscriptContext` 传下去。[E: packages/ai/src/api/lazy.ts:73] [E: packages/ai/src/api/lazy.ts:75] [E: packages/ai/src/api/lazy.ts:76]
-9. `lazyStream` 的 `setup().catch` 构造 `error` assistant message,向 outer stream push `{ type: "error", reason: "error", error: message }`,再 `end(message)`。[E: packages/ai/src/api/lazy.ts:54] [E: packages/ai/src/api/lazy.ts:56] [E: packages/ai/src/api/lazy.ts:57]
+1. `ModelsImpl.stream` 先调用 `normalizeContext(context)`，再以 `lazyStream(model, async () => ...)` 立即返回 `AssistantMessageEventStream` [E: packages/ai/src/models.ts:967] [E: packages/ai/src/models.ts:973] [E: packages/ai/src/api/lazy.ts:65] [E: packages/ai/src/api/lazy.ts:92]。
+2. 异步 setup 依次执行 `requireChatProvider(model)` 与 `applyAuth(model, options)`，再调用 `provider.stream(requestModel, transcript, requestOptions)`；`streamSimple` 对称调用 `provider.streamSimple(...)` [E: packages/ai/src/models.ts:918] [E: packages/ai/src/models.ts:922] [E: packages/ai/src/models.ts:996] [E: packages/ai/src/models.ts:998]。
+3. `applyAuth()` 把 resolved auth 的 `baseUrl` 写入 `requestModel`，并按大小写不敏感规则合并 `apiKey`、`headers`、`env`、`identity` 与 `transformHeaders` [E: packages/ai/src/models.ts:922] [E: packages/ai/src/models.ts:948] [E: packages/ai/src/models.ts:952] [E: packages/ai/src/models.ts:954]。
+4. `createProvider()` 检查 `typeof input.api.stream === "function"` 区分单实现与 by-API map [E: packages/ai/src/models.ts:1148] [E: packages/ai/src/models.ts:1150]。
+5. `apiFor(model)` 返回 `single ?? byApi?.[model.api]`；这就是按 `Model.api` 派发的核心路径 [E: packages/ai/src/models.ts:1195]。
+6. `dispatch()` 在 `apiFor(model)` 返回 `undefined` 时通过 `lazyStream` 抛出 `ModelsError("stream", ...)`，使缺失实现转为流错误事件而非同步抛异常 [E: packages/ai/src/models.ts:1197] [E: packages/ai/src/models.ts:1204] [E: packages/ai/src/api/lazy.ts:82]。
+7. `lazyApi(load, capabilities?)` 首次调用时执行 `load()` 并转发同一个 `TranscriptContext` [E: packages/ai/src/api/lazy.ts:105] [E: packages/ai/src/api/lazy.ts:107] [E: packages/ai/src/api/lazy.ts:108]。
+8. `lazyStream()` 的 `.catch` 构造 `error` / `aborted` 终态消息，推送 `{ type: "error", ... }` 并 `end(message)` [E: packages/ai/src/api/lazy.ts:82] [E: packages/ai/src/api/lazy.ts:84] [E: packages/ai/src/api/lazy.ts:88]。
 
 ## 设计动机与权衡
 
-dispatch 以 `ProviderStreams` 为 runtime value,让 provider factory 可以只声明一个 single implementation,也可以声明 mixed-API map;GitHub Copilot 就把 `"anthropic-messages"`、`"openai-completions"`、`"openai-responses"` 三个 `model.api` 显式映射到不同 lazy wrappers。[E: packages/ai/src/models.ts:1040] [E: packages/ai/src/providers/github-copilot.ts:28] [E: packages/ai/src/providers/github-copilot.ts:29] [E: packages/ai/src/providers/github-copilot.ts:30] [E: packages/ai/src/providers/github-copilot.ts:31]
+GitHub Copilot 是典型的 mixed-API provider：它在 `api` map 中绑定 `anthropic-messages`、`openai-completions`、`openai-responses`，并在 `classifiers` map 中绑定 `openai-decisions` 与 `typesafe-system-one`（经 `copilotV1()` 补齐 `/v1` 前缀）[E: packages/ai/src/providers/github-copilot.ts:65] [E: packages/ai/src/providers/github-copilot.ts:66] [E: packages/ai/src/providers/github-copilot.ts:67] [E: packages/ai/src/providers/github-copilot.ts:70] [E: packages/ai/src/providers/github-copilot.ts:71]。
 
-`lazyStream` 把 auth resolution、dynamic import、缺失 API implementation 这些 setup failure 都压进同一个 assistant event protocol。[E: packages/ai/src/api/lazy.ts:46] [E: packages/ai/src/api/lazy.ts:54] [I]
+`streamSimple()` 把统一 `reasoning` 等参数留给各 wire module 自行翻译：OpenAI Responses 经 `clampThinkingLevel` 产出 `reasoningEffort`；Anthropic Messages 在禁用、adaptive thinking 与 budget thinking 三路分流 [E: packages/ai/src/api/openai-responses.ts:271] [E: packages/ai/src/api/openai-responses.ts:272] [E: packages/ai/src/api/anthropic-messages.ts:1160] [E: packages/ai/src/api/anthropic-messages.ts:1172]。
 
-`streamSimple` 保持统一 caller surface,但 provider options 的具体映射仍在 wire module 内完成;例如 OpenAI Responses 把 `reasoning` clamp 后转成 `reasoningEffort`,Anthropic Messages 在 no-reasoning、adaptive thinking、budget thinking 三种路径间选择 provider-specific options。[E: packages/ai/src/api/openai-responses.ts:238] [E: packages/ai/src/api/openai-responses.ts:250] [E: packages/ai/src/api/anthropic-messages.ts:941] [E: packages/ai/src/api/anthropic-messages.ts:950] [E: packages/ai/src/api/anthropic-messages.ts:970]
-
-wire 实现必须从 transcript 读 prompt/tools。Anthropic `stream` 入口立刻 `getCurrentTools(normalizedContext.messages)`;Completions `buildParams` 用 `resolveTranscriptTools(context.messages, ...)`。自定义 `streamSimple` 同样必须读 `getCurrentSystemPrompt(context.messages)` / `getCurrentTools(context.messages)`,不能再期望 `context.systemPrompt` / `context.tools`。[E: packages/ai/src/api/anthropic-messages.ts:578] [E: packages/ai/src/api/openai-completions.ts:813] [E: packages/ai/src/utils/transcript.ts:58] [E: packages/ai/src/utils/transcript.ts:99]
+所有 wire 实现必须从 `TranscriptContext.messages` 读取 prompt/tools（例如 Anthropic 调用 `getCurrentTools()`，Completions 调用 `resolveTranscriptTools()`）[E: packages/ai/src/api/anthropic-messages.ts:718] [E: packages/ai/src/api/openai-completions.ts:730]。
 
 ## gotcha
 
-不要把 README 或 provider 名称当作 wire 协议 ground truth。[I] 文字模型 wire 协议的核验路径是 `Model.api` -> `createProvider` 的 `api` / by-API map -> `api/<name>.lazy.ts` -> `api/<name>.ts` 的 `stream` / `streamSimple`。[E: packages/ai/src/models.ts:1068] [E: packages/ai/src/api/lazy.ts:76]
-
-Bedrock 的 lazy wrapper 是一个特例:它通过 variable specifier import 加载 Node-only AWS SDK implementation,并允许 Bun binary build 注入 `bedrockModuleOverride`;因此不能把所有 `<name>.lazy.ts` 都机械理解成一行静态 dynamic import。[E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:10] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:22] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:26] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:29]
-
-`KnownApi` 是已知文字 API 的类型集合,但 `Api = KnownApi | (string & {})` 允许 custom API string;如果 custom provider 给出未知 `model.api`,运行时仍必须提供匹配的 `ProviderStreams` map entry,否则 dispatch 会生成 stream error。[E: packages/ai/src/types.ts:17] [E: packages/ai/src/types.ts:29] [E: packages/ai/src/models.ts:1068] [E: packages/ai/src/models.ts:1077]
-
-图片 API 不走本节点的 `ProviderStreams` contract;`ProviderImages` 使用 `generateImages(...)` Promise contract,`openrouter-images.lazy.ts` 也返回 `ProviderImages` 而不是 `ProviderStreams`。[E: packages/ai/src/types.ts:309] [E: packages/ai/src/types.ts:310] [E: packages/ai/src/api/openrouter-images.lazy.ts:3] [E: packages/ai/src/api/openrouter-images.lazy.ts:4]
+- `bedrock-converse-stream.lazy.ts` 是特例：使用变量 specifier 动态导入 Node-only AWS SDK，并提供 `setBedrockProviderModule()`（Bun 单文件构建）与 `setBedrockProviderLoader()`（Node bundle 分块）[E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:12] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:24] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:34] [E: packages/ai/src/api/bedrock-converse-stream.lazy.ts:38]。
+- `anthropic-messages.lazy.ts` 可接收 `AnthropicMessagesSettings`，在传入 `settings` 时把创建的 `streams` 缓存在闭包里，而不是直接无参 `lazyApi()` [E: packages/ai/src/api/anthropic-messages.lazy.ts:6] [E: packages/ai/src/api/anthropic-messages.lazy.ts:9] [E: packages/ai/src/api/anthropic-messages.lazy.ts:10]。
+- `sideEffects` 仅保护兼容全局注册表路径（`compat.js`、`images.js` 与两个 `register-builtins.js`）；`Models` 集合路径直接通过 provider 工厂传懒加载函数 [E: packages/ai/package.json:8] [E: packages/ai/package.json:11] [E: packages/ai/package.json:12]。
 
 ## 跨包边界
 
-`spine.provider-stream` 描述从 `Models.stream` 到 normalized assistant events 的端到端主路径;本节点只展开其中 `ProviderStreams` selection、lazy loading 与 `model.api` dispatch 这一段。[I]
+[spine.provider-stream](../../spine/provider-stream.md) 覆盖端到端 streaming 主路径；[subsys.ai.message-transform](message-transform.md) 覆盖 wire payload 前的 `transformMessages()` 归一化（由各 adapter 内部调用）[E: packages/ai/src/api/transform-messages.ts:91] [E: packages/ai/src/api/openai-responses-shared.ts:253] [E: packages/ai/src/api/anthropic-messages.ts:1369]。
 
-`subsys.ai.message-transform` 是 wire payload 前的消息归一化边界:dispatch 层只把 `TranscriptContext` 交给 wire module。`transformMessages(messages, model, ...)` 本身处理 unsupported image downgrade、thinking replay、tool call id normalization 与 orphaned tool result 补齐,并由 provider-specific builders 调用。[E: packages/ai/src/api/transform-messages.ts:64] [E: packages/ai/src/api/openai-responses-shared.ts:179] [E: packages/ai/src/api/anthropic-messages.ts:1134]
-
-`ref.ai.wire-protocol-catalog` 应逐项列出每个 `api/<name>.lazy.ts`、目标 `api/<name>.ts` 与 provider bindings;本节点只保留 dispatch invariant 和 representative evidence。[I]
-
-下游 agent / coding-agent 应通过 `Models.stream` / `Models.streamSimple` 或兼容 facade 消费 `AssistantMessageEventStream`,不应绕过 `Models` 的 auth、`normalizeContext` 与 dispatch 边界直接选择 `api/<name>.ts`。[I]
+[subsys.ai.google-interactions](google-interactions.md) 展开新增的第 11 个 chat API；[subsys.ai.image-generation](image-generation.md) 展开 3 个 `KnownImageApi`；[subsys.ai.classifiers](classifiers.md) 展开 5 个 `KnownClassifierApi`；[ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md) 枚举全部 19 个 wire 协议绑定。
 
 ## Sources
 
@@ -126,20 +133,31 @@ Bedrock 的 lazy wrapper 是一个特例:它通过 variable specifier import 加
 - packages/ai/src/api/lazy.ts
 - packages/ai/src/types.ts
 - packages/ai/src/utils/transcript.ts
+- packages/ai/package.json
 - packages/ai/src/api/openai-responses.lazy.ts
 - packages/ai/src/api/anthropic-messages.lazy.ts
 - packages/ai/src/api/google-generative-ai.lazy.ts
+- packages/ai/src/api/google-interactions.lazy.ts
 - packages/ai/src/api/bedrock-converse-stream.lazy.ts
+- packages/ai/src/api/openrouter-chat-images.lazy.ts
 - packages/ai/src/api/openrouter-images.lazy.ts
+- packages/ai/src/api/pi-image.lazy.ts
+- packages/ai/src/api/openai-decisions.lazy.ts
+- packages/ai/src/api/pi-decision.lazy.ts
 - packages/ai/src/api/openai-responses.ts
 - packages/ai/src/api/openai-responses-shared.ts
 - packages/ai/src/api/anthropic-messages.ts
 - packages/ai/src/api/openai-completions.ts
 - packages/ai/src/api/transform-messages.ts
 - packages/ai/src/providers/github-copilot.ts
+- packages/ai/src/providers/images/register-builtins.ts
+- packages/ai/src/providers/classifiers/register-builtins.ts
 
 ## 相关
 
-- [spine.provider-stream](../../spine/provider-stream.md) - `Models.stream` 到 normalized assistant event stream 的端到端主路径。
-- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md) - 每个 wire 协议 lazy wrapper、implementation module 与 provider binding 的目录。
-- [subsys.ai.message-transform](message-transform.md) - provider-specific payload builder 调用前的消息归一化规则。
+- [spine.provider-stream](../../spine/provider-stream.md): `Models.stream` 到 normalized assistant event stream 的端到端主路径。
+- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 19 个 wire 协议的逐实例目录。
+- [subsys.ai.message-transform](message-transform.md): payload 构造前的消息归一化规则。
+- [subsys.ai.google-interactions](google-interactions.md): Google Interactions API 与 AI Ultra OAuth。
+- [subsys.ai.image-generation](image-generation.md): 3 个 `KnownImageApi` 的图像生成管线。
+- [subsys.ai.classifiers](classifiers.md): 5 个 `KnownClassifierApi` 的分类器管线。

@@ -9,7 +9,7 @@ symbols: []
 related: []
 evidence: unknown
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 # 不确定项日志([U] 汇总)
@@ -2138,7 +2138,7 @@ status: draft
 ## [U] 官方 sessions.md 的 `/share` / `/export` 漂移
 
 - 节点: `surface.sessions.management`
-- `packages/coding-agent/docs/sessions.md` 仍写 `/export [file]` = Export session to HTML、`/share` = Upload as private GitHub gist [E: packages/coding-agent/docs/sessions.md:34] 。
+- 历史记录（853a80d26c）：当时 `packages/coding-agent/docs/sessions.md` 仍写 `/export [file]` = Export session to HTML、`/share` = Upload as private GitHub gist；后续版本中该文档行号与内容已重写，此处不再保留失效行号锚点。
 - 代码:`exportSessionForShare()` 先写带 `customType: "pi.share"` 的 JSONL,`shareSession()` 先 Radius 再 gist;`tryShareViaRadius()` 一旦开始上传失败也不回退 gist;`/export` 以 `.jsonl` 后缀分流 JSONL/HTML。
 - `docs/usage.md` 对 `/thinking` Ctrl+S 更准,但对 `/share` 仍写 gist-only。本批以代码为 ground truth,官方页不当 `[E]` 行为源。
 
@@ -2273,6 +2273,26 @@ Node: `subsys.ai.azure-openai-responses`
 - TUI markdown 的 LaTeX 渲染由 `@earendil-works/pi-tui` 的 `renderLatex` option 负责，不是 `Settings` 键。`[U]` 在 `ref.coding-agent.config-keys` 与 `surface.config.settings`。
 - `terminal.showTerminalProgress` 在 `Settings` / getter 里存在，当前 `docs/settings.md` 未列此 key。`[U]` 在 `ref.coding-agent.config-keys`。
 - `SettingsManager.getDefaultThinkingLevel()` 只返回 `this.settings.defaultThinkingLevel`，不读 `DEFAULT_THINKING_LEVEL`；产品层 `"medium"` fallback 的最终消费点不在本批次 source 列表内。`[U]` 在 `surface.config.settings`。
+
+## update-cd9c7cd4bc-mcp-cm-tel
+
+# Batch 10 Uncertainty Notes (`cd9c7cd4bc`)
+
+1. **`52bddb5f7d` reverted in `HEAD` (`cd9c7cd4bc`)** (`subsys.mcp.client`, `subsys.coding-agent.mcp`, `surface.mcp.overview`)
+   - The update brief mentions commit `52bddb5f7d` ("a rejected pre-registered OAuth client keeps its sign-in").
+   - Although `52bddb5f7d` is in git ancestry, it was reverted before `cd9c7cd4bc` (see revert commit `6f9680ef3d` on `ERNDL-1976`).
+   - Verified via `git -C pi grep -n "OAuthClientRejectedError\|OAuthRegistrationUnsupportedError\|preRegisteredClient"` (no matches) and direct reads of `packages/mcp/src/oauth/{errors,flow,auth-provider,sign-in}.ts`: `invalid_client` / `unauthorized_client` still invalidate credentials per `packages/mcp/src/oauth/flow.ts:473`.
+   - Wiki pages accurately reflect `HEAD` (`cd9c7cd4bc`) and note this discrepancy.
+
+2. **Upstream tests not executed locally** (all 4 standalone packages: `codemode`, `mcp`, `telemetry`, `evals`)
+   - `node_modules` are not installed in this checkout, so vitest suites were not executed; all claims are verified statically against source and test files at `cd9c7cd4bc`.
+
+## update-cd9c7cd4bc-roam-durable
+
+# `[U]` 记录 — Batch 4（Roam + Durable，`cd9c7cd4bc`）
+
+- `surface.roam.overview`：Pi Roam 在 Windows 上标注为进行中（`ERNDL-1059`），强杀直接终止进程、SSH hosts 不可用且内置文件 vault 密钥未加密；后续正式支持范围与密钥加密方案待上游完成。
+- `subsys.durable.harness`：`pi-coding-agent`（`pi` CLI）当前仍不依赖 `@earendil-works/pi-durable`，默认会话仍为 `SessionManager` v3 JSONL；未来是否迁移到 `Harness` 尚无源码证据。
 
 ## update-cee5ff7520
 

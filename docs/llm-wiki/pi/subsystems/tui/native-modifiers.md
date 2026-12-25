@@ -18,7 +18,7 @@ symbols:
 related: [subsys.tui.key-pipeline]
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 > `native-modifiers.ts` 是 TUI 的 modifier query 薄封装：它调用 `native-platform.ts` 的 `getNativePlatformHelper()`，失败或 helper 无 `isModifierPressed` 时返回 `false`。路径解析仍集中在 `getNativeModuleCandidates()`。
@@ -48,7 +48,7 @@ updated: b9ab918c62
 - `packages/tui/src/native-platform.ts`: `ModifierKey`、`NativeClipboard`、`loadNativePlatformHelper()`、`getNativePlatformHelper()`、`getNativeClipboard()`。[E: packages/tui/src/native-platform.ts:7] [E: packages/tui/src/native-platform.ts:9] [E: packages/tui/src/native-platform.ts:28] [E: packages/tui/src/native-platform.ts:55] [E: packages/tui/src/native-platform.ts:61]
 - `packages/tui/src/native-module-path.ts`: 按 installed `@earendil-works/pi-tui`、module 相对路径、`process.execPath` 拼候选 [E: packages/tui/src/native-module-path.ts:5] [E: packages/tui/src/native-module-path.ts:14]。
 - `packages/tui/test/native-module-path.test.ts`: bundled chunk 优先命中 installed package;`resolvePackage` 失败时保留 standalone fallback。
-- `packages/tui/src/index.ts`: 公开导出 `getNativeClipboard` / `NativeClipboard`，不单独导出 modifier loader。[E: packages/tui/src/index.ts:112]
+- `packages/tui/src/index.ts`: 公开导出 `getNativeClipboard` / `NativeClipboard`，不单独导出 modifier loader。[E: packages/tui/src/index.ts:114]
 
 ## 数据模型
 
@@ -66,8 +66,8 @@ helper cache 是 `Map<nativePath, helper | undefined>`：缓存的是模块加�
 
 1. `isNativeModifierPressed@packages/tui/src/native-modifiers.ts:5` 调 `getNativePlatformHelper()`；没有 helper 或没有 `isModifierPressed` 返回 `false` [E: packages/tui/src/native-modifiers.ts:6] [E: packages/tui/src/native-modifiers.ts:3]。
 2. native 返回值必须严格 `=== true` 才算 pressed；native 抛错也返回 `false` [E: packages/tui/src/native-modifiers.ts:8] [E: packages/tui/src/native-modifiers.ts:5]。
-3. `getNativePlatformHelper@packages/tui/src/native-platform.ts:53` 只接受 `darwin` / `win32`；其它 platform 立即 `undefined` [E: packages/tui/src/native-platform.ts:56] [E: packages/tui/src/native-platform.ts:57]。
-4. `loadNativePlatformHelper@packages/tui/src/native-platform.ts:26` 只接受 `x64` / `arm64`；拼 `native/${platform}/prebuilds/${platform}-${arch}/${platform}-platform${suffix}.node` [E: packages/tui/src/native-platform.ts:30] [E: packages/tui/src/native-platform.ts:31]。
+3. `getNativePlatformHelper@packages/tui/src/native-platform.ts:55` 只接受 `darwin` / `win32`；其它 platform 立即 `undefined` [E: packages/tui/src/native-platform.ts:56] [E: packages/tui/src/native-platform.ts:57]。
+4. `loadNativePlatformHelper@packages/tui/src/native-platform.ts:28` 只接受 `x64` / `arm64`；拼 `native/${platform}/prebuilds/${platform}-${arch}/${platform}-platform${suffix}.node` [E: packages/tui/src/native-platform.ts:30] [E: packages/tui/src/native-platform.ts:31]。
 5. 同一 `nativePath` 已在 `helpers` map 里则直接返回缓存 [E: packages/tui/src/native-platform.ts:38]。
 6. `getNativeModuleCandidates(nativePath)` 依次收集:
    - `require.resolve("@earendil-works/pi-tui")` 成功时:`dirname(packageEntry)/../` + `nativePath`(installed package root) [E: packages/tui/src/native-module-path.ts:19] [E: packages/tui/src/native-module-path.ts:20]
@@ -90,7 +90,7 @@ optional native dependency:非支持平台、架构、addon 缺失、shape 不�
 
 优先 resolve installed `@earendil-works/pi-tui`,是为了 coding-agent bundle 把 TUI 打进别的 chunk 目录后,仍能找到 package 自带的 prebuild [E: packages/tui/src/native-module-path.ts:19] [E: packages/tui/test/native-module-path.test.ts:8] [I]。
 
-`isNativeModifierPressed()` 仍是 modifier 的稳定入口。clipboard 走 `getNativeClipboard()`，由 package root 导出；`getNativeModuleCandidates` 供 platform helper 复用 [E: packages/tui/src/native-modifiers.ts:5] [E: packages/tui/src/index.ts:112] [E: packages/tui/src/native-module-path.ts:14]。
+`isNativeModifierPressed()` 仍是 modifier 的稳定入口。clipboard 走 `getNativeClipboard()`，由 package root 导出；`getNativeModuleCandidates` 供 platform helper 复用 [E: packages/tui/src/native-modifiers.ts:5] [E: packages/tui/src/index.ts:114] [E: packages/tui/src/native-module-path.ts:14]。
 
 ## Gotcha
 

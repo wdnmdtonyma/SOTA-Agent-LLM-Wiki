@@ -14,7 +14,7 @@ id: surface.tools.bash         # 全局唯一;点分命名空间,且与路径对
 title: bash 执行工具
 kind: tool                     # flow | tool | surface | subsystem | reference | catalog
 tier: T1                       # T0 | T1 | T2 | T3
-pkg: coding-agent              # chord | ai | durable | agent | protocol | client | coding-agent | tui | server | session-backends | telemetry | evals | codemode | mcp | cross
+pkg: coding-agent              # telemetry | schema | chord | tui | codemode | mcp | ai | durable | env | agent | coding-agent | roam | evals | cross
 source: [packages/coding-agent/src/core/tools/bash.ts, packages/coding-agent/src/core/bash-executor.ts]  # 相对 pi/;纯导览可空
 symbols: [createBashTool, BashToolInput, BashOperations]   # 本节点权威覆盖的导出符号(T3 覆盖率据此计)
 related: [spine.tool-call-anatomy, subsys.coding-agent.bash-executor, ref.tools-catalog]  # 其它节点 id,构成图
@@ -28,7 +28,7 @@ updated: <pi HEAD 10 位短 SHA> # fill 时跑 git -C ../../../pi rev-parse --sh
 
 ### 1.2 `pkg` 字段(pi 分层主线)
 
-pi 是分层栈:`chord`(独立 application-composition runtime,不依赖其它 Pi 包)→ `codemode`(QuickJS WASM sandbox)与 `mcp`(独立 MCP client)→ `ai`(provider 引擎)→ `durable`(durable conversation/task/document runtime，含 1.0 可复用 Harness)→ `agent`(可复用 Agent loop)→ `coding-agent`(产品)+ `tui`(渲染)，远程栈为 `protocol`(wire schema/codec)→ `client`(Chord 风格 transport-neutral client) 与 `server`(实验性 composable remote-session 服务端)，另有 `telemetry`(vendor-neutral telemetry contracts)和 `evals`(私有评测 harness)。每节点标 `pkg`,使"这条逻辑属哪一层"可 grep。**跨层节点**(如脊柱总览)标 `pkg: cross`。`pkg` 取值含 `chord`、`durable`、`codemode`、`mcp`。脊柱页须写清 `agent` 与 `coding-agent` 的复用边界，以及 `pi-durable` 才是 1.0 可复用 session/harness；remote protocol/client/server 不等同于本地 RPC mode。`packages/session-backends` 与 agent-core experimental harness 已删除，wiki 不再保留对应节点。
+pi 是分层栈:`telemetry`(vendor-neutral telemetry contracts)→ `schema`(`@earendil-works/pi-schema` 无 eval JSON Schema builders/validator)→ `chord`(`@earendil-works/chord` 跨进程 object/plugin/surface runtime;1.2.0 起不再被 `pi-coding-agent` 依赖)→ `tui`(渲染)→ `codemode`(QuickJS WASM sandbox)与 `mcp`(独立 MCP client)→ `ai`(provider 引擎)→ `durable`(durable conversation/task/document runtime，含可复用 Harness)→ `env`(`@earendil-works/pi-env` Rust daemon + `RemoteExecutionEnv`)→ `agent`(可复用 Agent loop)→ `coding-agent`(`pi` CLI 产品);另有 `apps/roam`(`pkg: roam`, `@earendil-works/pi-roam` + `roam-mac` / `roam-windows`)和 `evals`(私有评测 harness)。每节点标 `pkg`,使"这条逻辑属哪一层"可 grep。**跨层节点**(如脊柱总览)标 `pkg: cross`。`pkg` 取值含 `schema`、`chord`、`durable`、`env`、`codemode`、`mcp`、`roam`。脊柱页须写清 `agent` 与 `coding-agent` 的复用边界，以及 `pi-durable` 才是可复用 session/harness。`packages/session-backends`、agent-core experimental harness 以及 `packages/protocol`、`packages/client`、`packages/server`、`packages/coding-agent/src/client`、`src/cli/experimental`（以及 `src/experimental` 下的 server/worker/durable/vacation 栈；仅保留 `src/experimental/source-resolver.ts`）已删除，wiki 不再保留对应节点。
 
 ### 1.3 正文骨架(H2/H3 可预测)
 
@@ -112,7 +112,7 @@ frontmatter + 符号/变体/键 表(每行一个实例:名 · 类型/签名 · �
 ## 7. pi 专属 ground-truth 约定(写工具/provider/命令节点前必核)
 
 - **内置工具集** ground truth = `packages/coding-agent/src/core/tools/index.ts`(`ToolName` 类型 + `allToolNames` + `createAllToolDefinitions`/`createCodingToolDefinitions`/`createReadOnlyToolDefinitions`),装配进会话在 `packages/coding-agent/src/core/agent-session.ts` 的 `_buildRuntime`。多退少补:漏的补、错的修、不存在的删并记 `[U]`。
-- **provider 集** ground truth = `packages/ai/src/providers/all.ts`(`builtinProviders()`),模型来自各 `providers/<name>.models.ts` 汇入 `models.generated.ts`(**generated,勿改源,改 `scripts/generate-models.ts`**)。
+- **provider 集** ground truth = `packages/ai/src/providers/all.ts`(`builtinProviders()` + 额外导出的 `googleAiUltraProvider()`),模型来自 `packages/ai/catalog/`(`catalog/generate.ts`、`catalog/providers/*.ts`、`catalog/families/*.ts`、`catalog/sources/*.ts`)生成各 `providers/<name>.models.ts` 汇入 `models.generated.ts`(**generated,勿手改**)。
 - **wire 协议** = `packages/ai/src/api/<name>.ts`(经 `<name>.lazy.ts` 懒加载,`models.ts` 按 `Model.api` 派发)。
 - **slash 命令** = `packages/coding-agent/src/core/slash-commands.ts`;**键位** = `packages/coding-agent/src/core/keybindings.ts`(导出 `KEYBINDINGS` = `{ ...TUI_KEYBINDINGS, app.* }`,加 `migrateKeybindingsConfig`/`KeybindingsManager`;**注意:不存在旧名 `DEFAULT_APP_KEYBINDINGS`/`DEFAULT_EDITOR_KEYBINDINGS`,index.json 已同步为当前 symbols**)+ `packages/tui/src/keybindings.ts`(`TUI_KEYBINDINGS`)。
 - **RPC 方法** = `packages/coding-agent/src/modes/rpc/rpc-types.ts`(`RpcCommand`)+ `rpc-mode.ts` 的 dispatch。

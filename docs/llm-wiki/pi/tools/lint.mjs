@@ -11,7 +11,7 @@ const SRC = path.resolve(WIKI, "../../../pi") // pi repo root (源码)
 const TIER_DIR = { T0: "spine", T1: "surface", T2: "subsystems", T3: "reference" }
 const KINDS = new Set(["flow", "tool", "surface", "subsystem", "reference", "catalog"])
 const TIERS = new Set(["T0", "T1", "T2", "T3"])
-const PKGS = new Set(["ai", "agent", "protocol", "client", "coding-agent", "tui", "server", "session-backends", "storage", "telemetry", "evals", "chord", "durable", "codemode", "mcp", "cross"])
+const PKGS = new Set(["ai", "agent", "protocol", "client", "coding-agent", "tui", "server", "session-backends", "storage", "telemetry", "evals", "chord", "durable", "codemode", "mcp", "schema", "env", "roam", "cross"])
 const EVID = new Set(["explicit", "inferred", "unknown"])
 const STATUS = new Set(["planned", "draft", "verified"])
 const REQUIRED = ["id", "title", "kind", "tier", "pkg", "status"]
@@ -116,7 +116,7 @@ for (const dir of NODE_DIRS) {
 }
 
 // ===== 节点正文校验(仅对已存在的 .md;planned 多数无文件) =====
-const SRC_TOKEN = /(?:packages|scripts|\.github|\.pi)\/[^\s`)\]]+|(?:AGENTS|CONTRIBUTING|SECURITY|README)\.md|package(?:-lock)?\.json|biome\.json|tsconfig(?:\.[\w.]+)?\.json|\.npmrc|test\.sh/g
+const SRC_TOKEN = /(?:packages|apps|scripts|nix|\.github|\.pi)\/[^\s`)\]]+|(?:AGENTS|CONTRIBUTING|SECURITY|README)\.md|flake\.(?:nix|lock)|package(?:-lock)?\.json|biome\.json|tsconfig(?:\.[\w.]+)?\.json|\.npmrc|test\.sh/g
 for (const n of nodes) {
   const fp = path.join(WIKI, n.path)
   if (!fs.existsSync(fp)) continue

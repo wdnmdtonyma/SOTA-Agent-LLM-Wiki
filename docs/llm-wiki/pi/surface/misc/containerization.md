@@ -6,6 +6,7 @@ tier: T1
 pkg: coding-agent
 source:
  - packages/coding-agent/docs/containerization.md
+ - packages/coding-agent/CHANGELOG.md
  - .pi/extensions/redraws.ts
 symbols: []
 related:
@@ -13,7 +14,7 @@ related:
  - surface.extensions.api
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 > `surface.misc.containerization` 描述 pi-coding-agent 文档中公开的隔离运行形态:Pi 默认以 full permissions 运行;需要更强边界时,要把整个 `pi` 进程放进隔离环境,或让宿主机上的 `pi` 把工具执行路由到隔离环境。
@@ -33,11 +34,17 @@ containerization 文档开头说明 Pi 默认以 all permissions 运行;如果�
 
 这两类决定了扩展的运行边界:文档明确说 extensions run wherever the `pi` process runs;如果 host `pi` 只使用 tool-routing extension,其它 custom extension tools 仍在 host 上运行,除非它们也主动 delegate operations [E: packages/coding-agent/docs/containerization.md:20]。因此,“工具路由进 sandbox”不能自动推出“所有 extension code 都在 sandbox 内” [I]。
 
-## 三种官方模式
+## 四种官方模式
 
-containerization 文档的 choose table 列出三种模式:Gondolin extension 隔离 built-in tools 和 `!` commands,适合在 host 保留 `pi` 与 provider auth 的本地 micro-VM 隔离;Plain Docker 把 whole `pi` process 放进 local container,并注明 provider API keys enter the container;OpenShell 把 whole `pi` process 放进 policy-controlled sandbox,且要求 OpenShell gateway [E: packages/coding-agent/docs/containerization.md:13] [E: packages/coding-agent/docs/containerization.md:14] [E: packages/coding-agent/docs/containerization.md:16]。
+containerization 文档的 choose table 列出四种模式:Plain Docker 把整个 `pi` 进程放进本地容器,凭证传入容器;Docker Sandboxes 把整个 `pi` 进程放进托管 sandbox,由代理把真实 provider 凭证留在 host 并在出站时替换 placeholder;OpenShell 把整个 `pi` 进程放进 policy-controlled sandbox(需要 active OpenShell gateway);Gondolin extension 把 `pi` 留在 host、把 built-in tools 和 `!` commands 路由进本地 micro-VM [E: packages/coding-agent/docs/containerization.md:11] [E: packages/coding-agent/docs/containerization.md:12] [E: packages/coding-agent/docs/containerization.md:13] [E: packages/coding-agent/docs/containerization.md:14]。
 
-这个表只描述 pi 文档推荐的部署形态,不证明 Gondolin、Docker 或 OpenShell 的真实隔离强度;外部 runtime 的实现和策略不在本节点的 index source 中 [U]。
+> **已移除示例**:原生 OS `examples/extensions/sandbox` 扩展及其依赖已在 v1.5.0(commit `b4c2e92acb`)删除,不再作为隔离方案提供;文档引导改用 Gondolin 示例或 containerization 指南中的其余方案 [E: packages/coding-agent/CHANGELOG.md:667]。
+
+这个表只描述 pi 文档推荐的部署形态,不证明 Docker、Docker Sandboxes、OpenShell 或 Gondolin 的真实隔离强度;外部 runtime 的实现和策略不在本节点的 index source 中 [U]。
+
+## Docker Sandboxes:托管 sandbox 与代理凭证替换
+
+Docker Sandboxes 段把完整 `pi` 进程放进 Docker 托管 sandbox,其代理把真实 provider 凭证留在 host 并在请求离开 sandbox 时替换 placeholder(例如 Claude Pro/Max token 用 `sbx secret set-custom` 配合 `--host api.anthropic.com` 和 placeholder,Anthropic API key 用 `sbx secret set anthropic`);文档提醒不要在 sandbox 内执行 `/login`,否则会把真实凭证写进 sandbox [E: packages/coding-agent/docs/containerization.md:82] [E: packages/coding-agent/docs/containerization.md:84] [E: packages/coding-agent/docs/containerization.md:86] [E: packages/coding-agent/docs/containerization.md:93] [E: packages/coding-agent/docs/containerization.md:101] [E: packages/coding-agent/docs/containerization.md:103]。启动示例是 `sbx run --kit "docker.io/sbx/pi-kit:latest" pi` [E: packages/coding-agent/docs/containerization.md:110]。
 
 ## Gondolin:host pi 加 micro-VM 工具路由
 
@@ -84,6 +91,7 @@ remote gateway 的文件语义不同:如果 gateway 是 remote,project files 不
 ## Sources
 
 - packages/coding-agent/docs/containerization.md
+- packages/coding-agent/CHANGELOG.md
 - .pi/extensions/redraws.ts
 
 ## 相关

@@ -1,18 +1,18 @@
 # pi 源码 LLM Wiki — 入口索引
 
-> **pi**(`pi/`,13 个源码 package workspace + 5 个 extension-example workspace 的 TypeScript monorepo,自扩展编码 agent harness)的 agent 可检索知识库。用法:grep 本文件或 `index.json` 里的 id/title/source → 打开节点路径读对应自包含 `.md`。证据分级 `[E]/[I]/[U]`,staleness 用 pi git SHA。机读清单见 `index.json`,规范见 `conventions.md`,填充令见 `RUN.md`。
+> **pi**(`pi/`,12 个源码 package workspace + `apps/` 下 `roam`/`roam-mac`/`roam-windows` + 3 个 workspace extension-example 的 TypeScript monorepo,自扩展编码 agent harness)的 agent 可检索知识库。用法:grep 本文件或 `index.json` 里的 id/title/source → 打开节点路径读对应自包含 `.md`。证据分级 `[E]/[I]/[U]`,staleness 用 pi git SHA。机读清单见 `index.json`,规范见 `conventions.md`,填充令见 `RUN.md`。
 >
-> **状态:已完成 —— 全部 195 节点 verified 于 `b9ab918c62`（v1.0.3 + Unreleased）。**
+> **状态:已完成 —— 全部 190 节点 verified 于 `cd9c7cd4bc`（v1.11.0 + Unreleased）。**
 >
-> **核心组织主线 —— 分层栈 + 复用边界 + 自扩展**:pi 是一条独立 `@earendil-works/chord` → `pi-codemode` / `pi-mcp` → `pi-ai` → `pi-durable`（1.0 可复用 Harness）→ `pi-agent-core`（Agent loop）→ `pi-coding-agent` + `pi-tui`，并由 `pi-protocol` / Chord 风格 `pi-client` `Client` / `pi-server` 提供实验性 remote-session 链，旁接 `pi-telemetry` 与 private `pi-evals`。`pi-session-backend-sqlite-node` 已删除，SQLite 在 `pi-durable`。每个节点 frontmatter 标 `pkg: chord|codemode|mcp|ai|durable|agent|protocol|client|coding-agent|tui|server|telemetry|evals|cross`。
+> **核心组织主线 —— 分层栈 + 复用边界 + 自扩展**:pi 构建顺序为 `pi-telemetry` → `pi-schema` → `@earendil-works/chord`（跨进程 object/plugin/surface runtime）→ `pi-tui` → `pi-codemode` → `pi-mcp` → `pi-ai`（43 `builtinProviders()` + `googleAiUltraProvider`，19 wire APIs）→ `pi-durable`（可复用 Harness + 5 存储后端）→ `pi-env`（Rust daemon + `RemoteExecutionEnv`）→ `pi-agent-core`（Agent loop）→ `pi-coding-agent`（产品 CLI；1.2.0 起不再依赖 `chord`），另有 `apps/roam`（基于 Chord + Durable 的 `pi-roam` server/workers + `roam-mac`/`roam-windows`）与 private `pi-evals`。旧 `pi-protocol` / `pi-client` / `pi-server` / `coding-agent/src/client` / `src/cli/experimental`（`src/experimental/` 仅剩 `source-resolver.ts`）与 `pi-session-backend-sqlite-node` 均已删除。每个节点 frontmatter 标 `pkg: telemetry|schema|chord|tui|codemode|mcp|ai|durable|env|agent|coding-agent|roam|evals|cross`。
 
 ## 怎么用
 - **agent**:grep id / title / 符号名 → 打开 path;每个节点自包含,不必跨页拼。
 - **人**:先读 `spine/overview` 与 `spine/layered-architecture`,再按需深入 T1/T2。
 
 ## T0 — Spine(端到端脊柱,mermaid 先行)
-- [pi 源码总览](spine/overview.md) `[cross]`: 是什么 + 13-package 分层栈全景（含 chord / codemode / mcp / pi-durable Harness）— README.md · main.ts · agent-loop.ts · models.ts
-- [分层架构与包边界](spine/layered-architecture.md) `[cross]`: chord → codemode/mcp → ai → durable(Harness) → agent(loop) vs coding-agent(产品) — package.json · agent-session.ts
+- [pi 源码总览](spine/overview.md) `[cross]`: 是什么 + 12-package + `apps/roam*` 分层栈全景（含 schema / env / chord v2 / codemode / mcp / pi-durable Harness）— README.md · main.ts · agent-loop.ts · models.ts
+- [分层架构与包边界](spine/layered-architecture.md) `[cross]`: telemetry → schema → chord → tui → codemode/mcp → ai → durable → env → agent vs coding-agent + apps/roam — package.json · agent-session.ts
 - [进程生命周期](spine/process-lifecycle.md) `[coding-agent]`: argv → mode dispatch → services/session(Node vs Bun)— main.ts · cli/args.ts · bun/cli.ts
 - [agent 回合循环](spine/agent-loop.md) `[agent]`: runAgentLoop → provider stream → 工具调用 → state append → 续跑 — agent-loop.ts · agent.ts
 - [工具调用解剖](spine/tool-call-anatomy.md) `[agent]`: assistant toolcall → prepare/validate → execute(seq/parallel)→ toolResult — agent-loop.ts · tools/index.ts
@@ -45,14 +45,18 @@
 - provider:[选择与配置](surface/providers/overview.md) · [认证/登录](surface/providers/auth.md) · [自定义 provider](surface/providers/custom-provider.md) · [llama.cpp Router](surface/providers/llama-cpp.md)
 - 扩展(marquee):[扩展 API](surface/extensions/api.md) · [贡献点](surface/extensions/contribution-points.md) · [UI 上下文](surface/extensions/context-ui.md) · [事件](surface/extensions/events.md)
 - MCP / Codemode:[MCP 服务器与 /mcp](surface/mcp/overview.md) · [Codemode 脚本工具](surface/codemode/overview.md)
-- 其它:[skills](surface/skills/system.md) · [prompt 模板](surface/prompts/system.md) · [slash 命令](surface/commands/overview.md) · [SDK 嵌入](surface/sdk/embedding.md) · [RemoteSession SDK(退役)](surface/sdk/remote-session.md) · [会话管理](surface/sessions/management.md) · [项目信任](surface/trust/model.md)
+- 其它:[skills](surface/skills/system.md) · [prompt 模板](surface/prompts/system.md) · [slash 命令](surface/commands/overview.md) · [SDK 嵌入](surface/sdk/embedding.md) · [Pi Roam 多端应用](surface/roam/overview.md) · [会话管理](surface/sessions/management.md) · [项目信任](surface/trust/model.md)
 - 杂项:[图像](surface/misc/images.md) · [容器化](surface/misc/containerization.md) · [安全](surface/misc/security.md) · [资源包](surface/misc/packages.md)
 
 ## T2 — Subsystems(内部机制,逐子系统)
 
-### chord（2 节点）
-- [Chord facets / services / host](subsystems/chord/runtime.md) `[chord]`: 覆盖 `defineFacet`、`defineService`、`createFacetHost` 的实现边界；主源码：`packages/chord/src/api.ts`、`packages/chord/src/facets/host.ts`。
-- [Chord replicated state and delta](subsystems/chord/delta.md) `[chord]`: 覆盖 `replicatedState`、`track`/`apply`、`Op`/`WireOp` 的实现边界；主源码：`packages/chord/src/delta/`、`packages/chord/src/services/state.ts`。
+### pi-schema（1 节点）
+- [pi-schema JSON Schema builders 与无 eval 校验器](subsystems/schema/validator.md) `[schema]`: 覆盖 `obj`/`str`/`int`/`oneOf`/`Static`、`compile`、`Validator`、`CoercingValidator` 与 21 个格式校验；主源码：`packages/schema/src/`。
+
+### chord（3 节点）
+- [Chord contracts / host / documents / links](subsystems/chord/runtime.md) `[chord]`: 覆盖 `local`/`remote`/`method`、`defineFacet`、`createHost`、`defineDocument`、`defineTable`/store 与 `memoryLinkPair`/`ipcLink`/`webSocketLink`；主源码：`packages/chord/src/`。
+- [Chord replicated state and delta](subsystems/chord/delta.md) `[chord]`: 覆盖 `track`/`Tracker`/`Op`/`WireOp`、`diffRevisions` 与 `applyImmutable*`；主源码：`packages/chord/src/delta/`。
+- [Chord plugins / HTTP / web & terminal surfaces](subsystems/chord/plugins-surfaces.md) `[chord]`: 覆盖 `./plugins`、`./plugins/runtime`、`./http`、`./surfaces`、`./web`/`./react`、`./tui`/`./tui/launcher`、`./sqlite*`、`./sync`；主源码：`packages/chord/src/`。
 
 ### pi-codemode（1 节点）
 - [pi-codemode QuickJS WASM sandbox](subsystems/codemode/runtime.md) `[codemode]`: 覆盖 `CodemodeSandbox`、`parseCodemodeSource`、输出上限；主源码：`packages/codemode/src/runtime/host.ts`。
@@ -61,11 +65,14 @@
 - [pi-mcp 独立 MCP client](subsystems/mcp/client.md) `[mcp]`: 覆盖 `McpClient`、stdio / Streamable HTTP、OAuth；主源码：`packages/mcp/src/client.ts`、`packages/mcp/src/oauth/`。
 
 ### pi-durable（3 节点）
-- [Durable Session / document tokens](subsystems/durable/runtime.md) `[durable]`: 覆盖 `createSession`、`defineDoc`、`ROOT_CONVERSATION_ID` 的实现边界；主源码：`packages/durable/src/session/session.ts`、`packages/durable/src/types.ts`。
-- [Durable Memory / JSONL / SQLite storage](subsystems/durable/storage.md) `[durable]`: 覆盖 `MemoryStorage`、`openNodeJsonlStorage`、`openNodeSqliteStorage` 的实现边界；主源码：`packages/durable/src/storage/`。
-- [Durable Harness / tasks / tools](subsystems/durable/harness.md) `[durable]`: 1.0 可复用 `Harness.open`、`defineTool`/`defineTask`、`./tools`；主源码：`packages/durable/src/harness/`。
+- [Durable Session / document tokens](subsystems/durable/runtime.md) `[durable]`: 覆盖 `createSession`、`defineDoc`、`defineSignal`、`ROOT_CONVERSATION_ID`；主源码：`packages/durable/src/session/session.ts`、`packages/durable/src/types.ts`。
+- [Durable Memory / IndexedDB / JSONL / SQLite / Store storage](subsystems/durable/storage.md) `[durable]`: 覆盖 5 个存储后端（含 Chord `StoreStorage` 与 SQLite schema v3）；主源码：`packages/durable/src/storage/`。
+- [Durable Harness / tasks / tools](subsystems/durable/harness.md) `[durable]`: 可复用 `Harness.open`、`defineTool`/`defineTask`、`./codemode`/`./tool-search`/`./images`/`./tools`；主源码：`packages/durable/src/harness/`。
 
-### pi-ai（29 节点）
+### pi-env（1 节点）
+- [pi-env 远程/本地 daemon 执行环境](subsystems/env/remote-execution.md) `[env]`: 覆盖 `RemoteExecutionEnv`/`LocalExecutionEnv`/`DaemonCommandsExecutionEnv`、SSH TOFU/部署、PTY/kept terminals、`openHttp` 与 Rust `daemon/`；主源码：`packages/env/src/`、`packages/env/daemon/src/`。
+
+### pi-ai（30 节点）
 - [provider 注册中心](subsystems/ai/provider-registry.md) `[ai]`: 覆盖 `builtinProviders`、`builtinModels`、`getBuiltinModel` 的实现边界；主源码：`packages/ai/src/providers/all.ts`、`packages/ai/src/models.ts`。
 - [wire 协议调度层](subsystems/ai/wire-protocol-dispatch.md) `[ai]`: 覆盖 `ProviderStreams`、`stream`、`streamSimple` 的实现边界；主源码：`packages/ai/src/models.ts`、`packages/ai/src/api/lazy.ts`。
 - [Anthropic Messages 协议](subsystems/ai/anthropic-messages.md) `[ai]`: 覆盖 `stream`、`AnthropicOptions` 的实现边界；主源码：`packages/ai/src/api/anthropic-messages.ts`、`packages/ai/src/api/openai-prompt-cache.ts`。
@@ -76,6 +83,7 @@
 - [AWS Bedrock Converse 协议](subsystems/ai/bedrock-converse.md) `[ai]`: 覆盖 `stream`、`BedrockOptions` 的实现边界；主源码：`packages/ai/src/api/bedrock-converse-stream.ts`、`packages/ai/src/bedrock-provider.ts`。
 - [Google Generative AI 协议](subsystems/ai/google-generative-ai.md) `[ai]`: 覆盖 `stream`、`GoogleOptions` 的实现边界；主源码：`packages/ai/src/api/google-generative-ai.ts`、`packages/ai/src/api/google-shared.ts`。
 - [Google Vertex AI 协议](subsystems/ai/google-vertex.md) `[ai]`: 覆盖 `stream`、`GoogleVertexOptions` 的实现边界；主源码：`packages/ai/src/api/google-vertex.ts`、`packages/ai/src/api/google-shared.ts`。
+- [Google Interactions 协议](subsystems/ai/google-interactions.md) `[ai]`: 覆盖无状态 `POST <baseUrl>/interactions:createPerUserQuota` SSE step stream 与 `googleAiUltraProvider`；主源码：`packages/ai/src/api/google-interactions.ts`、`packages/ai/src/providers/google-ai-ultra.ts`。
 - [Mistral Conversations 协议](subsystems/ai/mistral-conversations.md) `[ai]`: 覆盖 `stream`、`MistralOptions` 的实现边界；主源码：`packages/ai/src/api/mistral-conversations.ts`。
 - [消息归一化](subsystems/ai/message-transform.md) `[ai]`: 覆盖 `transformMessages` 的实现边界；主源码：`packages/ai/src/api/transform-messages.ts`。
 - [流事件归一](subsystems/ai/event-stream.md) `[ai]`: 覆盖 `EventStream`、`AssistantMessageEventStream` 的实现边界；主源码：`packages/ai/src/utils/event-stream.ts`。
@@ -106,16 +114,7 @@
 - [分支总结子系统](subsystems/agent-core/branch-summary.md) `[coding-agent]`: 覆盖 `generateBranchSummary`；主源码：`packages/coding-agent/src/core/compaction/branch-summarization.ts`。
 - [传输抽象与代理流](subsystems/agent-core/transport-proxy.md) `[agent]`: 覆盖 `streamProxy`、`StreamFn`；主源码：`packages/agent/src/proxy.ts`、`packages/agent/src/types.ts`。
 
-### pi-protocol（2 节点）
-- [Wire protocol](subsystems/protocol/wire-protocol.md) `[protocol]`: 覆盖 remote-session envelope、`PROTOCOL_VERSION=8`、strict validation；主源码：`packages/protocol/src/protocol.ts`、`packages/protocol/src/codec.ts`。
-- [CBOR 与 length framing](subsystems/protocol/cbor-framing.md) `[protocol]`: 覆盖受限 CBOR subset、资源上限与增量 frame decoder；主源码：`packages/protocol/src/cbor/`、`packages/protocol/src/framing.ts`。
-
-### pi-client（3 节点）
-- [Remote session client](subsystems/client/remote-session-client.md) `[client]`: Chord 风格 `Client` + `createClientServiceTransport`；主源码：`packages/client/src/client.ts`、`packages/client/src/index.ts`。
-- [Session lease](subsystems/client/session-leases.md) `[client]`: `SessionTarget` attachment 与 `subscribeService()`，不是 `PiSessionHandle`；主源码：`packages/client/src/client.ts`、`packages/client/src/types.ts`。
-- [Unix transport](subsystems/client/unix-transport.md) `[client]`: 覆盖显式 Node Unix-domain socket transport；主源码：`packages/client/src/unix.ts`。
-
-### pi-coding-agent（37 节点）
+### pi-coding-agent（38 节点，含 2 个位于 `subsystems/agent-core/` 的 compaction 节点）
 - [AgentSession 会话核心](subsystems/coding-agent/agent-session.md) `[coding-agent]`: 覆盖 `AgentSession`、`AgentSessionConfig`、`AgentSessionEvent` 的实现边界；主源码：`packages/coding-agent/src/core/agent-session.ts`。
 - [会话运行时与生命周期](subsystems/coding-agent/session-runtime.md) `[coding-agent]`: 覆盖 `AgentSessionRuntime`、`CreateAgentSessionRuntimeFactory` 的实现边界；主源码：`packages/coding-agent/src/core/agent-session-runtime.ts`。
 - [cwd 绑定运行服务](subsystems/coding-agent/session-services.md) `[coding-agent]`: 覆盖 `AgentSessionServices`、`createAgentSessionServices`、`createAgentSessionFromServices` 的实现边界；主源码：`packages/coding-agent/src/core/agent-session-services.ts`。
@@ -148,8 +147,7 @@
 - [遥测与实验性开关](subsystems/coding-agent/telemetry.md) `[coding-agent]`: 覆盖 `isInstallTelemetryEnabled`、`areExperimentalFeaturesEnabled`、`printTimings` 的实现边界；主源码：`packages/coding-agent/src/core/telemetry.ts`、`packages/coding-agent/src/core/experimental.ts`。
 - [主题引擎与自动检测](subsystems/coding-agent/theme-controller.md) `[coding-agent]`: 覆盖 `InteractiveThemeController`、`detectTerminalThemeForAuto` 的实现边界；主源码：`packages/coding-agent/src/modes/interactive/theme/theme-controller.ts`、`packages/coding-agent/src/modes/interactive/theme/theme.ts`。
 - [交互式 TUI 状态与事件循环](subsystems/coding-agent/interactive-orchestration.md) `[coding-agent]`: 覆盖 `InteractiveMode`、`component wiring` 的实现边界；主源码：`packages/coding-agent/src/modes/interactive/interactive-mode.ts`、`packages/coding-agent/src/modes/interactive/external-editor.ts`。
-- [会话用量与成本归集](subsystems/coding-agent/usage-accounting.md) `[coding-agent]`: 覆盖 `UsageTotals`、`getUsageCostBreakdown`、`getSessionStats` 的实现边界；主源码：`packages/coding-agent/src/core/usage-totals.ts`、`packages/coding-agent/src/core/agent-session.ts`。
-- [实验性 server/client CLI](subsystems/coding-agent/experimental-cli.md) `[coding-agent]`: source-only `server`/`client` 与 durable TUI（`pi-test.sh`）；主源码：`packages/coding-agent/src/experimental/`。
+- [会话用量与成本归集](subsystems/coding-agent/usage-accounting.md) `[coding-agent]`: 覆盖 `UsageTotals`、`pi.appendUsage`、`core/billing.ts` 与 `getSessionStats`；主源码：`packages/coding-agent/src/core/usage-totals.ts`、`packages/coding-agent/src/core/billing.ts`。
 - [MCP 扩展与服务器装配](subsystems/coding-agent/mcp.md) `[coding-agent]`: replaceable builtin `mcp`、`mcp-servers.ts`、OAuth；主源码：`packages/coding-agent/src/extensions/mcp/`。
 - [Codemode 与 tool_search](subsystems/coding-agent/codemode.md) `[coding-agent]`: replaceable builtin `codemode` / `tool-search`；主源码：`packages/coding-agent/src/extensions/codemode/`。
 - [Virtual models 路由](subsystems/coding-agent/virtual-models.md) `[coding-agent]`: `pi-virtual` API、物理模型路由；主源码：`packages/coding-agent/src/core/virtual-models.ts`。
@@ -178,11 +176,8 @@
 - [Fullscreen transcript 搜索](subsystems/tui/alt-screen-search.md) `[tui]`: incremental match + next/prev；主源码：`packages/tui/src/alt-screen-search.ts`。
 - [Alternate-screen renderer](subsystems/tui/alternate-screen.md) `[tui]`: 覆盖 fullscreen input、selection、viewport 与 Kitty image placement cache；主源码：`packages/tui/src/tui-alt-screen.ts`。
 
-### pi-server（4 节点）
-- [Composable session server](subsystems/server/session-server.md) `[server]`: handshake、request dispatch、Chord service catalogue 与 sanitized errors；主源码：`packages/server/src/server.ts`。
-- [Live session ownership](subsystems/server/live-sessions.md) `[server]`: `SessionRouter` acquisition 与 presentation attachment；主源码：`packages/server/src/session-router.ts`、`packages/server/src/types.ts`。
-- [Protocol adapters](subsystems/server/protocol-adapters.md) `[server]`: Chord 服务载荷与 envelope 边界（旧 DTO adapter 已删）；主源码：`packages/server/src/server.ts`、`packages/protocol/src/protocol.ts`。
-- [Unix listener transport](subsystems/server/unix-transport.md) `[server]`: socket ownership、backpressure、permissions 与 cleanup；主源码：`packages/server/src/transports/unix/`。
+### pi-roam（1 节点）
+- [Pi Roam 架构与内置插件](subsystems/roam/architecture.md) `[roam]`: 覆盖 supervisor + per-session worker、Chord plugin host 与热重载 `apply`、44 个内置插件与 Durable/`pi-env` 集成；主源码：`apps/roam/src/`、`apps/roam/plugins/`。
 
 ### pi-telemetry（1 节点）
 - [telemetry 契约与适配器](subsystems/telemetry/contracts.md) `[telemetry]`: vendor-neutral contracts、memory/noop adapters、testing conformance；主源码：`packages/telemetry/src/`。

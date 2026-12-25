@@ -5,95 +5,119 @@ kind: subsystem
 tier: T2
 pkg: ai
 source:
- - packages/ai/src/api/openai-prompt-cache.ts
- - packages/ai/src/api/anthropic-messages.ts
+  - packages/ai/src/api/openai-prompt-cache.ts
+  - packages/ai/src/api/anthropic-messages.ts
+  - packages/ai/src/api/openai-responses.ts
+  - packages/ai/src/api/azure-openai-responses.ts
+  - packages/ai/src/api/openai-completions.ts
+  - packages/ai/src/cache-warming.ts
+  - packages/ai/catalog/providers/anthropic.ts
+  - packages/ai/catalog/providers/github-copilot.ts
+  - packages/ai/catalog/providers/openai.ts
+  - packages/coding-agent/src/core/cache-warmer.ts
 symbols:
- - clampOpenAIPromptCacheKey
+  - clampOpenAIPromptCacheKey
+  - OPENAI_PROMPT_CACHE_KEY_MAX_LENGTH
+  - evaluateCacheWarming
+  - getCacheWarmingDelayMs
+  - getPromptCacheTtlMs
+  - isCacheWarmingReplayable
+  - getCacheWarmingRequestOptions
 related:
- - subsys.ai.anthropic-messages
- - subsys.ai.openai-responses
+  - subsys.ai.anthropic-messages
+  - subsys.ai.openai-responses
+  - subsys.ai.openai-completions
+  - subsys.ai.openai-codex-responses
+  - subsys.ai.azure-openai-responses
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.prompt-caching` 描述 `pi-ai` 的 prompt caching 边界:OpenAI family 侧集中约束 `prompt_cache_key`,Anthropic Messages 侧把统一 cache retention 转成 Anthropic `cache_control` block metadata。
+> `subsys.ai.prompt-caching` 描述 `pi-ai` 的 prompt caching 边界:OpenAI family 的 `prompt_cache_key` / `promptCacheKeyMode` / `prompt_cache_options`、Anthropic Messages 的 `cache_control` / message threads、GitHub Copilot 跨 thinking level 的缓存保活,以及共享的 cache warming 经济性策略(`cache-warming.ts`)。
 
 ## 能回答的问题
 
-- `clampOpenAIPromptCacheKey` 如何处理 `undefined`、短 key 和超长 key?
-- OpenAI prompt cache key 的 64 字符上限在哪里定义?
-- Anthropic Messages 如何从 `cacheRetention` / `PI_CACHE_RETENTION` 得到 `cache_control`?
-- Anthropic `cache_control` 会挂到 system、user message、tool definition 的哪些位置?
-- `cacheRetention: "none"` 对 Anthropic request body 和 session affinity header 有什么影响?
-- 维护 prompt caching 时有哪些跨 provider gotcha?
+- `clampOpenAIPromptCacheKey` 与 `compat.promptCacheKeyMode` 在 OpenAI Responses、Azure Responses、Chat Completions 中如何生效?
+- OpenAI GPT-5.6+ 的 `prompt_cache_options` 与更早模型的 `prompt_cache_retention: "24h"` 有何区别?
+- Anthropic Messages 的 `cache_control` 落点、inline tools 占位与 `message-threads-2026-08-12` 如何协作?
+- GitHub Copilot 如何在切换 thinking level 时保留 prompt cache?
+- `cacheRetention: "none"` 对请求体与 session affinity header 有何影响?
+- idle cache warming 的策略模块与宿主调度入口在哪里?
 
 ## 职责边界
 
-`packages/ai/src/api/openai-prompt-cache.ts` 是 OpenAI-family prompt cache key 的小型 helper:它定义 `OPENAI_PROMPT_CACHE_KEY_MAX_LENGTH = 64`,并导出 `clampOpenAIPromptCacheKey`。[E: packages/ai/src/api/openai-prompt-cache.ts:1][E: packages/ai/src/api/openai-prompt-cache.ts:3]
+本节点聚合跨协议的 prompt caching 机制:
+- `packages/ai/src/api/openai-prompt-cache.ts` 定义 `OPENAI_PROMPT_CACHE_KEY_MAX_LENGTH = 64` 与 `clampOpenAIPromptCacheKey`。[E: packages/ai/src/api/openai-prompt-cache.ts:1] [E: packages/ai/src/api/openai-prompt-cache.ts:3]
+- `packages/ai/src/api/anthropic-messages.ts` 负责 Anthropic `cache_control`、session affinity header 与 message threads。[E: packages/ai/src/api/anthropic-messages.ts:84] [E: packages/ai/src/api/anthropic-messages.ts:94] [E: packages/ai/src/api/anthropic-messages.ts:251]
+- `packages/ai/src/cache-warming.ts` 是跨宿主共享的 cache warming 策略纯函数(TTL、成本盈亏与可重放性),具体定时器与生命周期调度在宿主层 `packages/coding-agent/src/core/cache-warmer.ts`。[E: packages/ai/src/cache-warming.ts:55] [E: packages/ai/src/cache-warming.ts:31] [E: packages/ai/src/cache-warming.ts:34] [E: packages/coding-agent/src/core/cache-warmer.ts:180]
 
-`packages/ai/src/api/anthropic-messages.ts` 是 Anthropic Messages 的 prompt caching 实现点:它解析统一 cache retention,生成 Anthropic SDK 的 `CacheControlEphemeral`,并在 request construction 中把 `cache_control` 写入可缓存的 system/user/tool 位置。[E: packages/ai/src/api/anthropic-messages.ts:69][E: packages/ai/src/api/anthropic-messages.ts:79][E: packages/ai/src/api/anthropic-messages.ts:1130][E: packages/ai/src/api/anthropic-messages.ts:1173][E: packages/ai/src/api/anthropic-messages.ts:1497][E: packages/ai/src/api/anthropic-messages.ts:1608]
+## OpenAI Prompt Cache Key 与 Retention
 
-本节点只把 OpenAI helper 与 Anthropic Messages 的缓存落点放在同一张图里;OpenAI Responses request payload 的完整转换属于 [subsys.ai.openai-responses](openai-responses.md),Anthropic message/tool/stream 细节属于 [subsys.ai.anthropic-messages](anthropic-messages.md)。[I]
+`clampOpenAIPromptCacheKey(key)` 对 `undefined` 原样返回 `undefined`;否则按 `Array.from(key)` 迭代单元计数(避免截断 surrogate pair),长度超过 64 时取前 64 个字符并 `join("")`。[E: packages/ai/src/api/openai-prompt-cache.ts:3] [E: packages/ai/src/api/openai-prompt-cache.ts:5] [E: packages/ai/src/api/openai-prompt-cache.ts:6] [E: packages/ai/src/api/openai-prompt-cache.ts:7]
 
-## OpenAI prompt cache key clamp
+`compat.promptCacheKeyMode`(`"auto" | "enabled" | "disabled"`,默认 `"auto"`)控制是否发送 `prompt_cache_key`:
+- **OpenAI Responses**: `cacheRetention !== "none" && compat.promptCacheKeyMode !== "disabled"` 时写入 clamped `options.sessionId`。`supportsExplicitPromptCacheMode` 为真(GPT-5.6+ 有 `cacheWrite > 0`)时,`"none"` 发 `prompt_cache_options: { mode: "explicit" }`,`"long"` 且支持长缓存时发 `prompt_cache_options: { ttl: "30m" }`;否则 `"long"` 发 `prompt_cache_retention: "24h"`。Sign in with ChatGPT 会省略这些字段。[E: packages/ai/src/api/openai-responses.ts:91] [E: packages/ai/src/api/openai-responses.ts:125] [E: packages/ai/src/api/openai-responses.ts:132] [E: packages/ai/src/api/openai-responses.ts:357] [E: packages/ai/src/api/openai-responses.ts:363] [E: packages/ai/catalog/providers/openai.ts:119]
+- **Azure OpenAI Responses**: `promptCacheKeyMode === "disabled"` 时置 `undefined`,否则写入 clamped `options.sessionId`;不发 `prompt_cache_retention` 与 `prompt_cache_options`。[E: packages/ai/src/api/azure-openai-responses.ts:196] [E: packages/ai/src/api/azure-openai-responses.ts:197]
+- **OpenAI Chat Completions**: `promptCacheKeyMode === "enabled"` 总是开启;`"auto"` 仅在 `api.openai.com` 或 `cacheRetention === "long" && compat.supportsLongCacheRetention` 时开启;`"disabled"` 关闭。`cacheRetention === "none"` 时不发送 `prompt_cache_key`。[E: packages/ai/src/api/openai-completions.ts:740] [E: packages/ai/src/api/openai-completions.ts:741] [E: packages/ai/src/api/openai-completions.ts:743] [E: packages/ai/src/api/openai-completions.ts:751]
 
-`clampOpenAIPromptCacheKey(key)` 对 `undefined` 原样返回 `undefined`,所以调用方可以用同一个 helper 处理缺失的 session id 或关闭缓存后的 key 值。[E: packages/ai/src/api/openai-prompt-cache.ts:3][E: packages/ai/src/api/openai-prompt-cache.ts:4]
+`packages/ai/catalog/providers/openai.ts` 刻意不设置 `model.promptCache`,因此 pi 不会对 OpenAI 发起 cache warming(GPT-5.6 起服务端默认 30 分钟生存期已不短于 pi 的 30 分钟 idle 窗口,更早模型为 best-effort 且无写入计费)。[E: packages/ai/catalog/providers/openai.ts:119] [I]
 
-`clampOpenAIPromptCacheKey` 使用 `Array.from(key)` 计算字符数组,短于或等于 64 个字符时返回原始 `key`,长于 64 个字符时截取前 64 个字符再 `join("")`。[E: packages/ai/src/api/openai-prompt-cache.ts:5][E: packages/ai/src/api/openai-prompt-cache.ts:6][E: packages/ai/src/api/openai-prompt-cache.ts:7]
+## Anthropic Cache Control 与 Message Threads
 
-这里的 "字符" 是 JavaScript `Array.from(string)` 的迭代单位,不是 UTF-16 code unit 的 `string.length`;这会让 surrogate pair 按一个迭代单元进入 64 个元素的截断窗口。[E: packages/ai/src/api/openai-prompt-cache.ts:5][I]
+Anthropic retention 优先级为显式 `options.cacheRetention`,其次 `PI_CACHE_RETENTION=long`,默认 `"short"`。`getCacheControl` 在 `"none"` 时返回无 `cacheControl`;`"long"` 且 `compat.supportsLongCacheRetention` 为真时返回 `{ type: "ephemeral", ttl: "1h" }`;其它启用场景返回 `{ type: "ephemeral" }`。[E: packages/ai/src/api/anthropic-messages.ts:84] [E: packages/ai/src/api/anthropic-messages.ts:88] [E: packages/ai/src/api/anthropic-messages.ts:99] [E: packages/ai/src/api/anthropic-messages.ts:103] [E: packages/ai/src/api/anthropic-messages.ts:105]
 
-## Anthropic cache retention
+`cache_control` 落点:
+- `system`:OAuth 路径写在 Claude Code identity text block 与 initial system text block 上;非 OAuth 路径写在 initial system text block 上。[E: packages/ai/src/api/anthropic-messages.ts:1417] [E: packages/ai/src/api/anthropic-messages.ts:1424] [E: packages/ai/src/api/anthropic-messages.ts:1432]
+- `tools`:开启 `nativeToolChanges` 时,`params.tools` 固定为 initial tools(仅最后一个 initial tool 挂 `cache_control`)加 `DEFERRED_TOOL_PLACEHOLDER`;后续工具变更走 `tool_addition` / `tool_removal`,使前置工具前缀免遭重写。未开启时挂在当前工具列表最后一个 tool 上(受 `compat.supportsCacheControlOnTools` 门控)。[E: packages/ai/src/api/anthropic-messages.ts:1460] [E: packages/ai/src/api/anthropic-messages.ts:1466] [E: packages/ai/src/api/anthropic-messages.ts:1866]
+- `messages`:`convertMessages` 仅在最后一条转换后消息是 `user` 或 `system` 时,给最后一个 `text` / `image` / `tool_result` / `tool_addition` / `tool_removal` block 挂 `cache_control`(string content 会包成单 text block 数组)。[E: packages/ai/src/api/anthropic-messages.ts:1726] [E: packages/ai/src/api/anthropic-messages.ts:1734] [E: packages/ai/src/api/anthropic-messages.ts:1736] [E: packages/ai/src/api/anthropic-messages.ts:1742]
 
-Anthropic retention resolver 的优先级是:显式 `cacheRetention` 直接返回;否则 `PI_CACHE_RETENTION=long` 返回 `"long"`;其它情况默认 `"short"`。[E: packages/ai/src/api/anthropic-messages.ts:69][E: packages/ai/src/api/anthropic-messages.ts:70][E: packages/ai/src/api/anthropic-messages.ts:73][E: packages/ai/src/api/anthropic-messages.ts:76]
+`cacheRetention === "none"` 时 `cacheSessionId` 为 `undefined`,因此既不会发 `x-session-id` / `x-session-affinity` header,也不会启用 Anthropic message threads。[E: packages/ai/src/api/anthropic-messages.ts:744] [E: packages/ai/src/api/anthropic-messages.ts:749]
 
-`getCacheControl` 在 retention 为 `"none"` 时只返回 retention,不返回 `cacheControl`;非 `"none"` 时返回 `{ type: "ephemeral" }`,并且仅当 retention 是 `"long"` 且 model compat 支持 long cache retention 时加上 `ttl: "1h"`。[E: packages/ai/src/api/anthropic-messages.ts:84][E: packages/ai/src/api/anthropic-messages.ts:85][E: packages/ai/src/api/anthropic-messages.ts:88][E: packages/ai/src/api/anthropic-messages.ts:91]
+Anthropic message threads(`message-threads-2026-08-12`,默认仅 `api.anthropic.com` 开启)让后续请求在前缀 hash 一致时只发送新增消息并附 `thread: { type: "continue", previous_message_id }`,省略 `system` / `tools`。`hashThreadPrefix` 会刻意忽略移动的 `cache_control` 并将 string content 归一化为单 text block 数组,避免末尾缓存标记前移误判为前缀变化。threads 失败会触发 `anthropic_thread_fallback` 诊断并回退为新建线程或全量普通请求;细节见 [subsys.ai.anthropic-messages](anthropic-messages.md)。[E: packages/ai/src/api/anthropic-messages.ts:215] [E: packages/ai/src/api/anthropic-messages.ts:251] [E: packages/ai/src/api/anthropic-messages.ts:345] [E: packages/ai/src/api/anthropic-messages.ts:355] [E: packages/ai/src/api/anthropic-messages.ts:376] [E: packages/ai/src/api/anthropic-messages.ts:424]
 
-Anthropic compat 默认支持 long cache retention 和 tool 上的 cache control,但这两个能力都可以被 `model.compat` 覆盖。session affinity 默认跟 OpenRouter 走:`provider === "openrouter"` 或 `baseUrl` 含 `openrouter.ai` 时 `sendSessionAffinityHeaders` 为真且 format 为 `"openrouter"`；否则默认不发。[E: packages/ai/src/api/anthropic-messages.ts:216][E: packages/ai/src/api/anthropic-messages.ts:219][E: packages/ai/src/api/anthropic-messages.ts:220][E: packages/ai/src/api/anthropic-messages.ts:221][E: packages/ai/src/api/anthropic-messages.ts:222]
+Anthropic 官方模型在 catalog 中注解 `promptCache = { short: 300, long: 3600 }`(5 分钟 / 1 小时)。`message_start` 与 `message_delta` 将 `cache_read_input_tokens` 记入 `usage.cacheRead`、`cache_creation_input_tokens` 记入 `usage.cacheWrite`、`ephemeral_1h_input_tokens` 记入 `usage.cacheWrite1h`。[E: packages/ai/catalog/providers/anthropic.ts:87] [E: packages/ai/src/api/anthropic-messages.ts:870] [E: packages/ai/src/api/anthropic-messages.ts:872] [E: packages/ai/src/api/anthropic-messages.ts:1012] [E: packages/ai/src/api/anthropic-messages.ts:1025]
 
-## Anthropic cache_control 落点
+## GitHub Copilot 跨 Thinking Level 缓存保活
 
-`buildParams` 先调用 `getCacheControl`,再把 `cacheControl` 传给 `convertMessages`,并只在 `compat.supportsCacheControlOnTools` 为真时把它传给 `convertTools`。[E: packages/ai/src/api/anthropic-messages.ts:1130][E: packages/ai/src/api/anthropic-messages.ts:1146][E: packages/ai/src/api/anthropic-messages.ts:1195]
+`packages/ai/catalog/providers/github-copilot.ts` 对 Copilot 下的两族模型都启用了不破坏缓存前缀的 thinking level 切换:
+- **Anthropic Messages 模型**:转发 `supportsMidConvoEffort`、`supportsMidConvoSystemMessages`、`supportsMidConvoToolChanges` 及其 betas(使 effort 变更走 effort-only system message + `thinking.block_binding: { prefix_mismatch_behavior: "drop_block" }`,顶层 `output_config.effort` 保持固定),并注解 `promptCache = { short: 300, long: 3600 }`。[E: packages/ai/catalog/providers/github-copilot.ts:157] [E: packages/ai/catalog/providers/github-copilot.ts:159] [E: packages/ai/catalog/providers/github-copilot.ts:163] [E: packages/ai/src/api/anthropic-messages.ts:1484] [E: packages/ai/src/api/anthropic-messages.ts:1489]
+- **OpenAI Responses 模型**:对 `OPENAI_MID_CONVO_EFFORT_MODEL_IDS` 打开 `supportsMidConvoEffort: true`,使 thinking level 变更以 `configuration_update` input item 发出而不改写顶层 `reasoning.effort`,从而在切档时保留 prompt cache。[E: packages/ai/catalog/providers/github-copilot.ts:177] [E: packages/ai/catalog/providers/github-copilot.ts:178] [E: packages/ai/src/api/openai-responses.ts:388]
 
-OAuth token 路径会创建第一段 Claude Code identity system text,并在有 `cacheControl` 时给该 system block 写 `cache_control`;调用方 system prompt 如果存在,也会作为第二个 system text block 获得同一个 `cache_control`。[E: packages/ai/src/api/anthropic-messages.ts:1168][E: packages/ai/src/api/anthropic-messages.ts:1172][E: packages/ai/src/api/anthropic-messages.ts:1173][E: packages/ai/src/api/anthropic-messages.ts:1156][E: packages/ai/src/api/anthropic-messages.ts:1180]
+## Idle Cache Warming 策略指针
 
-非 OAuth 路径只在 `context.systemPrompt` 存在时创建 system array,并在有 `cacheControl` 时给该 system text block 写 `cache_control`。[E: packages/ai/src/api/anthropic-messages.ts:1163][E: packages/ai/src/api/anthropic-messages.ts:1185][E: packages/ai/src/api/anthropic-messages.ts:1168][E: packages/ai/src/api/anthropic-messages.ts:1189]
+`packages/ai/src/cache-warming.ts` 提供宿主共享的预热计算:
+- 窗口上限:streaming 阶段 `CACHE_WARMING_MAX_AGE_MS = 60 min`,idle 阶段 `CACHE_WARMING_MAX_IDLE_AGE_MS = 30 min`;idle 延续概率常量 `CACHE_WARMING_IDLE_CONTINUATION_PROBABILITY = 0.15`,预期节省阈值 `CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS = 0.05` 美元。[E: packages/ai/src/cache-warming.ts:31] [E: packages/ai/src/cache-warming.ts:34] [E: packages/ai/src/cache-warming.ts:37] [E: packages/ai/src/cache-warming.ts:43]
+- 触发时机与可重放性:`getCacheWarmingDelayMs(ttlMs)` 在 TTL 的 90% 且至少留出 10 秒余量时刷新;`getPromptCacheTtlMs` 读取 `model.promptCache[retention]`;`isCacheWarmingReplayable` 排除 Anthropic 非 adaptive budget-based thinking(因为 `maxTokens: 1` 会改变 `budget_tokens` 并打穿缓存)。[E: packages/ai/src/cache-warming.ts:46] [E: packages/ai/src/cache-warming.ts:55] [E: packages/ai/src/cache-warming.ts:69]
+- 刷新选项:`getCacheWarmingRequestOptions` 设置 `maxTokens: 1`、`disableContinuation: true`(防止覆盖 Anthropic message thread 状态)、`maxRetries: 0`。[E: packages/ai/src/cache-warming.ts:78] [E: packages/ai/src/cache-warming.ts:79]
+- 成本判定:`evaluateCacheWarming(model, promptTokens, phase)` 计算 `expectedSavings = continuationProbability * missCost - warmCost`。[E: packages/ai/src/cache-warming.ts:83] [E: packages/ai/src/cache-warming.ts:96]
 
-`convertMessages` 只在转换后的 params 最后一条消息存在且 `role === "user"` 时挂 conversation-history cache point:数组 content 时要求最后一个 block 是 `text`、`image` 或 `tool_result`,然后给这个 block 写 `cache_control`;string content 时会把整条 user content 改成一个 text block array 并写 `cache_control`。[E: packages/ai/src/api/anthropic-messages.ts:1484][E: packages/ai/src/api/anthropic-messages.ts:1454][E: packages/ai/src/api/anthropic-messages.ts:1488][E: packages/ai/src/api/anthropic-messages.ts:1458][E: packages/ai/src/api/anthropic-messages.ts:1497][E: packages/ai/src/api/anthropic-messages.ts:1504]
-
-`buildParams` 对 immediate tools 和 deferred tools 各调一次 `convertTools`。immediate 那次可传入 `cacheControl`；deferred 那次 `cacheControl` 固定 `undefined`。因此 `params.tools` 的最后一个 tool 常常没有 `cache_control`（真正带 cache point 的是最后一个 immediate tool）。`convertTools` 自身仍只把传入的 `cache_control` 写到该次调用的最后一个 definition。[E: packages/ai/src/api/anthropic-messages.ts:1211][E: packages/ai/src/api/anthropic-messages.ts:1195][E: packages/ai/src/api/anthropic-messages.ts:1211][E: packages/ai/src/api/anthropic-messages.ts:1198][E: packages/ai/src/api/anthropic-messages.ts:1585][E: packages/ai/src/api/anthropic-messages.ts:1608]
-
-## Session 与 usage 边界
-
-Anthropic 自行创建 client 的路径在 cache retention 为 `"none"` 时不会把 `options.sessionId` 传入 `createClient`;其它 retention 会把 `options.sessionId` 作为 `cacheSessionId` 传入。因此 `cacheRetention === "none"` 时 session id 不会进入 session-affinity header。[E: packages/ai/src/api/anthropic-messages.ts:624][E: packages/ai/src/api/anthropic-messages.ts:625][E: packages/ai/src/api/anthropic-messages.ts:633]
-
-普通 API key 或 header-owned auth 路径只有在存在已转发的 session id 且 compat 允许 `sendSessionAffinityHeaders` 时才写 header：`sessionAffinityFormat === "openrouter"` 用 `x-session-id`，否则用 `x-session-affinity`。[E: packages/ai/src/api/anthropic-messages.ts:1039][E: packages/ai/src/api/anthropic-messages.ts:1040][E: packages/ai/src/api/anthropic-messages.ts:1041]
-
-Anthropic stream 会把 `cache_read_input_tokens` 计入 unified `usage.cacheRead`,把 `cache_creation_input_tokens` 计入 `usage.cacheWrite`,并把 `cache_creation.ephemeral_1h_input_tokens` 计入 `usage.cacheWrite1h`。[E: packages/ai/src/api/anthropic-messages.ts:683][E: packages/ai/src/api/anthropic-messages.ts:686][E: packages/ai/src/api/anthropic-messages.ts:684]
-
-## 设计动机与 gotcha
-
-OpenAI helper 只负责 key 长度边界,不表达 retention;Anthropic implementation 不使用 `prompt_cache_key`,而是通过 `cache_control` metadata 在 system/user/tool block 上声明缓存点。[E: packages/ai/src/api/openai-prompt-cache.ts:1][E: packages/ai/src/api/openai-prompt-cache.ts:3][E: packages/ai/src/api/anthropic-messages.ts:91][E: packages/ai/src/api/anthropic-messages.ts:1173][E: packages/ai/src/api/anthropic-messages.ts:1497][E: packages/ai/src/api/anthropic-messages.ts:1608][I]
-
-`cacheRetention: "none"` 对 Anthropic 同时关掉 `cache_control` 与 session affinity 输入:前者来自 `getCacheControl` 不返回 cache control,后者来自 `cacheSessionId` 被置为 `undefined`，OpenRouter 默认的 `x-session-id` 同样发不出去。[E: packages/ai/src/api/anthropic-messages.ts:85][E: packages/ai/src/api/anthropic-messages.ts:85][E: packages/ai/src/api/anthropic-messages.ts:220][E: packages/ai/src/api/anthropic-messages.ts:221][E: packages/ai/src/api/anthropic-messages.ts:625]
-
-Anthropic 的 `"long"` retention 在本文件里是 `ttl: "1h"`,而 OpenAI-family long-retention policy 不在本节点 source 中定义;比较跨 provider TTL 时应跳到对应 OpenAI 节点核对。[E: packages/ai/src/api/anthropic-messages.ts:88][E: packages/ai/src/api/anthropic-messages.ts:91][I]
-
-`convertMessages` 只在转换后的 params 最后一条消息是 user 时缓存其最后一个可缓存 block,所以在最后一条消息不是 user、或最后一个 block 不是 text/image/tool_result 时,conversation-history cache point 不会落到 messages 上。[E: packages/ai/src/api/anthropic-messages.ts:1484][E: packages/ai/src/api/anthropic-messages.ts:1454][E: packages/ai/src/api/anthropic-messages.ts:1488][E: packages/ai/src/api/anthropic-messages.ts:1458]
+`coding-agent` 在 `packages/coding-agent/src/core/cache-warmer.ts` 中使用这些函数调度 streaming 与 idle 阶段刷新,受设置项 `cache-warming-mode`(`"idle"` 等)控制。[E: packages/coding-agent/src/core/cache-warmer.ts:180] [E: packages/coding-agent/src/core/cache-warmer.ts:219] [E: packages/coding-agent/src/core/cache-warmer.ts:302]
 
 ## 跨包边界
 
-[subsys.ai.anthropic-messages](anthropic-messages.md) 覆盖 Anthropic wire adapter 的完整 request、stream event、usage 和 stop reason 转换;本节点只抽出 prompt caching 的 retention、`cache_control` 和 session-affinity 逻辑。[I]
-
-[subsys.ai.openai-responses](openai-responses.md) 覆盖 OpenAI Responses payload 的完整构造;本节点只权威覆盖 `clampOpenAIPromptCacheKey` helper 及它代表的 OpenAI prompt cache key clamp 规则。[I]
+- [subsys.ai.anthropic-messages](anthropic-messages.md) - Anthropic `cache_control`、inline tools 与 message threads 的完整协议细节。
+- [subsys.ai.openai-responses](openai-responses.md) - `prompt_cache_options`、`configuration_update` 与 OpenAI Responses 请求构造。
+- [subsys.ai.openai-codex-responses](openai-codex-responses.md) - Codex 对 leading developer item 与 `effortBaseline: "initial"` 的缓存友好处理。
+- [subsys.ai.openai-completions](openai-completions.md) - `promptCacheKeyMode` 与 Anthropic 兼容 `cache_control` 注入。
 
 ## Sources
 
 - packages/ai/src/api/openai-prompt-cache.ts
 - packages/ai/src/api/anthropic-messages.ts
+- packages/ai/src/api/openai-responses.ts
+- packages/ai/src/api/azure-openai-responses.ts
+- packages/ai/src/api/openai-completions.ts
+- packages/ai/src/cache-warming.ts
+- packages/ai/catalog/providers/anthropic.ts
+- packages/ai/catalog/providers/github-copilot.ts
+- packages/ai/catalog/providers/openai.ts
+- packages/coding-agent/src/core/cache-warmer.ts
 
 ## 相关
 
-- [subsys.ai.anthropic-messages](anthropic-messages.md) - Anthropic Messages wire adapter 的完整 payload 与 streaming 行为。
-- [subsys.ai.openai-responses](openai-responses.md) - OpenAI Responses wire adapter 中 prompt cache key 与 retention 字段的使用边界。
+- [subsys.ai.anthropic-messages](anthropic-messages.md) - Anthropic Messages wire adapter。
+- [subsys.ai.openai-responses](openai-responses.md) - OpenAI Responses wire adapter。
+- [subsys.ai.openai-completions](openai-completions.md) - OpenAI Chat Completions wire adapter。
+- [subsys.ai.openai-codex-responses](openai-codex-responses.md) - OpenAI Codex Responses wire adapter。
+- [subsys.ai.azure-openai-responses](azure-openai-responses.md) - Azure OpenAI Responses wire adapter。

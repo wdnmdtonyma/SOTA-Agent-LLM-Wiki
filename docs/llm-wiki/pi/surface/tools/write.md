@@ -27,106 +27,76 @@ related:
   - ref.tools-catalog
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `write` 是 pi-coding-agent 内置的完整文件写入工具:模型给出 `path` 和 `content`,工具把路径解析到当前 `cwd`,创建父目录,覆盖写入文件,并用同文件 file mutation queue 避免并发写互相踩踏。
+> `write` 是 pi-coding-agent 内置的完整文件写入工具: 模型给出 `path`（原样保留前导 `@` 与 Unicode 空格）和 `content`, 工具按当前 `cwd` 解析、创建父目录、覆盖写入文件, 并通过同文件 file mutation queue 避免并发写相互覆盖。
 
 ## 能回答的问题
 
 - `write` 暴露给模型的 wire name、schema、prompt guideline 是什么?
-- `write` 成功时返回什么,有没有 `details`、`truncation` 或 `fullOutputPath`?
-- `write` 的 executionMode 是 sequential 还是 parallel,同一文件并发写怎样保护?
-- `WriteOperations` 怎样把本地文件系统替换成远程写入实现?
-- `write` 在 `createAllToolDefinitions` 和 `AgentSession._buildRuntime` 里怎样注册和激活?
+- `write` 对路径里的前导 `@` 与 Unicode 空格怎么处理?
+- `write` 成功时返回什么, 有没有 `details`、`truncation` 或 `fullOutputPath`?
+- `write` 的 `executionMode` 是 sequential 还是 parallel, 同文件并发写怎样保护?
+- `WriteOperations` 怎样替换为远程写入实现?
 
 ## 1 Identity
 
-`createWriteToolDefinition(cwd, options?)` 产出 coding-agent 的 `ToolDefinition<typeof writeSchema, undefined>`;它的 provider-visible `name` 和 UI `label` 都是 `"write"` [E: packages/coding-agent/src/core/tools/write.ts:44] [E: packages/coding-agent/src/core/tools/write.ts:47] [E: packages/coding-agent/src/core/tools/write.ts:50] [E: packages/coding-agent/src/core/tools/write.ts:51]. `createWriteTool(cwd, options?)` 再通过 `wrapToolDefinition(createWriteToolDefinition(...))` 把这个产品层定义包成 agent-core 的 `AgentTool` [E: packages/coding-agent/src/core/tools/write.ts:95] [E: packages/coding-agent/src/core/tools/write.ts:96].
+`createWriteToolDefinition(cwd, options?)` 产出 `ToolDefinition<typeof writeSchema, undefined>`, provider-visible `name` 与 UI `label` 均为 `"write"` [E: packages/coding-agent/src/core/tools/write.ts:43] [E: packages/coding-agent/src/core/tools/write.ts:46] [E: packages/coding-agent/src/core/tools/write.ts:49] [E: packages/coding-agent/src/core/tools/write.ts:50]。`createWriteTool(cwd, options?)` 经 `wrapToolDefinition()` 返回 `TypeBoxAgentTool<typeof writeSchema>` [E: packages/coding-agent/src/core/tools/write.ts:94] [E: packages/coding-agent/src/core/tools/write.ts:95]。
 
-`write` 属于 `pi-coding-agent` 的 built-in tools 集合,实际 tool batch 调度由 `pi-agent-core` 执行 [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/agent/src/agent-loop.ts:508] [E: packages/agent/src/agent-loop.ts:519] [E: packages/agent/src/agent-loop.ts:522]. `wrapToolDefinition` 复制 `name`、`label`、`description`、`parameters`、`constrainedSampling`、`prepareArguments`、`executionMode`,并把 `ToolDefinition.execute` 适配成 `AgentTool.execute` [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:8] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:13] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:14] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:15] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:16] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:18] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:19] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:20] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:17] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:18].
+`wrapToolDefinition()` 复制 `name`、`label`、`description`、`parameters`、`outputSchema`、`constrainedSampling`、`prepareArguments`、`executionMode` 并注入运行时 `ExtensionToolContext` [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:27] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:32] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:36] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:37] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:39]。
 
 ## 2 用途定位
 
-`write` 的 description 明确表示它写入文件内容:不存在则创建,存在则覆盖,并自动创建父目录 [E: packages/coding-agent/src/core/tools/write.ts:52] [E: packages/coding-agent/src/core/tools/write.ts:53]. 它给系统提示的 `promptSnippet` 是 "Create or overwrite files",并给模型的 `promptGuidelines` 是只把 `write` 用于新文件或完整重写 [E: packages/coding-agent/src/core/tools/write.ts:48] [E: packages/coding-agent/src/core/tools/write.ts:49].
+`write` 创建或覆盖完整文件并自动创建父目录 [E: packages/coding-agent/src/core/tools/write.ts:51] [E: packages/coding-agent/src/core/tools/write.ts:52]。`promptSnippet` 为 `"Create or overwrite files"`, `promptGuidelines` 提示仅用于新文件或完整重写 [E: packages/coding-agent/src/core/tools/write.ts:15] [E: packages/coding-agent/src/core/tools/write.ts:16] [E: packages/coding-agent/src/core/tools/write.ts:17]。
 
-`write` 的执行路径创建父目录并调用 `ops.writeFile(absolutePath, content)` 写入完整内容;源码未出现 patch、search/replace 或局部编辑分支 [E: packages/coding-agent/src/core/tools/write.ts:78] [E: packages/coding-agent/src/core/tools/write.ts:82] [I]. 对同一个文件的局部变更语义属于 `edit`,而 `write` 的用途是 "new files or complete rewrites" [E: packages/coding-agent/src/core/tools/write.ts:49] [I].
+路径经 `resolveToCwd(path, ctx?.cwd || cwd)` 原样解析: 保留前导 `@`（如 `@types/global.d.ts`）与 Unicode 空格（如 `会議　メモ.md`）, 不做 macOS/空格备选拼写回退, 始终按模型给出的确切拼写写入 [E: packages/coding-agent/src/core/tools/write.ts:64] [E: packages/coding-agent/src/core/tools/path-utils.ts:23] [E: packages/coding-agent/src/utils/paths.ts:114]。
 
 ## 3 输入 schema 表
 
-`writeSchema` 是一个 TypeBox `Type.Object`，包含 `path` 和 `content` 两个 string 字段 [E: packages/coding-agent/src/core/tools/write.ts:11] [E: packages/coding-agent/src/core/tools/write.ts:12] [E: packages/coding-agent/src/core/tools/write.ts:13]. `WriteToolInput` 直接由 `Static<typeof writeSchema>` 派生,所以 TypeScript 输入类型跟运行时 schema 同源 [E: packages/coding-agent/src/core/tools/write.ts:21].
+`writeSchema` 为 TypeBox `Type.Object`, `WriteToolInput` 由 `Static<typeof writeSchema>` 派生 [E: packages/coding-agent/src/core/tools/write.ts:10] [E: packages/coding-agent/src/core/tools/write.ts:20]。
 
 | 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `path` | `string` | 是 [I] | 无 | 可传 relative 或 absolute path | 要写入的文件路径;schema description 写的是 "Path to the file to write (relative or absolute)" [E: packages/coding-agent/src/core/tools/write.ts:12]. |
-| `content` | `string` | 是 [I] | 无 | 完整文件内容 | 要写入文件的完整内容;schema description 写的是 "Content to write to the file" [E: packages/coding-agent/src/core/tools/write.ts:13]. |
-
-`execute` 接收的解构参数也是 `{ path, content }: { path: string; content: string }`,这和 schema 的两个字段一致 [E: packages/coding-agent/src/core/tools/write.ts:58] [E: packages/coding-agent/src/core/tools/write.ts:60].
+| `path` | `string` | 是 | 无 | 相对或绝对路径; 原样保留 `@` 与 Unicode 空格 | 目标文件路径 [E: packages/coding-agent/src/core/tools/write.ts:11]。 |
+| `content` | `string` | 是 | 无 | 完整文件内容 | 要写入的完整 UTF-8 文本 [E: packages/coding-agent/src/core/tools/write.ts:12]。 |
 
 ## 4 输出 & 截断
 
-成功路径的模型可见输出是一个 text content: `Successfully wrote to ${path}`;`details` 明确返回 `undefined` [E: packages/coding-agent/src/core/tools/write.ts:85] [E: packages/coding-agent/src/core/tools/write.ts:86] [E: packages/coding-agent/src/core/tools/write.ts:87]. 测试也断言 `writeTool.execute(...)` 的 text 为 `Successfully wrote to ${testFile}` 且 `result.details` 是 `undefined` [E: packages/coding-agent/test/tools.test.ts:259] [E: packages/coding-agent/test/tools.test.ts:269] [E: packages/coding-agent/test/tools.test.ts:260].
+成功返回 `content: [{ type: "text", text: "Successfully wrote to ${path}" }]` 且 `details: undefined`; 无 `WriteToolDetails`、`truncation` 或 `fullOutputPath` [E: packages/coding-agent/src/core/tools/write.ts:46] [E: packages/coding-agent/src/core/tools/write.ts:84] [E: packages/coding-agent/src/core/tools/write.ts:85] [E: packages/coding-agent/src/core/tools/write.ts:86]。
 
-`write` 没有 `WriteToolDetails` 类型,`createWriteToolDefinition` 的 `ToolDefinition` 第二个泛型是 `undefined`,因此没有 structured details、`truncation` 或 `fullOutputPath` 可供下游读取 [E: packages/coding-agent/src/core/tools/write.ts:44] [E: packages/coding-agent/src/core/tools/write.ts:47] [I]. 这和 `read`/`bash` 这类可能携带截断详情的工具不同;`write` 的模型结果只报告写入路径,不报告字节数 [I].
-
-交互界面的 call preview 另有折叠逻辑:当 `context.expanded` 为 false 时最多显示 10 行 content preview,并追加 remaining/total line count 与 expand key hint [E: packages/coding-agent/src/core/tools/renderers/write.ts:117] [E: packages/coding-agent/src/core/tools/renderers/write.ts:118] [E: packages/coding-agent/src/core/tools/renderers/write.ts:121] [E: packages/coding-agent/src/core/tools/renderers/write.ts:122]. 这个 UI preview 不是 tool result truncation;它由 `renderCall`/`formatWriteCall` 渲染,不是 `execute` 返回的 `details` [E: packages/coding-agent/src/core/tools/renderers/write.ts:96] [E: packages/coding-agent/src/core/tools/renderers/write.ts:145] [I].
-
-错误输出只在 render 层特殊处理:如果 result `isError` 为真,`formatWriteResult` 把 text content 取出并用 error 颜色显示;非错误 result render 为清空的 `Container` [E: packages/coding-agent/src/core/tools/renderers/write.ts:128] [E: packages/coding-agent/src/core/tools/renderers/write.ts:132] [E: packages/coding-agent/src/core/tools/renderers/write.ts:142] [E: packages/coding-agent/src/core/tools/renderers/write.ts:170].
+TUI `renderCall` 在未 expanded 时最多显示 10 行内容预览并支持增量语法高亮; 非错误 `renderResult` 清空容器, 错误时用 error 色渲染文本 [E: packages/coding-agent/src/core/tools/renderers/write.ts:27] [E: packages/coding-agent/src/core/tools/renderers/write.ts:55] [E: packages/coding-agent/src/core/tools/renderers/write.ts:130] [E: packages/coding-agent/src/core/tools/renderers/write.ts:141] [E: packages/coding-agent/src/core/tools/renderers/write.ts:145] [E: packages/coding-agent/src/core/tools/renderers/write.ts:159]。
 
 ## 5 执行模式 executionMode
 
-`write` 的 definition 对象设置了 `name`、`label`、`description`、`promptSnippet`、`promptGuidelines`、`parameters`、`constrainedSampling: { type: "json_schema", strict: "prefer" }` 和 `execute`;该对象源码片段中没有显式设置 `executionMode` 字段 [E: packages/coding-agent/src/core/tools/write.ts:50] [E: packages/coding-agent/src/core/tools/write.ts:53] [I]. 在 agent-core 合约里,per-tool `executionMode` 是 optional field,而 `Agent` 构造器默认 `toolExecution` 是 `"parallel"` [E: packages/agent/src/types.ts:496] [E: packages/agent/src/agent.ts:253].
-
-因此 `write` 不是全局 sequential tool;默认 batch 调度下,如果没有全局 sequential 配置且 batch 中没有工具显式 `executionMode === "sequential"`,agent-core 会走 parallel tool execution [E: packages/agent/src/agent-loop.ts:516] [E: packages/agent/src/agent-loop.ts:519] [E: packages/agent/src/agent-loop.ts:522] [I]. `write` 的并发安全不靠 per-tool sequential,而靠 `withFileMutationQueue(absolutePath, ...)` 只串行化同一目标文件的 mutation [E: packages/coding-agent/src/core/tools/write.ts:65] [E: packages/coding-agent/src/core/tools/write.ts:67].
+`createWriteToolDefinition()` 设置 `constrainedSampling: { type: "json_schema", strict: "prefer" }`, 未声明 `executionMode` [E: packages/coding-agent/src/core/tools/write.ts:56]。agent-core `Agent` 默认 `toolExecution` 为 `"parallel"` [E: packages/agent/src/types.ts:517] [E: packages/agent/src/agent.ts:266] [E: packages/agent/src/agent-loop.ts:527]。同文件安全由 `withFileMutationQueue(absolutePath, ...)` 保证 [E: packages/coding-agent/src/core/tools/write.ts:66]。
 
 ## 6 注册与装配
 
-`packages/coding-agent/src/core/tools/index.ts` 是 built-in tools ground truth:`ToolName` 包含 `"write"`,`allToolNames` 也包含 `"write"` [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/tools/index.ts:101]. 这个文件从 `write.ts` re-export `createWriteTool`、`createWriteToolDefinition`、`WriteOperations`、`WriteToolInput` 和 `WriteToolOptions` [E: packages/coding-agent/src/core/tools/index.ts:75] [E: packages/coding-agent/src/core/tools/index.ts:76] [E: packages/coding-agent/src/core/tools/index.ts:77] [E: packages/coding-agent/src/core/tools/index.ts:78] [E: packages/coding-agent/src/core/tools/index.ts:79].
+`packages/coding-agent/src/core/tools/index.ts` 将 `"write"` 纳入 `ToolName`、`allToolNames`、`createToolDefinition`、`createTool`、`createCodingToolDefinitions`、`createAllToolDefinitions` 及对应 `create*Tools()` [E: packages/coding-agent/src/core/tools/index.ts:75] [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/tools/index.ts:101] [E: packages/coding-agent/src/core/tools/index.ts:128] [E: packages/coding-agent/src/core/tools/index.ts:151] [E: packages/coding-agent/src/core/tools/index.ts:169] [E: packages/coding-agent/src/core/tools/index.ts:188] [E: packages/coding-agent/src/core/tools/index.ts:200] [E: packages/coding-agent/src/core/tools/index.ts:219]。
 
-按单名创建时,`createToolDefinition("write", cwd, options)` 调用 `createWriteToolDefinition(cwd, options?.write)`,而 `createTool("write", cwd, options)` 调用 `createWriteTool(cwd, options?.write)` [E: packages/coding-agent/src/core/tools/index.ts:118] [E: packages/coding-agent/src/core/tools/index.ts:128] [E: packages/coding-agent/src/core/tools/index.ts:129] [E: packages/coding-agent/src/core/tools/index.ts:141] [E: packages/coding-agent/src/core/tools/index.ts:151] [E: packages/coding-agent/src/core/tools/index.ts:152].
-
-按 preset 创建时,`createCodingToolDefinitions` 把 `write` 放进 write-capable coding tools (`read`,`bash`,`edit`,`write`),`createAllToolDefinitions` 把 `write` 放进八个 built-ins 的 record [E: packages/coding-agent/src/core/tools/index.ts:164] [E: packages/coding-agent/src/core/tools/index.ts:165] [E: packages/coding-agent/src/core/tools/index.ts:169] [E: packages/coding-agent/src/core/tools/index.ts:182] [E: packages/coding-agent/src/core/tools/index.ts:183] [E: packages/coding-agent/src/core/tools/index.ts:186] [E: packages/coding-agent/src/core/tools/index.ts:188].
-
-`AgentSession._buildRuntime` 在没有 `baseToolsOverride` 时调用 `createAllToolDefinitions(this._cwd, { read: { autoResizeImages }, bash: { commandPrefix, shellPath } })`;这个调用没有给 `write` 传 custom `WriteToolOptions`,所以默认 session 装配使用 `write.ts` 内的本地 filesystem operations [E: packages/coding-agent/src/core/agent-session.ts:3566] [E: packages/coding-agent/src/core/agent-session.ts:3573] [E: packages/coding-agent/src/core/agent-session.ts:3574] [E: packages/coding-agent/src/core/agent-session.ts:3575] [E: packages/coding-agent/src/core/tools/write.ts:48] [I].
-
-`AgentSession._refreshToolRegistry` 把 base tool definitions 和 extension/custom definitions 组成 definition registry,给 built-ins 标 synthetic source `<builtin:${name}>`,再经 runner wrapping 得到 `_toolRegistry` [E: packages/coding-agent/src/core/agent-session.ts:3457] [E: packages/coding-agent/src/core/agent-session.ts:3160] [E: packages/coding-agent/src/core/agent-session.ts:3465] [E: packages/coding-agent/src/core/agent-session.ts:3167] [E: packages/coding-agent/src/core/agent-session.ts:3500] [E: packages/coding-agent/src/core/agent-session.ts:3501] [E: packages/coding-agent/src/core/agent-session.ts:3513] [E: packages/coding-agent/src/core/agent-session.ts:3517]. 默认 active built-in tool names 是 `["read", "bash", "edit", "write"]`,除非 caller 提供 `baseToolsOverride` 或 `activeToolNames` [E: packages/coding-agent/src/core/agent-session.ts:3602] [E: packages/coding-agent/src/core/agent-session.ts:3604] [E: packages/coding-agent/src/core/agent-session.ts:3605].
+`AgentSession._buildRuntime()` 默认不传自定义 `WriteToolOptions`, 并把 `"write"` 纳入默认 active tools `["read", "bash", "edit", "write"]` [E: packages/coding-agent/src/core/agent-session.ts:3901] [E: packages/coding-agent/src/core/agent-session.ts:3932]。
 
 ## 7 execute() 走读
 
-1. `execute` 先用 `resolveToCwd(path, cwd)` 把输入路径解析成 `absolutePath`,再用 `dirname(absolutePath)` 得到父目录 [E: packages/coding-agent/src/core/tools/write.ts:65] [E: packages/coding-agent/src/core/tools/write.ts:66].
-2. 真实 mutation 包在 `withFileMutationQueue(absolutePath, async () => { ... })` 中,所以同一路径 key 的多个 mutation 会排队 [E: packages/coding-agent/src/core/tools/write.ts:67] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:32] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:34] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:35] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:41] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:42] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:51] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:52].
-3. `write` 的队列 callback 内定义 `throwIfAborted`,并在每个 awaited filesystem operation 之后再次检查 abort signal;源码没有在这个 callback 内注册 abort event listener [E: packages/coding-agent/src/core/tools/write.ts:72] [E: packages/coding-agent/src/core/tools/write.ts:73] [E: packages/coding-agent/src/core/tools/write.ts:78] [E: packages/coding-agent/src/core/tools/write.ts:79] [E: packages/coding-agent/src/core/tools/write.ts:82] [E: packages/coding-agent/src/core/tools/write.ts:83] [I].
-4. 操作顺序是 abort check -> `ops.mkdir(dir)` -> abort check -> `ops.writeFile(absolutePath, content)` -> abort check -> success result [E: packages/coding-agent/src/core/tools/write.ts:76] [E: packages/coding-agent/src/core/tools/write.ts:78] [E: packages/coding-agent/src/core/tools/write.ts:79] [E: packages/coding-agent/src/core/tools/write.ts:82] [E: packages/coding-agent/src/core/tools/write.ts:83] [E: packages/coding-agent/src/core/tools/write.ts:85].
+1. `resolveToCwd(path, ctx?.cwd || cwd)` 计算 `absolutePath`, `dirname(absolutePath)` 得父目录 [E: packages/coding-agent/src/core/tools/write.ts:64] [E: packages/coding-agent/src/core/tools/write.ts:65]。
+2. 进入 `withFileMutationQueue(absolutePath, async () => { ... })` [E: packages/coding-agent/src/core/tools/write.ts:66]。
+3. 队列内通过 `throwIfAborted()` 在每个 `await` 后检查 `signal.aborted`, 不注册 abort listener 以免在 in-flight I/O 完成前提前释放队列 [E: packages/coding-agent/src/core/tools/write.ts:71] [E: packages/coding-agent/src/core/tools/write.ts:75] [E: packages/coding-agent/src/core/tools/write.ts:78] [E: packages/coding-agent/src/core/tools/write.ts:82]。
+4. 顺序执行 `ops.mkdir(dir)` 与 `ops.writeFile(absolutePath, content)` 后返回成功文本 [E: packages/coding-agent/src/core/tools/write.ts:77] [E: packages/coding-agent/src/core/tools/write.ts:81] [E: packages/coding-agent/src/core/tools/write.ts:84]。
 
-`WriteOperations` 是可插拔 I/O boundary:接口要求 `writeFile(absolutePath, content)` 和 `mkdir(dir)` 两个 async 方法,`WriteToolOptions.operations` 可覆盖这些操作 [E: packages/coding-agent/src/core/tools/write.ts:27] [E: packages/coding-agent/src/core/tools/write.ts:29] [E: packages/coding-agent/src/core/tools/write.ts:31] [E: packages/coding-agent/src/core/tools/write.ts:39] [E: packages/coding-agent/src/core/tools/write.ts:41]. 默认实现使用 Node `fs/promises.writeFile(path, content, "utf-8")` 和 recursive `mkdir` [E: packages/coding-agent/src/core/tools/write.ts:34] [E: packages/coding-agent/src/core/tools/write.ts:36]. `createWriteToolDefinition` 会选 `options?.operations ?? defaultWriteOperations` [E: packages/coding-agent/src/core/tools/write.ts:48].
+`WriteOperations` 提供 `writeFile(absolutePath, content)` 与 `mkdir(dir)`, 默认实现使用 `fs/promises.writeFile(..., "utf-8")` 与 recursive `mkdir` [E: packages/coding-agent/src/core/tools/write.ts:26] [E: packages/coding-agent/src/core/tools/write.ts:28] [E: packages/coding-agent/src/core/tools/write.ts:30] [E: packages/coding-agent/src/core/tools/write.ts:33] [E: packages/coding-agent/src/core/tools/write.ts:34] [E: packages/coding-agent/src/core/tools/write.ts:35]。
 
 ## 8 设计动机与 edge
 
-### File mutation queue 关系
-
-`withFileMutationQueue` 以 resolved/real path 作为 queue key:存在路径会走 `realpath(resolve(filePath))`,missing path 的 `ENOENT`/`ENOTDIR` 则退回 resolved path [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:12] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:16] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:17] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:19] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:21] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:22]. 这让 symlink alias 在目标已存在时共享同一队列;测试覆盖 target path 与 symlink path 的顺序为 target start/end 后 alias start/end [E: packages/coding-agent/test/file-mutation-queue.test.ts:77] [E: packages/coding-agent/test/file-mutation-queue.test.ts:82] [E: packages/coding-agent/test/file-mutation-queue.test.ts:86] [E: packages/coding-agent/test/file-mutation-queue.test.ts:91] [E: packages/coding-agent/test/file-mutation-queue.test.ts:97].
-
-队列只串行同一文件,不同文件仍可并行;实现按 queue key 保存 `fileMutationQueues`,而测试断言不同 path 的 start 可以在彼此 end 之前发生 [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:4] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:34] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:42] [E: packages/coding-agent/test/file-mutation-queue.test.ts:56] [E: packages/coding-agent/test/file-mutation-queue.test.ts:60] [E: packages/coding-agent/test/file-mutation-queue.test.ts:65] [E: packages/coding-agent/test/file-mutation-queue.test.ts:74].
-
-release 发生在 `finally`,并且只有当前 map entry 仍是本次 `chainedQueue` 时才删除 key;这避免旧调用清掉后来注册的 queue entry [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:55] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:56] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:57] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:58] [I]. abort edge 的测试创建一个卡住的 first write,abort 后启动 second write,并断言 second 不会在 first settled 前开始;最终文件内容是 second write [E: packages/coding-agent/test/file-mutation-queue.test.ts:176] [E: packages/coding-agent/test/file-mutation-queue.test.ts:184] [E: packages/coding-agent/test/file-mutation-queue.test.ts:190] [E: packages/coding-agent/test/file-mutation-queue.test.ts:197] [E: packages/coding-agent/test/file-mutation-queue.test.ts:206] [E: packages/coding-agent/test/file-mutation-queue.test.ts:210] [E: packages/coding-agent/test/file-mutation-queue.test.ts:211] [E: packages/coding-agent/test/file-mutation-queue.test.ts:217] [E: packages/coding-agent/test/file-mutation-queue.test.ts:218].
-
-### Render preview 与增量高亮
-
-`renderCall` 使用 `WriteCallRenderComponent` 保存 `WriteHighlightCache`,在 partial args 未完成时尝试增量更新 cache,在 args 完成时重建完整 cache [E: packages/coding-agent/src/core/tools/renderers/write.ts:22] [E: packages/coding-agent/src/core/tools/renderers/write.ts:145] [E: packages/coding-agent/src/core/tools/renderers/write.ts:146] [E: packages/coding-agent/src/core/tools/renderers/write.ts:153]. 增量路径只接受新 content 以旧 raw content 为前缀;否则回退完整 rebuild [E: packages/coding-agent/src/core/tools/renderers/write.ts:66].
-
-language highlighting 由 `getLanguageFromPath(rawPath)` 决定;没有语言时,preview 退回普通 `normalizeDisplayText(...).split("\n")` [E: packages/coding-agent/src/core/tools/renderers/write.ts:45] [E: packages/coding-agent/src/core/tools/renderers/write.ts:111] [E: packages/coding-agent/src/core/tools/renderers/write.ts:112] [E: packages/coding-agent/src/core/tools/renderers/write.ts:114].
-
-## 跨包关系
-
-[ref.tools-catalog](../../reference/tools-catalog.md) 是 built-in tool 名称与 registry 的 catalog;本页只展开 `write` 的行为和 edges,但用 `packages/coding-agent/src/core/tools/index.ts` 校验它确实在八个内置工具里 [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/tools/index.ts:101].
-
-[subsys.coding-agent.file-mutation-queue](../../subsystems/coding-agent/file-mutation-queue.md) 是 `withFileMutationQueue` 的 subsystem 节点;本页只解释 `write` 怎样调用它以及这对并发写入意味着什么 [E: packages/coding-agent/src/core/tools/write.ts:6] [E: packages/coding-agent/src/core/tools/write.ts:67].
+- File mutation queue: `withFileMutationQueue()` 底层委派给 `withFileMutationQueues([filePath], fn)`, 以 `getPathComparisonKey(realpath(resolved))`（不存在则退回 resolved path）作为键, 因此同文件（含 symlink alias 与 Windows 大小写不同拼写）串行、不同文件并行 [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:20] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:23] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:36] [E: packages/coding-agent/src/core/tools/file-mutation-queue.ts:37] [E: packages/coding-agent/test/file-mutation-queue.test.ts:56] [E: packages/coding-agent/test/file-mutation-queue.test.ts:77] [E: packages/coding-agent/test/file-mutation-queue.test.ts:109] [E: packages/coding-agent/test/file-mutation-queue.test.ts:161] [E: packages/coding-agent/test/file-mutation-queue.test.ts:206]。
+- 写工具不做备选拼写查找, 与 `read` / `edit` / `grep` / `find` / `ls` 区分开, 防止静默覆盖同名异拼写文件 [E: packages/coding-agent/src/core/tools/write.ts:64] [E: packages/coding-agent/src/core/tools/path-utils.ts:23]。
 
 ## Sources
 
 - packages/coding-agent/src/core/tools/write.ts
 - packages/coding-agent/src/core/tools/renderers/write.ts
 - packages/coding-agent/src/core/tools/file-mutation-queue.ts
+- packages/coding-agent/src/core/tools/path-utils.ts
 - packages/coding-agent/src/core/tools/index.ts
 - packages/coding-agent/src/core/agent-session.ts
 - packages/coding-agent/src/core/tools/tool-definition-wrapper.ts

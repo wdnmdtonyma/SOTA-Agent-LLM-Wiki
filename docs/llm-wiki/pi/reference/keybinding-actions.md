@@ -9,7 +9,7 @@ symbols: [TUI_KEYBINDINGS, Keybindings]
 related: [subsys.tui.keybinding-matching]
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 > `TUI_KEYBINDINGS` 是 TUI 包的全局 keybinding action registry:它把每个 `tui.*` action id 映射到默认按键(default keys)和英文描述(description)。
@@ -49,8 +49,8 @@ updated: b9ab918c62
 | editor navigation | `tui.editor.jumpBackward` | `ctrl+alt+]` | Jump backward to character | 向后跳转到字符。 | [E: packages/tui/src/keybindings.ts:110] [E: packages/tui/src/keybindings.ts:111] |
 | editor navigation | `tui.editor.pageUp` | `pageUp`, `ctrl+pageUp` | Page up | 编辑器向上翻页；`ctrl+pageUp` 是 fullscreen 下仍可达的变体。 | [E: packages/tui/src/keybindings.ts:114] |
 | editor navigation | `tui.editor.pageDown` | `pageDown`, `ctrl+pageDown` | Page down | 编辑器向下翻页。 | [E: packages/tui/src/keybindings.ts:115] |
-| editor editing | `tui.editor.deleteCharBackward` | `backspace` | Delete character backward | 删除光标前一个字符。 | [E: packages/tui/src/keybindings.ts:116] [E: packages/tui/src/keybindings.ts:117] |
-| editor editing | `tui.editor.deleteCharForward` | `delete`, `ctrl+d` | Delete character forward | 删除光标后一个字符；`ctrl+d` 是 alternate binding。 | [E: packages/tui/src/keybindings.ts:120] [E: packages/tui/src/keybindings.ts:121] |
+| editor editing | `tui.editor.deleteCharBackward` | `backspace`, `shift+backspace` | Delete character backward | 删除光标前一个字符。 | [E: packages/tui/src/keybindings.ts:116] [E: packages/tui/src/keybindings.ts:117] |
+| editor editing | `tui.editor.deleteCharForward` | `delete`, `shift+delete`, `ctrl+d` | Delete character forward | 删除光标后一个字符；`shift+delete` 与 `ctrl+d` 是 alternate bindings。 | [E: packages/tui/src/keybindings.ts:120] [E: packages/tui/src/keybindings.ts:121] |
 | editor editing | `tui.editor.deleteWordBackward` | `ctrl+w`, `alt+backspace` | Delete word backward | 删除光标前一个词。 | [E: packages/tui/src/keybindings.ts:124] [E: packages/tui/src/keybindings.ts:125] |
 | editor editing | `tui.editor.deleteWordForward` | `alt+d`, `alt+delete` | Delete word forward | 删除光标后一个词。 | [E: packages/tui/src/keybindings.ts:128] [E: packages/tui/src/keybindings.ts:129] |
 | editor editing | `tui.editor.deleteToLineStart` | `ctrl+u` | Delete to line start | 删除从光标到行首的内容。 | [E: packages/tui/src/keybindings.ts:132] [E: packages/tui/src/keybindings.ts:133] |
@@ -85,7 +85,7 @@ updated: b9ab918c62
 
 ## 与匹配子系统的关系
 
-`TUI_KEYBINDINGS` 只定义 action 到 default keys 的 catalog；实际匹配由 `KeybindingsManager.matches(data, keybinding)` 读取 resolved keys [E: packages/tui/src/keybindings.ts:270],遍历每个 key [E: packages/tui/src/keybindings.ts:272],并调用 `matchesKey(data, key)` 完成 [E: packages/tui/src/keybindings.ts:273]。用户配置可以覆盖默认键:`userKeys` 来自 `userBindings[id]` [E: packages/tui/src/keybindings.ts:264],当它是 `undefined` 时使用 definition default keys,否则使用用户给定 keys [E: packages/tui/src/keybindings.ts:265]。空数组覆盖会禁用该 action。[E: packages/tui/src/keybindings.ts:265] [E: packages/tui/src/keybindings.ts:218] `subsys.tui.keybinding-matching` 是相关节点,负责解释 key normalization、conflict detection 和 byte/input data 到 key id 的匹配路径。
+`TUI_KEYBINDINGS` 只定义 action 到 default keys 的 catalog；实际匹配由 `KeybindingsManager.matches(data, keybinding)` 读取 resolved keys [E: packages/tui/src/keybindings.ts:270],遍历每个 key [E: packages/tui/src/keybindings.ts:272],并调用 `matchesKey(data, key)` 完成 [E: packages/tui/src/keybindings.ts:273]。同文件还导出 `getSelectPageIndex()` helper，用于把 `tui.select.pageUp`/`pageDown` 映射为钳位到 `0..itemCount - 1` 的目标索引 [E: packages/tui/src/keybindings.ts:327]。用户配置可以覆盖默认键:`userKeys` 来自 `userBindings[id]` [E: packages/tui/src/keybindings.ts:264],当它是 `undefined` 时使用 definition default keys,否则使用用户给定 keys [E: packages/tui/src/keybindings.ts:265]。空数组覆盖会禁用该 action。[E: packages/tui/src/keybindings.ts:265] [E: packages/tui/src/keybindings.ts:218] `subsys.tui.keybinding-matching` 是相关节点,负责解释 key normalization、conflict detection 和 byte/input data 到 key id 的匹配路径。
 
 ## Sources
 

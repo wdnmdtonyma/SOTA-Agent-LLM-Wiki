@@ -1,6 +1,6 @@
 ---
 id: subsys.chord.runtime
-title: Chord facets / services / host
+title: Chord 跨进程对象运行时（contracts / host / documents / jobs / store / links）
 kind: subsystem
 tier: T2
 pkg: chord
@@ -8,265 +8,274 @@ source:
   - packages/chord/package.json
   - packages/chord/README.md
   - packages/chord/src/index.ts
-  - packages/chord/src/api.ts
-  - packages/chord/src/types.ts
-  - packages/chord/src/json.ts
-  - packages/chord/src/facets/host.ts
-  - packages/chord/src/facets/loader.ts
-  - packages/chord/src/services/provider.ts
-  - packages/chord/src/services/consumer.ts
-  - packages/chord/src/services/handle.ts
-  - packages/chord/src/services/errors.ts
-  - packages/chord/src/services/wire.ts
-  - packages/chord/src/services/loopback.ts
   - packages/chord/src/context/index.ts
-  - packages/chord/src/bundler.ts
-  - packages/chord/src/node.ts
-  - packages/chord/src/node/package.ts
-  - packages/chord/src/node/bundle.ts
-  - packages/chord/src/node/bundle-loader.ts
-  - packages/chord/src/node/manifest.ts
-  - packages/chord/test/services.test.ts
-  - packages/chord/test/facets.test.ts
-  - packages/chord/test/facet-loader.test.ts
-  - packages/client/src/index.ts
-  - packages/client/src/client.ts
-  - package.json
+  - packages/chord/src/json.ts
+  - packages/chord/src/watch.ts
+  - packages/chord/src/output.ts
+  - packages/chord/src/telemetry.ts
+  - packages/chord/src/contracts/README.md
+  - packages/chord/src/contracts/declare.ts
+  - packages/chord/src/contracts/evolve.ts
+  - packages/chord/src/contracts/host-kind.ts
+  - packages/chord/src/contracts/schema.ts
+  - packages/chord/src/contracts/contract.ts
+  - packages/chord/src/data/errors.ts
+  - packages/chord/src/data/principal.ts
+  - packages/chord/src/documents/README.md
+  - packages/chord/src/documents/definition.ts
+  - packages/chord/src/documents/transaction.ts
+  - packages/chord/src/host/README.md
+  - packages/chord/src/host/facet.ts
+  - packages/chord/src/host/host.ts
+  - packages/chord/src/host/reference.ts
+  - packages/chord/src/jobs/README.md
+  - packages/chord/src/jobs/definition.ts
+  - packages/chord/src/link/README.md
+  - packages/chord/src/link/link.ts
+  - packages/chord/src/link/ipc.ts
+  - packages/chord/src/link/websocket.ts
+  - packages/chord/src/link/binary.ts
+  - packages/chord/src/link/text.ts
+  - packages/chord/src/link/channel.ts
+  - packages/chord/src/link/message.ts
+  - packages/chord/src/link/part.ts
+  - packages/chord/src/registries/README.md
+  - packages/chord/src/registries/registry.ts
+  - packages/chord/src/registries/entries.ts
+  - packages/chord/src/state/README.md
+  - packages/chord/src/state/watchable.ts
+  - packages/chord/src/state/derive.ts
+  - packages/chord/src/state/batch.ts
+  - packages/chord/src/store/README.md
+  - packages/chord/src/store/store.ts
+  - packages/chord/src/store/table.ts
+  - packages/chord/src/store/table-evolve.ts
+  - packages/chord/src/store/query.ts
+  - packages/chord/src/store/backend.ts
+  - packages/chord/src/remote/README.md
 symbols:
+  - local
+  - remote
+  - method
+  - evolve
+  - hostKind
   - defineFacet
-  - defineService
-  - createFacetHost
-  - createStaticFacetLoader
-  - combineFacetLoaders
-  - createRemoteServiceBinding
-  - createRemoteServiceEndpoint
-  - RemoteServiceProvider
-  - Facet
-  - FacetEnvironment
-  - FacetHost
-  - FacetLoader
-  - Service
-  - ServiceMode
-  - RemoteServiceTransport
-  - RemoteServiceSource
-  - isJsonValue
-  - JsonRepresentation
+  - createHost
+  - ChordHost
+  - defineDocument
+  - defineJob
+  - defineRegistry
+  - keyedEntries
+  - orderedEntries
+  - defineTable
+  - evolveTable
+  - openStore
+  - sqliteBackend
+  - query
+  - constant
+  - mapShared
+  - memoryLinkPair
+  - ipcLink
+  - webSocketLink
+  - binaryCodec
+  - textCodec
+  - Channel
+  - PROTOCOL_VERSION
+  - ChordError
+  - isChordError
+  - invalid
+  - forbidden
+  - PluginError
   - BACKGROUND_CONTEXT
-  - REMOTE_SERVICE_ERROR_CODES
-  - parseServiceCall
-  - createFacetBundleLoader
-  - bundleFacetPackage
+  - withCancel
+  - withTelemetry
+  - traceIn
+  - Watch
+  - NativeWatch
+  - OutputBuffer
+  - Progress
+  - isJsonValue
+  - copyJson
+  - CHORD_TELEMETRY_SCHEMA
 related:
   - spine.layered-architecture
   - subsys.chord.delta
-  - subsys.client.remote-session-client
+  - subsys.chord.plugins-surfaces
+  - subsys.schema.validator
+  - subsys.durable.runtime
   - ref.package-index
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `@earendil-works/chord` 是独立的 application-composition runtime：同步 `defineFacet()` 声明服务依赖与供给，`createFacetHost()` 校验图、按拓扑激活、并在 reload 时替换 singleton 而不断开稳定 handle；服务分 singleton / keyed，可走进程内任意对象或远程 JSON 边界。Chord **不依赖任何其它 Pi workspace 包**。[E: packages/chord/package.json:2][E: packages/chord/package.json:4][E: packages/chord/README.md:5][E: packages/chord/README.md:6][E: packages/chord/package.json:65]
+> `@earendil-works/chord`（`1.11.0`）是面向多进程应用（server、worker、浏览器标签页、终端沙箱）的**对象与热重载运行时**：插件通过同步 `defineFacet()` 声明 `local` / `remote` 对象契约与 registry 贡献，`createHost()` 按地址与 `principal` 托管对象实例、经 `memoryLinkPair` / `ipcLink` / `webSocketLink` 转发引用与状态帧，并在插件重载时保活宿主数据、连接与在途旧工作。**自 v1.2.0 起 `pi-coding-agent` 不再依赖 Chord**；它现在支撑 `pi-durable`、`pi-env` 与 `apps/roam`。[E: packages/chord/package.json:2][E: packages/chord/package.json:3][E: packages/chord/src/host/host.ts:623][E: packages/chord/src/host/facet.ts:114][E: packages/chord/README.md:3]
 
 ## 能回答的问题
 
-- `defineFacet()` / `defineService()` 各自返回什么，`$chord.*` 为什么不能当服务 id？
-- `createFacetHost()` 从 setup 到 active 经过哪些 phase，失败时如何回滚？
-- singleton `use`/`provide` 与 keyed `observe`/`provideMany` 在声明、绑定、reload 上差在哪里？
-- `createStaticFacetLoader()`、`combineFacetLoaders()`、Node bundle loader 分别负责哪一层？
-- `RemoteServiceTransport` 与 `$chord.service` control call 覆盖什么，Chord 不规定什么？
-- 为什么 Chord 能被无关应用单独使用，而 `pi-client` 反而依赖它？
+- Chord v2 的核心抽象（contract、facet、host、reference、document、derive、job、registry、store、link）如何协同？
+- `local()` 与 `remote()` 契约、版本演化 `evolve()`、`hostAddress`、`ticks` 与 `admission` 分别控制什么？
+- `host.get()` 与 `host.hold()` 如何在本机、路由（`host.route`）与父链路（`host.connect`）之间定位、共享与转发远端引用？
+- `self.document()`、`self.table()`、`self.job()`、`self.derive()` 与 `self.open()` 在一次重试或插件重载中各自的生存期是什么？
+- Link 协议（`PROTOCOL_VERSION = 5`）如何处理 origin 多路复用、状态窗口、事件窗口、压缩与心跳？
+- `@earendil-works/chord` 与已重写的旧版 facet/service API（`defineService`/`createFacetHost`）以及其它 Pi 包是什么边界？
 
 ## 职责边界
 
-`package.json` description 是 “Application composition runtime for services, replicated state, RPC, and plugins”。[E: packages/chord/package.json:4] 公开入口是 `.`、`./context`、`./delta`、`./bundler`、`./node`。[E: packages/chord/package.json:8][E: packages/chord/package.json:14][E: packages/chord/package.json:19][E: packages/chord/package.json:24][E: packages/chord/package.json:29]
+Chord 依赖 `@earendil-works/pi-schema` 与 `@earendil-works/pi-telemetry`（无其它 workspace 依赖），`esbuild`、`react`、`ws` 为可选 peer dependencies。[E: packages/chord/package.json:163][E: packages/chord/package.json:164][E: packages/chord/package.json:167] 根入口 `@earendil-works/chord` 导出 contracts、data、documents、host、jobs、link、registries、state、store、surfaces 可移植部分与 `CHORD_TELEMETRY_SCHEMA`（外加供 `pi-durable` `StoreStorage` 使用的 `@internal` store 接口）。[E: packages/chord/src/index.ts:5][E: packages/chord/src/index.ts:14][E: packages/chord/src/index.ts:51][E: packages/chord/src/index.ts:52]
 
-根入口导出 facet/host/loader 工厂、`defineService` / `replicatedState`、remote binding/endpoint、wire parsers 与 `isJsonValue()`。[E: packages/chord/src/index.ts:4][E: packages/chord/src/index.ts:13][E: packages/chord/src/index.ts:21] Context 常量和函数在 `@earendil-works/chord/context`，避免 `createContextKey` / `withCancel` 这类泛名污染根 API。[E: packages/chord/README.md:64][E: packages/chord/src/context/index.ts:55][E: packages/chord/src/context/index.ts:58] Delta 原语在 `@earendil-works/chord/delta`，权威节点是 [subsys.chord.delta](delta.md)。
-
-Chord 在 Pi monorepo 里开发，但 README 写明它不是 Pi 包：不依赖其它 Pi workspace 包，可供无关应用使用。[E: packages/chord/README.md:5][E: packages/chord/README.md:6] `dependencies` 只有 `esbuild`；没有 `@earendil-works/pi-*`。[E: packages/chord/package.json:65][E: packages/chord/package.json:66] 根 `build` 把 `packages/chord` 放在 tui / telemetry / ai / agent 之前。[E: package.json:16]
-
-Chord-owned 标识用 `chord.*` 命名空间；保留服务前缀是 `$chord.*`。[E: packages/chord/README.md:67][E: packages/chord/README.md:68] `defineService()` 拒绝空 id 和 `$chord.` 前缀。[E: packages/chord/src/api.ts:81][E: packages/chord/src/api.ts:83]
-
-本节点不覆盖 `track()` / `beginChange()` / `apply()` / `change()` 的 op 词汇与 untrusted path 校验；那些在 [subsys.chord.delta](delta.md)。本节点也不覆盖 `pi-client` 的 `Client` 会话握手；那个节点是 [subsys.client.remote-session-client](../client/remote-session-client.md)。
+子路径 `./context`、`./json`、`./watch`、`./output` 提供与 host 无关的可移植原语；Delta 追踪器在 [subsys.chord.delta](delta.md)（`@earendil-works/chord/delta`）；Node 侧 plugins、HTTP、surfaces、web、react、tui、files、workers、compression、sqlite、telemetry-sqlite、sync 在 [subsys.chord.plugins-surfaces](plugins-surfaces.md)。[E: packages/chord/package.json:14][E: packages/chord/package.json:24][E: packages/chord/package.json:29][E: packages/chord/package.json:34]
 
 ## 关键文件
 
-- `packages/chord/src/api.ts`：`createFacetHost()`、`defineFacet()`、`defineService()`、`createStaticFacetLoader()`、`combineFacetLoaders()`、`createRemoteServiceBinding()`、`replicatedState()`。[E: packages/chord/src/api.ts:22][E: packages/chord/src/api.ts:32][E: packages/chord/src/api.ts:41][E: packages/chord/src/api.ts:69][E: packages/chord/src/api.ts:80][E: packages/chord/src/api.ts:87][E: packages/chord/src/api.ts:88]
-- `packages/chord/src/types.ts`：`Facet` / `FacetEnvironment` / `FacetHost` / `Service` / `RemoteServiceTransport` / `RemoteServiceSource` / `JsonValue`。[E: packages/chord/src/types.ts:126][E: packages/chord/src/types.ts:260][E: packages/chord/src/types.ts:281][E: packages/chord/src/types.ts:303]
-- `packages/chord/src/facets/host.ts`：`FacetKernel` 生命周期、依赖图、reload cutover。[E: packages/chord/src/facets/host.ts:340][E: packages/chord/src/facets/host.ts:388][E: packages/chord/src/facets/host.ts:423]
-- `packages/chord/src/facets/loader.ts`：`disposeLoadedFacets()`，给组合 loader 做失败回滚。[E: packages/chord/src/facets/loader.ts:3]
-- `packages/chord/src/services/provider.ts`：`RemoteServiceProvider`、`createRemoteServiceEndpoint()`、远程 member 分类。[E: packages/chord/src/services/provider.ts:79][E: packages/chord/src/services/provider.ts:549][E: packages/chord/src/services/provider.ts:587]
-- `packages/chord/src/services/consumer.ts`：`RemoteServiceBindingImpl` 稳定 facade、`ready()` / `rebind()`。[E: packages/chord/src/services/consumer.ts:444][E: packages/chord/src/services/consumer.ts:520][E: packages/chord/src/services/consumer.ts:540]
-- `packages/chord/src/services/handle.ts`：`ServiceSlot` 把 consumer view 与可替换 implementation 分开。[E: packages/chord/src/services/handle.ts:9][E: packages/chord/src/services/handle.ts:23]
-- `packages/chord/src/services/wire.ts`：`$chord.service` control call 与 snapshot/update parsers。[E: packages/chord/src/services/wire.ts:40][E: packages/chord/src/services/wire.ts:55][E: packages/chord/src/services/wire.ts:90]
-- `packages/chord/src/services/loopback.ts`：host 内部把远程服务接到同一套 binding 语义。[E: packages/chord/src/services/loopback.ts:5]
-- `packages/chord/src/node/bundle-loader.ts`：`createFacetBundleLoader()` SHA-256 + `node:vm` `compileFunction`。[E: packages/chord/src/node/bundle-loader.ts:134][E: packages/chord/src/node/bundle-loader.ts:192][E: packages/chord/src/node/bundle-loader.ts:231]
-- `packages/chord/src/node/package.ts` / `node/bundle.ts`：`bundleFacetPackage()` / `bundleFacets()` 原子写 outdir。[E: packages/chord/src/node/package.ts:30][E: packages/chord/src/node/bundle.ts:39][E: packages/chord/src/node/bundle.ts:70]
+- `packages/chord/src/contracts/{declare,contract,evolve,host-kind,schema}.ts`：`remote()`、`local()`、`method()`、`evolve()`、`hostKind()` 与基于 `pi-schema` 的契约构建器。[E: packages/chord/src/contracts/declare.ts:173][E: packages/chord/src/contracts/declare.ts:331][E: packages/chord/src/contracts/schema.ts:320][E: packages/chord/src/contracts/evolve.ts:336][E: packages/chord/src/contracts/host-kind.ts:37]
+- `packages/chord/src/host/{host,facet,reference}.ts`：`createHost()` / `ChordHost`、`defineFacet()`、`Reference<C>`、`load` / `reload` / `accept` / `connect` / `route` / `revoke` / `root` / `activity`。[E: packages/chord/src/host/host.ts:623][E: packages/chord/src/host/host.ts:639][E: packages/chord/src/host/facet.ts:114][E: packages/chord/src/host/reference.ts:68]
+- `packages/chord/src/data/{errors,principal}.ts`：`PROTOCOL_VERSION = 5`、`ChordError`（`CHORD_ERROR_REASONS`）、`PluginError`、`Principal`、`canonicalJson()`。[E: packages/chord/src/data/errors.ts:13][E: packages/chord/src/data/errors.ts:16][E: packages/chord/src/data/errors.ts:140][E: packages/chord/src/data/principal.ts:9]
+- `packages/chord/src/documents/{definition,slot,keyed-slot,transaction}.ts`：`defineDocument()`、`Tx`、内存/持久化单例与 keyed 文档。[E: packages/chord/src/documents/definition.ts:69][E: packages/chord/src/documents/transaction.ts:31]
+- `packages/chord/src/state/{watchable,derive,batch,writable,native-source}.ts`：`Source`、`Constant`、`Derive`、`mapShared()`、`Batch`、`NativeSource`、`WritableSource`。[E: packages/chord/src/state/watchable.ts:73][E: packages/chord/src/state/watchable.ts:297][E: packages/chord/src/state/derive.ts:55][E: packages/chord/src/state/derive.ts:282][E: packages/chord/src/state/batch.ts:23]
+- `packages/chord/src/jobs/{definition,job,running,run-states,persisted}.ts`：`defineJob()` 与 Durable 三明治作业（intent → run → finish）。[E: packages/chord/src/jobs/definition.ts:68]
+- `packages/chord/src/registries/{registry,entries}.ts`：`defineRegistry()`、`keyedEntries()`、`orderedEntries()`。[E: packages/chord/src/registries/registry.ts:84][E: packages/chord/src/registries/entries.ts:13][E: packages/chord/src/registries/entries.ts:38]
+- `packages/chord/src/store/{store,table,table-evolve,query,backend}.ts`：`openStore()`、`sqliteBackend()`、`defineTable()`、`evolveTable()`、`query()`、live queries、named queries、cached tables、outbox 与导入导出。[E: packages/chord/src/store/store.ts:70][E: packages/chord/src/store/backend.ts:22][E: packages/chord/src/store/table.ts:54][E: packages/chord/src/store/table-evolve.ts:111][E: packages/chord/src/store/query.ts:45]
+- `packages/chord/src/link/{link,ipc,websocket,binary,text,channel,message,part}.ts`：链路传输、`binaryCodec` / `textCodec`、`Channel`、`checkMessage`、`COMPRESS_ABOVE = 16 KiB`。[E: packages/chord/src/link/link.ts:19][E: packages/chord/src/link/ipc.ts:26][E: packages/chord/src/link/websocket.ts:30][E: packages/chord/src/link/binary.ts:87][E: packages/chord/src/link/text.ts:30][E: packages/chord/src/link/channel.ts:67][E: packages/chord/src/link/message.ts:292][E: packages/chord/src/link/part.ts:72]
+- `packages/chord/src/remote/`：`HostLink`、`ProviderSide`、`ConsumerSide`、`RelayedHold`、`RemoteObject`、`Replica`、`CallWindow`、`Path`。[E: packages/chord/src/remote/replica.ts:41][E: packages/chord/src/remote/README.md:1]
+- `packages/chord/src/{context/index,json,watch,output,telemetry}.ts`：显式 `Context`（含 `telemetry: TelemetrySpan` 与 `abortSignal`）、`isJsonValue` / `copyJson`、`Watch` / `NativeWatch`、`OutputBuffer` / `Progress`、`CHORD_TELEMETRY_SCHEMA`。[E: packages/chord/src/context/index.ts:11][E: packages/chord/src/context/index.ts:78][E: packages/chord/src/json.ts:31][E: packages/chord/src/json.ts:89][E: packages/chord/src/watch.ts:298][E: packages/chord/src/watch.ts:417][E: packages/chord/src/output.ts:130][E: packages/chord/src/output.ts:328][E: packages/chord/src/telemetry.ts:124]
 
 ## 数据模型
 
-`Facet` 只有 `id` 与同步 `setup(env)`。[E: packages/chord/src/types.ts:303][E: packages/chord/src/types.ts:305] `defineFacet()` 是 typed identity，原样返回入参。[E: packages/chord/src/api.ts:69][E: packages/chord/src/api.ts:70]
+### Contracts、HostKind 与 Ticks
 
-`Service<T>` 是稳定 token：`id`、`local`，外加只存在于类型层的 `SERVICE_TYPE` marker。[E: packages/chord/src/types.ts:126][E: packages/chord/src/types.ts:129] `defineService(id)` 默认 `local: false`（可远程暴露）；`{ local: true }` 才是进程内任意对象契约。[E: packages/chord/src/api.ts:84][E: packages/chord/src/types.ts:129] `ServiceMode` 是 `"singleton" | "keyed"`。[E: packages/chord/src/types.ts:123]
+- **`local(name, { version, params, members })`**：进程内对象契约；`members` 是扁平表，可包含 JSON state schema、`method(args?, result?)`、`keyed(schema)`、`event(schema)`、`queries(Item, argsMap)`、`ordered(Row, { key, order?, direction? })` 与 `cached(cachedFacts(...))`；从不跨链路。[E: packages/chord/src/contracts/declare.ts:331][E: packages/chord/src/contracts/schema.ts:240][E: packages/chord/src/contracts/schema.ts:253][E: packages/chord/src/contracts/schema.ts:274][E: packages/chord/src/contracts/schema.ts:320][E: packages/chord/src/contracts/README.md:33]
+- **`remote(name, { version, params, hostAddress, state, methods, events?, ticks?, admission? })`**：跨进程对象契约，每个实例按 `(type, version, fingerprint, params, hostAddress, principalKey)` 定位；`hostAddress(params)` 返回 `hostKind()` 构造的 `Address`；`ticks` 声明可授权能力及其 `gives` 闭包（被 tick 授予的成员仅在授权时对调用方可见）；`admission` 声明随授权传给工厂的 JSON 元数据。[E: packages/chord/src/contracts/declare.ts:173][E: packages/chord/src/contracts/host-kind.ts:37][E: packages/chord/src/contracts/contract.ts:245][E: packages/chord/src/contracts/README.md:20]
+- **`evolve(prev, (e) => ...)`**：通过结构化编辑生成新版本与指纹，提供方用 `AcceptsTable` 直接把旧版本映射到当前版本；`params` 与“成员是否受 tick 管制”不可通过演化改变。[E: packages/chord/src/contracts/evolve.ts:336][E: packages/chord/src/contracts/README.md:70]
+- 保留成员/tick 名：`then`、`release`、`granted`、`state`、`retry`；`$bytes` 仅在含 `bytes()` 叶的方法载荷中作为字节段引用保留。[E: packages/chord/src/contracts/README.md:107][E: packages/chord/src/contracts/README.md:109]
 
-`FacetEnvironment` 在 setup 窗口声明形状：
+### Facet、Object 与 Reference
 
-| 方法 | 模式 | 作用 |
-|---|---|---|
-| `use(service)` | singleton | 硬依赖，返回稳定 handle |
-| `observe(service, handler)` | keyed | 硬依赖，观察每个 live instance |
-| `provide(service, implementation)` | singleton | 安装本 facet 的唯一实现 |
-| `provideMany(service)` | keyed | 返回稍后 `spawn(key, implementation)` 的 `ServiceSpawner` |
-| `replicatedState(initial)` | — | 创建权威 state：拿走 `initial` 的 immutable 所有权；写入走 `change(context, callback)` / `replace(context, value)`（语义见 [subsys.chord.delta](delta.md)） |
-| `own` / `onActivate` / `onDeactivate` | — | 资源与生命周期回调 |
+`defineFacet<P>((host, self) => ...)` 严格同步，只做声明：`host.serve(Type, factory, { linger?, admit? })`、`host.serve(Registry, { compose, accepts? })`、`host.references(Type)` 与 `self.contribute(Registry, value)`；facet 自身不再持有 document、native、routine 或 job——这些全部归属对象。[E: packages/chord/src/host/facet.ts:18][E: packages/chord/src/host/facet.ts:75][E: packages/chord/src/host/facet.ts:114]
 
-[E: packages/chord/src/types.ts:283][E: packages/chord/src/types.ts:285][E: packages/chord/src/types.ts:287][E: packages/chord/src/types.ts:289][E: packages/chord/src/types.ts:294][E: packages/chord/src/types.ts:296][E: packages/chord/src/types.ts:298][E: packages/chord/src/types.ts:300]
+对象工厂的 `self` 提供：
+- **状态与事务**：`self.document(Def)`（单例或 keyed，`persist: true` 仅限无参 `local` 对象且 host 配置了 `store`）、`self.tx(async (tx) => ...)`、`self.writable(initial)`、`self.derive(sources, compute)`。[E: packages/chord/src/documents/definition.ts:69][E: packages/chord/src/documents/transaction.ts:31][E: packages/chord/src/state/derive.ts:55]
+- **表与读取**：`self.table(Def)`、`self.query(table, q, limit)`（live query）、`self.queries(table, ...)`（named queries）、`self.liveQuery(...)` / `self.count(...)` / `self.list(...)`、`self.cache(table, ...)`（内存缓存表 + `tx.check()`）。[E: packages/chord/src/store/table.ts:54][E: packages/chord/src/store/query.ts:45][E: packages/chord/src/store/README.md:45][E: packages/chord/src/store/README.md:67]
+- **副作用与作业**：`self.open(openFn, closeFn)`（native 资源，失败自动退避重试，`broken(err)` 放弃重试）、`self.on(source, fn)`（routine）、`self.onLive(fn)`、`self.job(JobDef, { run, finish? })`（支持内存及 `persist: { resume: "rerun" | "abandon" }` 持久化作业）、`self.retryOn(...registryValues)`。[E: packages/chord/src/jobs/definition.ts:68][E: packages/chord/src/jobs/README.md:113][E: packages/chord/src/host/README.md:255]
 
-`MutableReplicatedState` 没有可变 `state` 代理，也没有 `publish()`。`change()` 必须同步；draft handle 在回调返回后不可用。空 ops 不 bump sequence。[E: packages/chord/src/types.ts:59][E: packages/chord/src/types.ts:65][E: packages/chord/src/services/state.ts:202][E: packages/chord/src/services/state.ts:210][E: packages/chord/src/services/state.ts:224]
+`host.hold(Type, params, ctx)` 立即返回 `Reference<C>`，其 `state`（`RefState`）在 `loading` / `live` / `failed`（含 `transient`、`broken`、`waiting`、`denied`）/ `ended` 间迁移；`host.get()` 是等待至 `live` 的便利包装（遇 `broken` 立即拒接，其余等待到 `readyTimeout`）。[E: packages/chord/src/host/reference.ts:68][E: packages/chord/src/host/README.md:312][E: packages/chord/src/host/README.md:342]
 
-远程契约 `RemoteServiceContract<T>` 只在类型层强制：每个 member 必须是 trailing-`Context` 的 `Promise` 方法（参数/结果是 JSON 或 `void`），或 `ReplicatedState`（state value 是 JSON）。[E: packages/chord/src/types.ts:164][E: packages/chord/src/types.ts:168][E: packages/chord/src/types.ts:182] 运行时 `defineService<NonJsonArgument>(...)` **不会** throw；`local: true` 才允许非 JSON 对象。[E: packages/chord/test/services.test.ts:69][E: packages/chord/test/services.test.ts:79][E: packages/chord/test/services.test.ts:80]
+### Context、Watch、Output 与错误模型
 
-`JsonValue` 是 `null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }`。[E: packages/chord/src/types.ts:21] `JsonRepresentation<T>` 把 unknown payload 收成 `JsonValue`。[E: packages/chord/src/types.ts:26] `isJsonValue()` 检查有限、无环、plain object、finite number；不 normalize。[E: packages/chord/src/json.ts:74][E: packages/chord/test/json.test.ts:5][E: packages/chord/test/json.test.ts:7]
-
-`RemoteServiceTransport` 只有 `invoke(call, context)` 与 `subscribe(serviceId, mode, listener, context)`。[E: packages/chord/src/types.ts:260][E: packages/chord/src/types.ts:261] Chord 要求跨越该边界的值是 strict JSON，但不规定 framing、routing、transport 或应用 envelope；也不 clone。[E: packages/chord/src/types.ts:260][E: packages/chord/README.md:51] `ServiceCall.args` 是 `readonly JsonValue[]`：类型层要求 JSON，运行时不 clone。[E: packages/chord/src/types.ts:241]
-
-`RemoteServiceSource` 用 `catalogue()` 广告外部服务，再用 `open()` 打开 binding；`acceptsUnavailableServices` 允许暂时认领尚未出现的 requirement。[E: packages/chord/src/types.ts:310][E: packages/chord/src/types.ts:311][E: packages/chord/src/types.ts:312]
-
-`FacetHost` 暴露 `services`（`RemoteServiceProvider`）、`reload(facets)`、`dispose()`。[E: packages/chord/src/types.ts:325][E: packages/chord/src/types.ts:328] `FacetLoader.load()` 返回 `{ facets, dispose }`。[E: packages/chord/src/types.ts:332][E: packages/chord/src/types.ts:337]
-
-`REMOTE_SERVICE_ERROR_CODES` 是 `service_not_allowed`、`service_not_found`、`service_mode_mismatch`、`service_member_not_found`、`service_member_mismatch`、`service_instance_not_found`、`service_stale_instance`、`service_invalid_value`。[E: packages/chord/src/services/errors.ts:1][E: packages/chord/src/services/errors.ts:9]
+- **`Context`**（`@earendil-works/chord/context`）：显式传递 `abortSignal`、`telemetry: TelemetrySpan` 与类型化 `ContextKey<T>`，默认无操作上下文为 `BACKGROUND_CONTEXT` / `TODO_CONTEXT`；`withTelemetry` / `traceIn` 派生子 span，`withCancel` / `withAbortSignal` / `withoutAbortSignal` 控制取消。[E: packages/chord/src/context/index.ts:4][E: packages/chord/src/context/index.ts:11][E: packages/chord/src/context/index.ts:78][E: packages/chord/src/context/index.ts:91][E: packages/chord/src/context/index.ts:99][E: packages/chord/src/context/index.ts:111][E: packages/chord/src/context/index.ts:123]
+- **`WatchHandle<T>` / `NativeWatchHandle<T>`**（`@earendil-works/chord/watch`）：`Watch` 用 `PendingOps` 折叠慢消费积压（超过 10,000 op 退化为 `[["r", value]]`），可恢复失败发 `{ kind: "failed", error }` 而保持开启，文档退役带 `retired: true`；`NativeWatch` 按身份比较且超过 100 项时折叠为最新值。[E: packages/chord/src/watch.ts:33][E: packages/chord/src/watch.ts:38][E: packages/chord/src/watch.ts:298][E: packages/chord/src/watch.ts:417][E: packages/chord/README.md:191]
+- **`OutputBuffer` / `Progress`**（`@earendil-works/chord/output`）：有界 head/tail 输出窗口与自适应提交节流器（默认 `PROGRESS_BYTES_PER_SECOND = 100 KiB/s`）。[E: packages/chord/src/output.ts:130][E: packages/chord/src/output.ts:306][E: packages/chord/src/output.ts:328]
+- **`ChordError`**：结构化可序列化错误，按 `code`（`CHORD_ERROR_REASONS`）收窄 `reason`；`PluginError` 承载插件业务错误；非二者异常跨链路折叠为 `code: "internal"` 且绝不发送 stack/cause。[E: packages/chord/src/data/errors.ts:16][E: packages/chord/src/data/errors.ts:33][E: packages/chord/src/data/errors.ts:140][E: packages/chord/src/link/README.md:167]
 
 ## 控制流
 
-### defineService 与 defineFacet
+### 启动、发布、路由与引用定位
 
-1. `defineService@packages/chord/src/api.ts:77` 拒绝空字符串 id。[E: packages/chord/src/api.ts:81]
-2. id 以 `$chord.` 开头则 throw `Service IDs beginning with $chord. are reserved`。[E: packages/chord/src/api.ts:83][E: packages/chord/test/services.test.ts:87]
-3. 返回冻结 `{ id, local: options?.local ?? false }`。[E: packages/chord/src/api.ts:84]
-4. `RemoteServiceProvider` 构造函数拒绝 `local === true` 的 token：`Local service … cannot be published remotely`。[E: packages/chord/src/services/provider.ts:89][E: packages/chord/src/services/provider.ts:90][E: packages/chord/test/services.test.ts:90]
-5. `defineFacet@packages/chord/src/api.ts:66` 不改对象，只做类型标注。[E: packages/chord/src/api.ts:70]
+1. **创建与路由**：`createHost<P, R>(options)` 配置 `address`、`principal`、`principalKey`、`store`、`revokedBy`、`compression`、`heartbeat`（默认 15 s ping / 30 s close）、`callWindow`（默认 10,000，trusted 链路不宣告）与 `eventWindow`（默认 32）；在 `load` 之前用 `host.route(Kind, { authorize, resolve }, ctx)` 注册子宿主路由（返回 `{ link, principal, trusted?, codec? }`）。[E: packages/chord/src/host/host.ts:623][E: packages/chord/src/host/README.md:119][E: packages/chord/src/host/README.md:323]
+2. **加载**：`host.load([{ name, facet }], ctx)` 仅调用一次：同步执行各插件 setup 并一次性发布（服务、registry、贡献，每个被服务的 registry 立刻 compose 一次），随后激活全部无参 `local` 宿主级对象并等待它们各自的首次结果；单个插件 setup 失败不会拉垮 host，只计入 `LoadReport.failed`。[E: packages/chord/src/host/README.md:270][E: packages/chord/src/host/README.md:281]
+3. **寻址规则**：`local` 类型或 `hostAddress` 指向本机的 `remote` 类型留在本地匹配（不匹配则进 unbound 索引等待后续发布）；匹配 `host.route` 的地址经授权后走该路由链路；其余 `remote` 类型走 `host.connect` 的父链路（无父链路或来自父链路自身的请求不回环，报 `unavailable`）。[E: packages/chord/src/host/README.md:328][E: packages/chord/src/host/README.md:329][E: packages/chord/src/host/README.md:330]
+4. **共享引用与中继**：同一 host 上相同共享键（type、version、fingerprint、params、address、principal JSON 与 incarnation）的多个引用共享一条线级 `hold`（`RemoteObject`）；经过 relay 的 hold 不被水合（never hydrated），也不解析 `params` / `args` / `result` / `state` part，仅替换 `origin` 号并原样转发（含压缩状态）。[E: packages/chord/src/remote/README.md:57][E: packages/chord/src/remote/README.md:217][E: packages/chord/src/host/README.md:340]
+5. **撤销与生命周期**：`host.revoke(r, ctx)` 按 `revokedBy(principal)` 立即终止目标对象及尚未绑定的请求（返回 `forbidden` reason `revoked`），向下游路由链路广播 `revoke` 并关闭匹配子链路；无参对象随 host 存活，带参对象在最后引用释放（及可选 `linger` 窗口）后销毁。[E: packages/chord/src/host/README.md:146][E: packages/chord/src/host/README.md:155][E: packages/chord/src/host/README.md:347]
 
-### createFacetHost 启动
+### 插件热重载（`host.reload`）
 
-1. `createFacetHost@packages/chord/src/api.ts:19` 构造 `FacetKernel`，`await kernel.activate()`，再冻结返回 `{ services, reload, dispose }`。[E: packages/chord/src/api.ts:23][E: packages/chord/src/api.ts:24][E: packages/chord/src/api.ts:25]
-2. 构造期检查 facet id 非空且 generation 内唯一。[E: packages/chord/src/facets/host.ts:355][E: packages/chord/src/facets/host.ts:356]
-3. `FacetKernel.activate@packages/chord/src/facets/host.ts:388` 按传入顺序对每个 facet 调 `setup()`。`setup` 若返回 thenable，host 吞掉 rejection 并 throw `setup must be synchronous`。[E: packages/chord/src/facets/host.ts:381][E: packages/chord/src/facets/host.ts:383]
-4. setup 期间 `use`/`provide`/`observe`/`provideMany` 只记录形状；`ServiceSlot.view()` 已发给 consumer，但 `lifecycle.assertServiceAccess()` 在 `setting_up` 为 false，调用 handle 会 throw。[E: packages/chord/src/facets/host.ts:87][E: packages/chord/src/facets/host.ts:569][E: packages/chord/test/facets.test.ts:73]
-5. phase `assembling`：拉各 `RemoteServiceSource.catalogue()`，同一 `serviceId` 不能被两个 source 提供；本地未提供的 requirement 可落到 `acceptsUnavailableServices` 的唯一 deferred source。[E: packages/chord/src/facets/host.ts:398][E: packages/chord/src/facets/host.ts:606][E: packages/chord/src/facets/host.ts:620]
-6. `validateFacets@packages/chord/src/facets/host.ts:808` 检查：同一服务不能既 singleton 又 keyed、不能被两个 facet 或 host+facet 同时 provide、缺失 provider、mode 不一致；然后 Kahn 拓扑排序，环则 `Facet dependency cycle: …`。[E: packages/chord/src/facets/host.ts:822][E: packages/chord/src/facets/host.ts:841][E: packages/chord/src/facets/host.ts:876][E: packages/chord/test/facets.test.ts:663]
-7. `#assembleProviders@packages/chord/src/facets/host.ts:655` 为非 local 供给建 `RemoteServiceProvider`，再用 `createLoopbackServiceTransport(provider)` 包一层内部 `RemoteServiceBindingImpl`；local keyed 走 `LocalKeyedServiceRegistry`。[E: packages/chord/src/facets/host.ts:658][E: packages/chord/src/facets/host.ts:661][E: packages/chord/src/facets/host.ts:667][E: packages/chord/src/services/loopback.ts:5]
-8. `#bindServices` 把 singleton slot `bind` 到 local implementation 或 loopback `use()` 的 facade；keyed 绑到 local registry 或内部 binding。[E: packages/chord/src/facets/host.ts:688][E: packages/chord/src/facets/host.ts:694][E: packages/chord/src/services/handle.ts:23]
-9. phase `connecting`：所有 source binding 与内部 binding `ready(BACKGROUND_CONTEXT)`。[E: packages/chord/src/facets/host.ts:404][E: packages/chord/src/facets/host.ts:407][E: packages/chord/src/context/index.ts:55]
-10. phase `activating`：按拓扑顺序 `FacetLifecycle.activate()`——先开 observation，再跑 `onActivate`。[E: packages/chord/src/facets/host.ts:412][E: packages/chord/src/facets/host.ts:121] 测试锁：setup 按数组顺序，activate 按 provider→consumer。[E: packages/chord/test/facets.test.ts:106]
-11. 任一步失败则 `#terminate()`；若 cleanup 也失败，抛 `AggregateError` “Facet generation startup and cleanup failed”。[E: packages/chord/src/facets/host.ts:414][E: packages/chord/src/facets/host.ts:417]
-12. dispose 按激活顺序的反向跑 lifecycle；host 只能在 `active` 时 dispose。[E: packages/chord/src/facets/host.ts:513][E: packages/chord/src/facets/host.ts:780][E: packages/chord/test/facets.test.ts:111]
+1. 按插件暂存（staging）：未改动或构建/求值失败的插件沿用已加载 facet；若某插件新代码在 setup/录制 `self` 阶段失败，回退其旧版本并按“闭包规则”递归回退依赖该失败插件新契约的变更插件，直至不动点。[E: packages/chord/src/host/README.md:283][E: packages/chord/src/host/README.md:288]
+2. 提交新集合：受影响的活跃对象全部重启，**旧工作**（提交时已在途的方法调用及经其 `ctx` 派生的调用）继续跑在旧 attempt 上直到排空（受 `reloadDrainTimeout` 限制，默认 5 s），新调用在闸门处等待新代码；旧 attempt 的 `documents` 与 `listMemory` 保留给新 attempt。[E: packages/chord/src/host/README.md:137][E: packages/chord/src/host/README.md:301][E: packages/chord/src/host/README.md:305]
+3. 提交后每项 fate 与唤醒均被逐项隔离，异常上报 `onError`（`object_failed` / `reload_step_failed`）而不再拒接整个 `reload`。[E: packages/chord/src/host/README.md:198][E: packages/chord/src/host/README.md:200][E: packages/chord/src/host/README.md:294]
 
-### singleton vs keyed
+### 链路协议与流控（`PROTOCOL_VERSION = 5`）
 
-**Singleton。** `env.provide` 只在 setup 登记一个 object implementation。[E: packages/chord/src/facets/host.ts:531][E: packages/chord/src/facets/host.ts:533] `env.use` 从 `HostServiceSlots.getSingleton` 拿同一 view；未 bind 时 `ServiceSlot.resolve` throw `Service … is disconnected`。[E: packages/chord/src/facets/host.ts:223][E: packages/chord/src/services/handle.ts:34] 远程 singleton 经 loopback binding 的 facade 调用，这样进程内远程服务与跨进程走同一套 member/JSON/Context 规则。[E: packages/chord/src/facets/host.ts:693]
-
-**Keyed。** `env.provideMany` 返回 `StagedServiceSpawner`：`spawn` 只能在 facet `active` 之后，空 key 非法，同一 key 不能双活。[E: packages/chord/src/facets/host.ts:306][E: packages/chord/src/facets/host.ts:307][E: packages/chord/src/facets/host.ts:551] `env.observe` 把 handler 推迟到 activate 才订阅 directory。[E: packages/chord/src/facets/host.ts:582][E: packages/chord/test/facets.test.ts:114] local keyed 的 generation 从 1 递增；同一 key 再次 spawn 是新 generation。[E: packages/chord/src/facets/host.ts:179] 远程 keyed 的 `ServiceInstanceAddress` 是 `{ key, generation }`，invoke 带错 generation 是 `service_stale_instance`。[E: packages/chord/src/types.ts:201][E: packages/chord/src/services/provider.ts:403]
-
-`RemoteServiceBinding.use` / `observe` 拒绝 `service.local`（`service_not_allowed`），并记住每个 id 的 mode，混用 throw `service_mode_mismatch`。[E: packages/chord/src/services/consumer.ts:641][E: packages/chord/src/services/consumer.ts:641][E: packages/chord/src/services/consumer.ts:650]
-
-### reload
-
-1. `FacetHost.reload@packages/chord/src/types.ts:250` 只在 `active` 时允许；替换 facet 必须已经在 generation 里，id 非空且唯一。[E: packages/chord/src/facets/host.ts:424][E: packages/chord/src/facets/host.ts:426][E: packages/chord/src/facets/host.ts:429]
-2. 先 setup 候选。`sameFacetShape` 比较 requires/provides 的 `(serviceId, mode)` 集合；形状变了 throw `Reloaded facet … must preserve its service requirements and provisions`。[E: packages/chord/src/facets/host.ts:441][E: packages/chord/src/facets/host.ts:891][E: packages/chord/test/facet-loader.test.ts:167]
-3. 远程 singleton 在 cutover 前 `validateReplacement`：member 名与 kind（method vs state）必须保持。[E: packages/chord/src/facets/host.ts:522][E: packages/chord/src/services/provider.ts:143][E: packages/chord/src/services/provider.ts:369]
-4. 候选按原激活顺序 `activate`。失败则 dispose 候选，host 回到 `active`，旧 provider 仍在路由。[E: packages/chord/src/facets/host.ts:466][E: packages/chord/src/facets/host.ts:477]
-5. cutover：local singleton 直接 `ServiceSlot.bind` 新 implementation；远程 singleton `provider.replace()`，发 `replaced` snapshot，**不**先 `unavailable`。[E: packages/chord/src/facets/host.ts:487][E: packages/chord/src/services/provider.ts:153][E: packages/chord/src/services/provider.ts:169] 因此稳定 handle 在普通 reload 期间保持连通。[E: packages/chord/README.md:257][E: packages/chord/test/facet-loader.test.ts:78]
-6. 旧 facet 反向 dispose 之后，keyed provision 才 `connectLocal` / `connectRemote`。keyed instance 是 incarnation-specific，替换拿到新 generation。[E: packages/chord/src/facets/host.ts:499][E: packages/chord/README.md:239]
-
-### 远程服务边界
-
-1. Adapter 在自己的 framing 里交换已经是 strict JSON 的值；Chord 提供 `isJsonValue()` 做边界检查，不规定外层 envelope。[E: packages/chord/src/json.ts:74][E: packages/chord/README.md:53]
-2. Consumer 用 `createServiceCatalogueCall()` / `createServiceSubscribeCall()` / `createServiceUnsubscribeCall()` 发 `$chord.service` control call。[E: packages/chord/src/services/wire.ts:40][E: packages/chord/src/services/wire.ts:55][E: packages/chord/src/services/wire.ts:59][E: packages/chord/src/services/wire.ts:63]
-3. `createRemoteServiceEndpoint(provider)@packages/chord/src/services/provider.ts:502` 解码这些 control call：`catalogue` 返回 provider catalogue；`subscribe` 建订阅、`activate()`、返回 snapshot；`unsubscribe` 关掉；其余走 `provider.invoke`。[E: packages/chord/src/services/provider.ts:556][E: packages/chord/src/services/provider.ts:558][E: packages/chord/src/services/provider.ts:576]
-4. `parseServiceCall()` / `parseServiceCatalogue()` / `parseWireServiceSubscriptionSnapshot()` / `parseWireServiceProviderUpdate()` 在 adapter 建立 JSON 边界之后校验 Chord 语义。[E: packages/chord/src/services/wire.ts:90][E: packages/chord/src/services/wire.ts:100][E: packages/chord/src/services/wire.ts:119][E: packages/chord/src/services/wire.ts:129][E: packages/chord/README.md:76]
-5. `classifyRemoteServiceImplementation` 只接受 data property：function → method，`getReplicatedStateInternals` 命中 → state，否则 throw `not remotely exposable`；零 member 也非法。[E: packages/chord/src/services/provider.ts:599][E: packages/chord/src/services/provider.ts:604][E: packages/chord/src/services/provider.ts:608][E: packages/chord/src/services/provider.ts:613][E: packages/chord/src/services/provider.ts:615]
-6. 远程方法调用必须带 trailing `Context`；consumer 用 `args.at(-1)` 识别，缺了是 `service_invalid_value`。[E: packages/chord/src/services/consumer.ts:128][E: packages/chord/src/services/consumer.ts:132] provider `invoke` 把 `call.args` 展开后再拼上接收端 context：`Reflect.apply(method, impl, [...call.args, context])`。[E: packages/chord/src/services/provider.ts:235] Context 是本地 invocation bag（`abortSignal` + `value(key)`），不是 `ServiceCall.args` 里的业务 JSON。[E: packages/chord/src/types.ts:15][E: packages/chord/src/types.ts:241][I]
-7. `createRemoteServiceBinding({ services, transport })` 立刻返回稳定 facade；`bound` 默认 true，`use()` 后异步 `transport.subscribe`。`ready()` 等到当前 acquired service 都装完 initial snapshot。[E: packages/chord/src/services/consumer.ts:464][E: packages/chord/src/services/consumer.ts:467][E: packages/chord/src/types.ts:192] `rebind(false)` 关掉订阅并 `facade.clear()`，replica 变 unready，直到再 bind 并 hydrate。[E: packages/chord/src/services/consumer.ts:540][E: packages/chord/README.md:38]
-8. 每个 remote client/state 流的 path 字典由 `createServiceStateEncoder()` / `createServiceStateDecoder()` 拥有，细节在 [subsys.chord.delta](delta.md)。[E: packages/chord/README.md:82]
-
-对称 RPC peer 是该边界的**计划中**可选实现，不是当前导出。[E: packages/chord/README.md:54][I]
-
-### Loaders 与 bundler
-
-1. `createStaticFacetLoader(facets)` 每次 `load()` 返回同一冻结数组，`dispose` 是空操作。[E: packages/chord/src/api.ts:32][E: packages/chord/src/api.ts:36]
-2. `combineFacetLoaders(loaders)` 按顺序 `load()`；中途失败则对已 load 的条目**反向** `disposeLoadedFacets`。[E: packages/chord/src/api.ts:46][E: packages/chord/src/api.ts:48] 成功后的组合 `dispose` 也反向，且幂等。[E: packages/chord/src/api.ts:57][E: packages/chord/src/api.ts:60]
-3. `@earendil-works/chord/bundler` 的 `bundleFacetPackage({ packagePath, outdir, defaultFacets })` 读 `package.json` 的 `name` / `version` / `peerDependencies` / `chord.facets`，把 peer 标成 external，再调 `bundleFacets()`。[E: packages/chord/src/node/package.ts:30][E: packages/chord/src/node/package.ts:33][E: packages/chord/src/node/package.ts:37] Chord 不安装依赖、不跑 lifecycle script。[E: packages/chord/README.md:222]
-4. `bundleFacets` 先写完整临时目录，再 `replaceDirectory` 换掉旧 outdir，避免 loader 看到半成品。[E: packages/chord/src/node/bundle.ts:45][E: packages/chord/src/node/bundle.ts:70][E: packages/chord/README.md:260] 产物是每个 entry 一个 content-addressed `.cjs` 加 `chord-facets.json`（`FACET_BUNDLE_FORMAT` = `chord.facet-bundle`，version `2`）。[E: packages/chord/src/node/manifest.ts:1][E: packages/chord/src/node/manifest.ts:2][E: packages/chord/src/node/manifest.ts:3]
-5. `createFacetBundleLoader({ manifestPath, entry, resolveExternal })` 读 manifest、默认校验 `sha256-` integrity、用 `compileFunction` 直接编译 CommonJS，**不**进 Node CJS/ESM module cache。[E: packages/chord/src/node/bundle-loader.ts:134][E: packages/chord/src/node/bundle-loader.ts:147][E: packages/chord/src/node/bundle-loader.ts:192][E: packages/chord/README.md:242] `dispose` 丢掉 facet 引用，编译代码在插件自有资源释放后可被 GC。[E: packages/chord/src/node/bundle-loader.ts:155][E: packages/chord/README.md:246]
-6. 跨 Node host：`readFacetBundleArtifact()` 打包已校验 entry；`createFacetBundleArtifactLoader()` 物化临时 generation，externals 在接收端解析。[E: packages/chord/src/node/bundle-loader.ts:56][E: packages/chord/src/node/bundle-loader.ts:84]
-7. 热更新约定：先 load 候选，交给 `FacetHost.reload()`，失败 dispose 候选，成功后再 dispose 退役的 `LoadedFacets`。[E: packages/chord/README.md:253]
+1. 建连交换 `hello { protocol: 5, incarnation, calls? }`（版本不符立即关闭链路）。[E: packages/chord/src/data/errors.ts:13][E: packages/chord/src/link/channel.ts:108][E: packages/chord/src/link/channel.ts:287]
+2. 编码可选 `binaryCodec`（默认，紧凑 varint + 原始 `Uint8Array` 视图，无外层长度）或 `textCodec`（调试用 JSON 元组）；除 trusted 链路外，每次解码都经 `checkMessage`（编译后的 `pi-schema`）验证信封，但**不**解析内部 `Part`。[E: packages/chord/src/link/binary.ts:87][E: packages/chord/src/link/text.ts:30][E: packages/chord/src/link/message.ts:292]
+3. 超过 `COMPRESS_ABOVE = 16 KiB` 的 JSON part 由发起端按同步 `Compression`（Node 下 `nodeCompression`）尝试 raw deflate；中继原样转发，无同步解压器的浏览器端用 `DecompressionStream` 异步解压并按顺序缓冲后续消息。[E: packages/chord/src/link/part.ts:72][E: packages/chord/src/remote/README.md:24]
+4. **窗口**：每个 origin 最多允许 `K = 2` 个未确认的 `bound`/`state` 消息（超出时新变更压入 `PendingOps` 队列折叠，首绑与调用答复可绕过窗口）；`event` 独立走 `eventWindow`（满则丢弃计数 `chord.events.dropped`）；`call` 走对端 `hello.calls` 宣告的 `CallWindow`。[E: packages/chord/src/remote/README.md:70][E: packages/chord/src/remote/README.md:79][E: packages/chord/src/remote/README.md:92][E: packages/chord/src/remote/README.md:198]
 
 ## 设计动机与权衡
 
-Facet 把“一个产品功能”拆成可装进不同进程/环境的同步 setup 单元（worker / TUI / browser），host 在全部声明完之后才绑定，避免半图激活。[E: packages/chord/README.md:11][E: packages/chord/README.md:18] setup 强制同步，是为了让 requires/provides 在 activate 前成为完整、可校验的形状。[E: packages/chord/src/facets/host.ts:383][I]
-
-稳定 facade（`ServiceSlot` / remote `ServiceFacade`）把 consumer 持有的对象与当前 implementation 分开：provider 断开或 reload 替换时，handle identity 不变。[E: packages/chord/src/services/handle.ts:9][E: packages/chord/src/services/handle.ts:23][E: packages/chord/README.md:32] keyed 不走这条路：instance 带 generation，替换是新 incarnation。[E: packages/chord/README.md:239]
-
-远程边界只拥有 service wire grammar，不拥有 socket/CBOR/session envelope。应用用 adapter 填 transport；`pi-client` 的 `createClientServiceTransport()` 是其中一个 adapter，不是 Chord 的依赖。[E: packages/chord/README.md:50][E: packages/client/src/client.ts:448]
-
-Context 是显式传递的 Go 风格 bag（`abortSignal` + `value(key)`），应用可塞权限或 telemetry，Chord 自身不依赖这两样。[E: packages/chord/src/types.ts:15][E: packages/chord/src/types.ts:16][E: packages/chord/README.md:57][E: packages/chord/README.md:59] `BACKGROUND_CONTEXT` 是 host 内部 catalogue/ready/subscribe 用的空 context。[E: packages/chord/src/context/index.ts:55]
+- **统一本地与远端对象模型**：调用方永远只拿 `Reference<C>`（从不直接持实例），使本地、IPC worker、浏览器 tab 与终端沙箱共享同一套加载/重试/授权/热重载语义，代价是所有跨边界状态必须遵守严格 JSON 与异步方法边界。[E: packages/chord/README.md:7][E: packages/chord/src/host/reference.ts:68]
+- **中继零解析**：relay 只看信封与 `origin`，不解 `params` / `args` / `state` JSON，既避免 CPU 浪费也隔离未受信任载荷（由终点的 `limits` 与 `checkArgs` 把关）。[E: packages/chord/src/host/README.md:340][E: packages/chord/src/remote/README.md:57][E: packages/chord/src/remote/README.md:65]
+- **文档与表分离 + 组提交（Group Commit）**：`openStore` 串行化提交步骤并把队列内并发提交合并为单次后端事务（`store.commitSeries`），内存文档写与表写/job 启动原子同提交。[E: packages/chord/src/store/README.md:5][E: packages/chord/src/documents/README.md:58]
+- **Registry 级联淘汰**：当贡献方退出或 provider 替换时，registry 在同一 batch 中立刻淘汰依赖该输入的衍生值与旧版映射，杜绝重载后继续持有已退役代码闭包。[E: packages/chord/src/registries/README.md:46][E: packages/chord/src/registries/README.md:47]
+- **显式 `Context` 取代 ambient ALS**：`Context` 携带 `abortSignal` 与 `telemetry: TelemetrySpan`，在浏览器、Worker 与 Node 间行为一致且避免异步上下文串扰。[E: packages/chord/src/context/index.ts:11]
 
 ## Gotcha
 
-- `setup` 不能是 `async`。返回 Promise 会被当成错误，即使 Promise 后来 resolve。[E: packages/chord/src/facets/host.ts:381]
-- setup 阶段拿到的 singleton handle 不能调用；要等 `onActivate` 或 activate 之后。[E: packages/chord/test/facets.test.ts:73]
-- `onDeactivate` 实际登记为 `lifecycle.own(callback)`，与 `own()` 一样在 dispose 时**反向**执行。[E: packages/chord/src/facets/host.ts:592][E: packages/chord/src/facets/host.ts:129]
-- 远程 JSON 契约主要是 TypeScript：`defineService` 运行时不扫 member 类型。真正挡非远程 member 的是 `classifyRemoteServiceImplementation`（提供时）和 consumer 的 trailing-`Context` 检查（调用时）。[E: packages/chord/test/services.test.ts:69][E: packages/chord/src/services/provider.ts:613][E: packages/chord/src/services/consumer.ts:128]
-- `isJsonValue()` 拒绝 `undefined`、`Infinity`、typed array、循环、非 plain prototype；它不改值。[E: packages/chord/test/json.test.ts:7][E: packages/chord/test/json.test.ts:9][E: packages/chord/src/json.ts:74]
-- reload 失败若发生在 cutover **之后**，`#abort` 会拆掉整个 generation（`Facet reload failed after cutover`），不是退回旧 facet。[E: packages/chord/src/facets/host.ts:506][E: packages/chord/src/facets/host.ts:508]
-- `$chord.service` 是保留 control id，应用 `defineService` 不能占用 `$chord.` 前缀。[E: packages/chord/src/services/wire.ts:40][E: packages/chord/src/api.ts:83]
+- **旧版 Chord API 已彻底删除**：先前的服务/facet API 与独立的远程客户端包均已移除，全部被上述 `contracts`/`host`/`documents`/`store`/`link`/`node/plugins` 架构替代。[E: packages/chord/src/index.ts:5]
+- **必须先 `connect` 再 `load`（worker），先 `route` 再 `load`（server）**：否则依赖远端对象的宿主级无参对象会停在等待状态；调用 `host.get`/`hold`/`registry` 早于 `host.load` 会立刻抛 `not_ready`。[E: packages/chord/src/host/README.md:85][E: packages/chord/src/host/README.md:250][E: packages/chord/src/host/README.md:317]
+- **事务回调 `self.tx` 内禁止嵌套 `self.tx` 或跨对象调用**：未做死锁检测，会直接挂起；同时必须 `await` 每个返回 Promise 的 `tx.*` 调用，且不要把 draft 逃逸出回调。[E: packages/chord/src/documents/README.md:61][E: packages/chord/src/documents/README.md:63]
+- **不可变归属合同**：`Watchable`、`Constant` 与文档读取返回值在进程内与提供方共享容器（不 freeze），调用方修改会静默损坏权威状态。[E: packages/chord/README.md:149]
+- **跨 host 同时启动的激活环**：激活链 `chain`（最多 32 个实例 ID）只在创建时快照，双方同时起步的分布式环不会被即时检测，而是在 `readyTimeout` 后报 `parked_long`。[E: packages/chord/src/host/README.md:186][E: packages/chord/src/host/README.md:195]
+- **匿名 HTTP 请求的作用域**：`host.root(..., { principal: undefined })` 在访问 `remote` 对象时被拒绝 `forbidden`，但调用的 `local` 对象内部发起的请求仍以 host 自身 `principal` 身份运行。[E: packages/chord/src/node/http/README.md:107]
+- **闭对象参数限制**：`remote`/`local` 方法的 `args` 中每个对象都必须是闭对象（`additionalProperties: false`），`map()` 除外；`params` 仅限必填 `str`/`int`/`bool`/字符串 `oneOf`。[E: packages/chord/src/contracts/README.md:112][E: packages/chord/src/contracts/README.md:114][E: packages/chord/src/contracts/README.md:115]
 
 ## 跨包边界
 
-Chord **零** Pi workspace 依赖。箭头只能从其它包指向 Chord，不能反过来。[E: packages/chord/package.json:65][E: packages/chord/README.md:6]
-
-[spine.layered-architecture](../../spine/layered-architecture.md) 描述 Pi 分层栈。Chord 是该栈最底层的 composition runtime：根 build 现为 chord → tui → telemetry → ai → durable → agent → sqlite-node → protocol → client → server → coding-agent。[E: package.json:16]
-
-[subsys.chord.delta](delta.md) 拥有 `track` / `change` / `replace` / `Op` / untrusted `apply`。本节点只说明 `env.replicatedState()` 与远程 state member 的挂载点。[E: packages/chord/src/facets/host.ts:586]
-
-[subsys.client.remote-session-client](../client/remote-session-client.md) 的现行公开面是 `Client` + `createClientServiceTransport(client, getTarget)`：把 `Client.request` / `subscribeService` 适配成 `RemoteServiceTransport`。[E: packages/client/src/index.ts:1][E: packages/client/src/client.ts:62][E: packages/client/src/client.ts:448][E: packages/client/src/client.ts:458] Chord 不 import `pi-client`。
-
-[ref.package-index](../../reference/package-index.md) 枚举 workspace / publish 边界。`@earendil-works/chord` 版本锁步 `0.87.1`，与其它公开包同一 release 周期。[E: packages/chord/package.json:3]
+- **依赖**：仅 `@earendil-works/pi-schema`（见 [subsys.schema.validator](../schema/validator.md)）与 `@earendil-works/pi-telemetry`。[E: packages/chord/package.json:163][E: packages/chord/package.json:164]
+- **包内协作**：状态修订追踪、diff、`PendingOps` 与路径安全见 [subsys.chord.delta](delta.md)；Node plugins/HTTP/surfaces/web/react/tui/files/workers/sqlite/telemetry-sqlite/sync 见 [subsys.chord.plugins-surfaces](plugins-surfaces.md)。
+- **被依赖**：
+  - `@earendil-works/pi-durable`：依赖 Chord 的 `delta`、`context`、`watch`、`output`、`sqlite`、`telemetry-sqlite` 与内部 `store` adapter 接口（详见 [subsys.durable.runtime](../durable/runtime.md)）。
+  - `@earendil-works/pi-env`：依赖 `@earendil-works/chord/context`（详见 [subsys.env.remote-execution](../env/remote-execution.md)）。
+  - `apps/roam`：完整消费 Chord 的 multi-host、plugins、HTTP、web/tui surfaces、workers 与 store。
+  - `@earendil-works/pi-coding-agent`：已于 v1.2.0 移除对 Chord 的依赖。[E: packages/coding-agent/package.json:44]
 
 ## Sources
 
 - packages/chord/package.json
 - packages/chord/README.md
 - packages/chord/src/index.ts
-- packages/chord/src/api.ts
-- packages/chord/src/types.ts
-- packages/chord/src/json.ts
-- packages/chord/src/facets/host.ts
-- packages/chord/src/facets/loader.ts
-- packages/chord/src/services/provider.ts
-- packages/chord/src/services/consumer.ts
-- packages/chord/src/services/handle.ts
-- packages/chord/src/services/errors.ts
-- packages/chord/src/services/wire.ts
-- packages/chord/src/services/loopback.ts
 - packages/chord/src/context/index.ts
-- packages/chord/src/bundler.ts
-- packages/chord/src/node.ts
-- packages/chord/src/node/package.ts
-- packages/chord/src/node/bundle.ts
-- packages/chord/src/node/bundle-loader.ts
-- packages/chord/src/node/manifest.ts
-- packages/chord/test/services.test.ts
-- packages/chord/test/facets.test.ts
-- packages/chord/test/facet-loader.test.ts
-- packages/chord/test/json.test.ts
-- packages/client/src/index.ts
-- packages/client/src/client.ts
-- package.json
+- packages/chord/src/json.ts
+- packages/chord/src/watch.ts
+- packages/chord/src/output.ts
+- packages/chord/src/telemetry.ts
+- packages/chord/src/contracts/README.md
+- packages/chord/src/contracts/declare.ts
+- packages/chord/src/contracts/evolve.ts
+- packages/chord/src/contracts/host-kind.ts
+- packages/chord/src/contracts/schema.ts
+- packages/chord/src/contracts/contract.ts
+- packages/chord/src/data/errors.ts
+- packages/chord/src/data/principal.ts
+- packages/chord/src/documents/README.md
+- packages/chord/src/documents/definition.ts
+- packages/chord/src/documents/transaction.ts
+- packages/chord/src/host/README.md
+- packages/chord/src/host/facet.ts
+- packages/chord/src/host/host.ts
+- packages/chord/src/host/reference.ts
+- packages/chord/src/jobs/README.md
+- packages/chord/src/jobs/definition.ts
+- packages/chord/src/link/README.md
+- packages/chord/src/link/link.ts
+- packages/chord/src/link/ipc.ts
+- packages/chord/src/link/websocket.ts
+- packages/chord/src/link/binary.ts
+- packages/chord/src/link/text.ts
+- packages/chord/src/link/channel.ts
+- packages/chord/src/link/message.ts
+- packages/chord/src/link/part.ts
+- packages/chord/src/registries/README.md
+- packages/chord/src/registries/registry.ts
+- packages/chord/src/registries/entries.ts
+- packages/chord/src/state/README.md
+- packages/chord/src/state/watchable.ts
+- packages/chord/src/state/derive.ts
+- packages/chord/src/state/batch.ts
+- packages/chord/src/store/README.md
+- packages/chord/src/store/store.ts
+- packages/chord/src/store/table.ts
+- packages/chord/src/store/table-evolve.ts
+- packages/chord/src/store/query.ts
+- packages/chord/src/store/backend.ts
+- packages/chord/src/remote/README.md
+- packages/chord/src/remote/replica.ts
+- packages/coding-agent/package.json
 
 ## 相关
 
-- [spine.layered-architecture](../../spine/layered-architecture.md): Pi 分层与包边界；Chord 是不依赖其它 Pi 包的 composition 底层。
-- [subsys.chord.delta](delta.md): `track` / `change` / `replace` / delta op / untrusted apply。
-- [subsys.client.remote-session-client](../client/remote-session-client.md): `Client` + `createClientServiceTransport`，Chord `RemoteServiceTransport` 的一个应用 adapter。
-- [ref.package-index](../../reference/package-index.md): monorepo workspace 与 lockstep 版本。
+- [spine.layered-architecture](../../spine/layered-architecture.md): Pi monorepo 分层与构建顺序，`coding-agent` 不再依赖 Chord。
+- [subsys.chord.delta](delta.md): `@earendil-works/chord/delta` 事务修订追踪、diff、`PendingOps` 与路径安全。
+- [subsys.chord.plugins-surfaces](plugins-surfaces.md): Chord 的 Node 插件加载/构建/热重载、HTTP、surfaces、web/react/tui 与 sqlite/sync 扩展。
+- [subsys.schema.validator](../schema/validator.md): Chord 契约与链路信封校验所依赖的无 eval JSON Schema 引擎。
+- [subsys.durable.runtime](../durable/runtime.md): 复用 Chord delta/watch/store adapter 的 durable 会话运行时。
+- [ref.package-index](../../reference/package-index.md): monorepo 包清单与锁步版本。

@@ -17,7 +17,7 @@ related:
  - ref.tui.component-types
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
 > `renderLatex()` 把一段基础 LaTeX math 编成终端可用的 Unicode 文本；不支持或畸形的输入返回 `undefined`，Markdown 渲染器再回退到原文。
@@ -32,7 +32,7 @@ updated: b9ab918c62
 
 ## 职责边界
 
-`packages/tui/src/latex.ts` 只负责把 math source 编成纯文本：符号替换、上下标、分数/根号/矩阵排版、display stacking。[E: packages/tui/src/latex.ts:1479] [E: packages/tui/src/latex.ts:1488] `packages/tui/src/components/markdown.ts` 负责识别 `$…$`、`$$…$$`、`\(`…`\)`、`\[`…`\]`，再调用 `renderLatex()`；本节点不覆盖其它 markdown 元素。[E: packages/tui/src/components/markdown.ts:52] [E: packages/tui/src/components/markdown.ts:101] [E: packages/tui/src/components/markdown.ts:228]
+`packages/tui/src/latex.ts` 只负责把 math source 编成纯文本：符号替换、上下标、分数/根号/矩阵排版、display stacking。[E: packages/tui/src/latex.ts:1479] [E: packages/tui/src/latex.ts:1488] `packages/tui/src/components/markdown.ts` 负责识别 `$…$`、`$$…$$`、`\(`…`\)`、`\[`…`\]`，再调用 `renderLatex()`；本节点不覆盖其它 markdown 元素。[E: packages/tui/src/components/markdown.ts:63] [E: packages/tui/src/components/markdown.ts:133] [E: packages/tui/src/components/markdown.ts:381]
 
 `LatexParser` 是文件内 parser，不是 package export；对外 API 只有 `renderLatex` 与 `RenderLatexOptions`。[E: packages/tui/src/latex.ts:838] [E: packages/tui/src/latex.ts:1479] [E: packages/tui/src/latex.ts:1488]
 
@@ -48,7 +48,7 @@ updated: b9ab918c62
 
 内部 `LayoutNode` 三种：`fraction`（分子/分母）、`operator`（符号 + 可选上下限）、`matrix`（已对齐的行）。[E: packages/tui/src/latex.ts:667] [E: packages/tui/src/latex.ts:673] [E: packages/tui/src/latex.ts:686] parser 在线性文本里插入 private-use marker，最后由 `renderLayout()` 把 marker 展开成多行。[E: packages/tui/src/latex.ts:700] [E: packages/tui/src/latex.ts:737]
 
-Markdown 侧 `LatexToken` 有 `type: "latex" | "latexBlock"`、`text`、可选 `pending`。[E: packages/tui/src/components/markdown.ts:26] [E: packages/tui/src/components/markdown.ts:27] [E: packages/tui/src/components/markdown.ts:29] `MarkdownOptions.renderLatex` 默认视为开启，显式 `false` 时只输出原文。[E: packages/tui/src/components/markdown.ts:228] [E: packages/tui/src/components/markdown.ts:518]
+Markdown 侧 `LatexToken` 有 `type: "latex" | "latexBlock"`、`text`、可选 `pending`。[E: packages/tui/src/components/markdown.ts:37] [E: packages/tui/src/components/markdown.ts:38] [E: packages/tui/src/components/markdown.ts:40] `MarkdownOptions.renderLatex` 默认视为开启，显式 `false` 时只输出原文。[E: packages/tui/src/components/markdown.ts:381] [E: packages/tui/src/components/markdown.ts:901]
 
 ## 支持的命令
 
@@ -97,17 +97,17 @@ display 极限：`\sum_{i=0}^n` 变成三行 `n / ∑ / i=0`；`\int\nolimits` �
 
 `LatexParser.render()` 在 `supported === false` 或输入没吃完时返回 `undefined`。[E: packages/tui/src/latex.ts:853] [E: packages/tui/src/latex.ts:855] 触发包括：未知命令、多余 `}`、未闭合 group、`\begin` 没有匹配 `\end`、悬挂的 `\`。[E: packages/tui/src/latex.ts:870] [E: packages/tui/src/latex.ts:943] [E: packages/tui/src/latex.ts:1190] [E: packages/tui/src/latex.ts:1338] [E: packages/tui/src/latex.ts:1016] 测试：`\\unknown{y}`、`\\frac{1}{x`、`x}`、未闭合 `matrix`、以及 JS `"x\\\\"`（一个反斜杠的悬挂 `\\`）返回 `undefined`。两个反斜杠的 `x\\\\` 是 `\\\\` newline command，不是这条 malformed 路径。[E: packages/tui/test/latex.test.ts:505] [E: packages/tui/test/latex.test.ts:510] [E: packages/tui/src/latex.ts:1016]
 
-Markdown 只在 token 非 `pending` 且 `renderLatex !== false` 时调用 `renderLatex()`。失败用 `??` 回到原文：inline 用 `latexToken.raw`（含 `$`/`\(` 定界符），block 用 `raw.trim()`。[E: packages/tui/src/components/markdown.ts:518] [E: packages/tui/src/components/markdown.ts:519] [E: packages/tui/src/components/markdown.ts:658] [E: packages/tui/src/components/markdown.ts:659] streaming 未闭合的 math 标 `pending: true`，直接输出 raw，避免半截公式闪烁。[E: packages/tui/src/components/markdown.ts:84] [E: packages/tui/src/components/markdown.ts:114] [E: packages/tui/src/components/markdown.ts:518]
+Markdown 只在 token 非 `pending` 且 `renderLatex !== false` 时调用 `renderLatex()`。失败用 `??` 回到原文：inline 用 `latexToken.raw`（含 `$`/`\(` 定界符），block 在 `renderLatex()` 返回 `undefined` 或任一渲染行 `visibleWidth(line) > width` 时回退到 `raw.trim()`，并用 `applyBlockTextStyle()` 保留外层（如 blockquote）样式。[E: packages/tui/src/components/markdown.ts:723] [E: packages/tui/src/components/markdown.ts:726] [E: packages/tui/src/components/markdown.ts:730] [E: packages/tui/src/components/markdown.ts:734] [E: packages/tui/src/components/markdown.ts:901] [E: packages/tui/src/components/markdown.ts:902] streaming 未闭合的 inline `$` 若紧跟数字或含换行则不标 `pending`，避免把货币或跨行文本误吞为公式；block `$$`/`\[`（含 pending）经 `containsTableStart()` 拒绝跨越 GFM 表格起头（#11159），且 `latexBlock.start()` 只扫描至下一个空行以保持线性分词。[E: packages/tui/src/components/markdown.ts:101] [E: packages/tui/src/components/markdown.ts:103] [E: packages/tui/src/components/markdown.ts:122] [E: packages/tui/src/components/markdown.ts:137] [E: packages/tui/src/components/markdown.ts:142] [E: packages/tui/src/components/markdown.ts:148] [E: packages/tui/src/components/markdown.ts:151] [E: packages/tui/src/components/markdown.ts:165]
 
-inline `$` 会拒绝尾随空白、后接数字、全大写标识符后接标识符、以及内部 backtick，以免把货币或代码切成 math。[E: packages/tui/src/components/markdown.ts:72]
+inline `$` 会拒绝尾随空白、后接数字、全大写标识符后接标识符、以及内部 backtick，以免把货币或代码切成 math。[E: packages/tui/src/components/markdown.ts:83]
 
 ## 控制流
 
-1. `renderLatex@packages/tui/src/latex.ts:1362` 建空 `layoutNodes`，用 `options.display === true` 构造 `LatexParser`。[E: packages/tui/src/latex.ts:1489] [E: packages/tui/src/latex.ts:1490]
-2. `parseSequence@packages/tui/src/latex.ts:819` 从左到右吃 `{…}`、`\command`、`^`/`_`、空白、关系符。
+1. `renderLatex@packages/tui/src/latex.ts:1488` 建空 `layoutNodes`，用 `options.display === true` 构造 `LatexParser`。[E: packages/tui/src/latex.ts:1489] [E: packages/tui/src/latex.ts:1490]
+2. `parseSequence@packages/tui/src/latex.ts:861` 从左到右吃 `{…}`、`\command`、`^`/`_`、空白、关系符。
 3. 分数/极限/多行矩阵往 `layoutNodes` 推 node，并在输出里写 `\u{f0000}index\u{f0001}`。[E: packages/tui/src/latex.ts:1114] [E: packages/tui/src/latex.ts:1238] [E: packages/tui/src/latex.ts:1465]
 4. 解析失败返回 `undefined`；无 layout node 时只做空白归一化；否则 `renderLayout()` 按 baseline 拼接多行。[E: packages/tui/src/latex.ts:1491] [E: packages/tui/src/latex.ts:1494] [E: packages/tui/src/latex.ts:1497]
-5. Markdown `latex` / `latexBlock` case 调用 `renderLatex`，失败或 pending 则输出原文。[E: packages/tui/src/components/markdown.ts:515] [E: packages/tui/src/components/markdown.ts:655]
+5. Markdown `latex` / `latexBlock` case 调用 `renderLatex`，失败或 pending 则输出原文。[E: packages/tui/src/components/markdown.ts:723] [E: packages/tui/src/components/markdown.ts:898]
 
 ## 设计动机与权衡
 
@@ -118,7 +118,7 @@ inline `$` 会拒绝尾随空白、后接数字、全大写标识符后接标识
 
 - `renderLatex()` 失败返回 `undefined`，不会抛错；调用方必须自己决定是否回退。[E: packages/tui/src/latex.ts:1488] [E: packages/tui/src/latex.ts:1491]
 - 未知命令在 parser 里会先拼 `\\cmd`，但 `supported=false` 使整个表达式作废，这段拼串不会泄漏到成功输出。[E: packages/tui/src/latex.ts:1190] [E: packages/tui/src/latex.ts:855]
-- inline latex tokenizer 拒绝内部换行；多行公式必须走 `$$` / `\[` block。[E: packages/tui/src/components/markdown.ts:93]
+- inline latex tokenizer 拒绝内部换行；多行公式必须走 `$$` / `\[` block。[E: packages/tui/src/components/markdown.ts:101]
 - `\left`/`\right`/`\big` 不改变括号尺寸，只是被吃掉。[E: packages/tui/src/latex.ts:1100] [E: packages/tui/src/latex.ts:1103]
 
 ## 跨包边界

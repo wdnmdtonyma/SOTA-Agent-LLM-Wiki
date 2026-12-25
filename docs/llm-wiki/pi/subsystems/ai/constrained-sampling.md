@@ -6,6 +6,7 @@ tier: T2
 pkg: ai
 source:
   - packages/ai/src/api/constrained-sampling.ts
+  - packages/ai/src/api/strict-tool-rejections.ts
   - packages/ai/src/types.ts
   - packages/ai/src/api/openai-responses.ts
   - packages/ai/src/api/openai-responses-shared.ts
@@ -16,6 +17,7 @@ source:
   - packages/ai/src/api/google-generative-ai.ts
   - packages/ai/src/api/google-shared.ts
   - packages/ai/src/api/google-vertex.ts
+  - packages/ai/src/api/google-interactions.ts
   - packages/ai/src/api/mistral-conversations.ts
   - packages/ai/src/api/bedrock-converse-stream.ts
   - packages/ai/src/utils/validation.ts
@@ -34,72 +36,74 @@ symbols:
   - resolveJsonSchemaStrictSampling
   - resolveGrammarConstrainedSampling
   - appendGrammarToolInputJsonDelta
+  - closeGrammarToolInputJson
   - makeStrictJsonSchema
+  - strictToolRejectionReason
+  - markStrictToolsRejected
+  - haveStrictToolsBeenRejected
   - areExperimentalFeaturesEnabled
 related:
   - subsys.ai.openai-responses
   - subsys.ai.openai-completions
   - subsys.ai.anthropic-messages
+  - subsys.schema.validator
   - spine.tool-call-anatomy
   - subsys.coding-agent.tool-wrapper
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> 约束采样把工具声明中的 JSON Schema strict 或 grammar 配置翻译成 provider wire 能力，并维护 grammar tool call 的增量 JSON 参数。coding-agent 默认 `read` / `bash` / `powershell` / `edit` / `write` 带 `constrainedSampling: { type: "json_schema", strict: "prefer" }`，不再要求 `PI_EXPERIMENTAL`。
+> 约束采样把工具声明中的 JSON Schema strict 或 grammar 配置翻译成 provider wire 能力，并经 `strict-tool-rejections.ts` 记住 Claude 拒绝过 strict tools 的会话；响应侧工具参数校验已切换为 `@earendil-works/pi-schema` 无 `eval` 编译器。coding-agent 默认 `read` / `bash` / `powershell` / `edit` / `write` 带 `constrainedSampling: { type: "json_schema", strict: "prefer" }`。
 
 ## 两种约束
 
-`resolveJsonSchemaStrictSampling()` 只处理 `type: "json_schema"`：provider 支持 strict 时先 `makeStrictJsonSchema()` 探活，成功返回 `true`；schema 无法改成 strict 子集且策略不是 `require` 时返回 `undefined`（`prefer` 降级为普通 schema）；`require` 则抛错。不支持且策略为 `require` 时也抛错。[E: packages/ai/src/api/constrained-sampling.ts:208] [E: packages/ai/src/api/constrained-sampling.ts:233] [E: packages/ai/src/api/constrained-sampling.ts:215] [E: packages/ai/src/api/constrained-sampling.ts:239] [E: packages/ai/src/api/constrained-sampling.ts:243] [E: packages/ai/src/api/constrained-sampling.ts:248]
+`resolveJsonSchemaStrictSampling()` 支持可选的 `isUnsupportedKeyword` 钩子：provider 支持 strict 时先 `makeStrictJsonSchema(tool.parameters, isUnsupportedKeyword)` 探活，成功返回 `true`；schema 无法转成 strict 子集且策略非 `require` 时返回 `undefined`（`prefer` 降级为普通 schema），`require` 则抛错；不支持 strict 且策略为 `require` 时也抛错 [E: packages/ai/src/api/constrained-sampling.ts:251] [E: packages/ai/src/api/constrained-sampling.ts:255] [E: packages/ai/src/api/constrained-sampling.ts:259] [E: packages/ai/src/api/constrained-sampling.ts:263] [E: packages/ai/src/api/constrained-sampling.ts:266] [E: packages/ai/src/api/constrained-sampling.ts:271]。
 
-`makeStrictJsonSchema()` 把 object schema 改成 OpenAI-style strict 子集：每个 property required、`additionalProperties: false`、不支持的组合（`$ref`/`oneOf`/tuple/`true` additionalProperties 等）抛 `UnsupportedStrictJsonSchemaError`；可选且本身不容 null 的 property 被包成 `anyOf: [原 schema, {type:"null"}]`。`getJsonSchemaToolParameters(tool, true)` 才走这条转换。[E: packages/ai/src/api/constrained-sampling.ts:122] [E: packages/ai/src/api/constrained-sampling.ts:123] [E: packages/ai/src/api/constrained-sampling.ts:117] [E: packages/ai/src/api/constrained-sampling.ts:142] [E: packages/ai/src/api/constrained-sampling.ts:143]
+`makeStrictJsonSchema()` 把 object schema 改成 strict 子集（所有 property required、`additionalProperties: false`、可选且不容 null 的 property 包成 `anyOf: [原 schema, {type:"null"}]`），遇 `$ref`/`oneOf`/tuple/非 `false` `additionalProperties` 或命中 `isUnsupportedKeyword` 时抛 `UnsupportedStrictJsonSchemaError` [E: packages/ai/src/api/constrained-sampling.ts:10] [E: packages/ai/src/api/constrained-sampling.ts:15] [E: packages/ai/src/api/constrained-sampling.ts:122] [E: packages/ai/src/api/constrained-sampling.ts:127] [E: packages/ai/src/api/constrained-sampling.ts:128] [E: packages/ai/src/api/constrained-sampling.ts:132]。`getJsonSchemaToolParameters(tool, true)` 才执行转换 [E: packages/ai/src/api/constrained-sampling.ts:153] [E: packages/ai/src/api/constrained-sampling.ts:154]。
 
-`resolveGrammarConstrainedSampling()` 只在 provider 宣告 OpenAI grammar-tool 支持时生效，优先选择非空 Lark，后退到 regex。grammar 工具必须是 object schema，且恰好有一个 required string property。[E: packages/ai/src/api/constrained-sampling.ts:202] [E: packages/ai/src/api/constrained-sampling.ts:207] [E: packages/ai/src/api/constrained-sampling.ts:215] [E: packages/ai/src/api/constrained-sampling.ts:251] [E: packages/ai/src/api/constrained-sampling.ts:260] [E: packages/ai/src/api/constrained-sampling.ts:264] [E: packages/ai/src/api/constrained-sampling.ts:274]
+`resolveGrammarConstrainedSampling()` 仅在 `supportsOpenAIGrammarTools` 为 true 时生效，优先 Lark 后退 regex，要求 object schema 且恰好一个 required string property [E: packages/ai/src/api/constrained-sampling.ts:228] [E: packages/ai/src/api/constrained-sampling.ts:233] [E: packages/ai/src/api/constrained-sampling.ts:277] [E: packages/ai/src/api/constrained-sampling.ts:286] [E: packages/ai/src/api/constrained-sampling.ts:290] [E: packages/ai/src/api/constrained-sampling.ts:300]。
 
-配置从公共 `Tool.constrainedSampling` 进入 provider context [E: packages/ai/src/types.ts:721]。coding-agent extension `ToolDefinition` 暴露同一字段，正反 wrapper 都原样保留它，因此 extension tool 与 plain `AgentTool` 不会在 registry 适配时丢失约束 [E: packages/coding-agent/src/core/extensions/types.ts:579] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:18] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:53]。
+配置经 `Tool.constrainedSampling` 进入 provider context [E: packages/ai/src/types.ts:812]。coding-agent extension `ToolDefinition` 暴露同一字段，正反 wrapper 原样保留 [E: packages/coding-agent/src/core/extensions/types.ts:637] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:37] [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:72]。
 
 ## 默认内置工具的 prefer-strict
 
-`read` / `bash` / `powershell` / `edit` / `write` 的 factory 把字面量 `{ type: "json_schema", strict: "prefer" }` 写进 `constrainedSampling`。`powershell` 走与 bash 相同的 `createShellToolDefinition`，因此也带同一标记。schema 本身不变，只多了 prefer-strict 标记。[E: packages/coding-agent/src/core/tools/read.ts:80] [E: packages/coding-agent/src/core/tools/bash.ts:260] [E: packages/coding-agent/src/core/tools/edit.ts:156] [E: packages/coding-agent/src/core/tools/write.ts:57] [E: packages/coding-agent/src/core/tools/powershell.ts:53]
+`read` / `bash` / `edit` / `write` 以及共享 `createShellToolDefinition()` 的 `powershell` 均写死 `constrainedSampling: { type: "json_schema", strict: "prefer" }` [E: packages/coding-agent/src/core/tools/read.ts:247] [E: packages/coding-agent/src/core/tools/bash.ts:309] [E: packages/coding-agent/src/core/tools/edit.ts:155] [E: packages/coding-agent/src/core/tools/write.ts:56] [E: packages/coding-agent/src/core/tools/powershell.ts:74]。
 
-这条默认值 **不再** 经过 `PI_EXPERIMENTAL`。`getExperimentalToolSampling()` 已删除；`packages/coding-agent/src/core/experimental.ts` 只剩 `areExperimentalFeaturesEnabled()`，读 `process.env.PI_EXPERIMENTAL === "1"`。[E: packages/coding-agent/src/core/experimental.ts:1] [E: packages/coding-agent/src/core/experimental.ts:2] 旧 `packages/coding-agent/src/server/create-harness.ts` 已删除，不再有远程 harness factory 二次套实验 helper。
-
-测试锁在 `builtin-tool-strict-mode.test.ts`：`PI_EXPERIMENTAL` 为 `undefined` / `"0"` / `"1"` 时，五个工具的 definition 与 wrapped tool 都是 `{ type: "json_schema", strict: "prefer" }`；`grep` / `find` / `ls` 仍为 `undefined`；`required` 字段不因 strict 标记而改。[E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:13] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:18] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:23] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:27] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:30]
-
-扩展可 `constrainedSampling: false` 显式关掉。`wrapToolDefinition` 原样保留 `false`；`session_start` 里 `pi.registerTool({ ...definitions[name], constrainedSampling: false })` 后，session 上的 definition 与 `agent.state.tools` 都是 `false`。[E: packages/coding-agent/src/core/extensions/types.ts:579] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:38] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:68] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:91]
-
-`prefer` 意味着：provider 支持且 schema 能改成 strict 子集时 wire 写 `strict: true` 并发送 `makeStrictJsonSchema()` 产物；否则降级为普通 function schema，不在请求构造期失败。[E: packages/ai/src/api/constrained-sampling.ts:233] [E: packages/ai/src/api/constrained-sampling.ts:239] [E: packages/ai/src/api/openai-responses-shared.ts:381] [E: packages/ai/src/api/openai-responses-shared.ts:389]
+该默认值不再受 `PI_EXPERIMENTAL` 门控：`packages/coding-agent/src/core/experimental.ts` 仅保留 `areExperimentalFeaturesEnabled()` [E: packages/coding-agent/src/core/experimental.ts:1] [E: packages/coding-agent/src/core/experimental.ts:2]。测试锁定 `PI_EXPERIMENTAL` 为 `undefined`/`"0"`/`"1"` 时五个工具均保持 prefer-strict，`grep`/`find`/`ls` 仍为 `undefined`，且扩展可通过 `constrainedSampling: false` 显式关闭 [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:18] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:23] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:27] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:38] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:68] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:91]。
 
 ## Provider / wire 映射
 
-grammar 当前只映射到 OpenAI-family wire：Responses adapter 在 capability `supportsOpenAIGrammarTools` 为 true 时生成 `type: "custom"` + grammar format，Completions adapter 生成 custom grammar tool；两者都优先 Lark、再选 regex。[E: packages/ai/src/api/openai-responses-shared.ts:360] [E: packages/ai/src/api/openai-responses-shared.ts:363] [E: packages/ai/src/api/openai-responses-shared.ts:366] [E: packages/ai/src/api/openai-responses-shared.ts:369] [E: packages/ai/src/api/openai-completions.ts:1487] [E: packages/ai/src/api/openai-completions.ts:1490] [E: packages/ai/src/api/openai-completions.ts:1495] [E: packages/ai/src/api/openai-completions.ts:1507] 当 capability 为 false 时 resolver 返回 `undefined`，两个 adapter 会把同一 tool 降级为普通 function tool，而不是本地执行 grammar；测试锁定了 function fallback 且不写 strict 字段的 Responses 形态。[E: packages/ai/src/api/constrained-sampling.ts:260] [E: packages/ai/src/api/constrained-sampling.ts:261] [E: packages/ai/src/api/openai-responses-shared.ts:381] [E: packages/ai/src/api/openai-responses-shared.ts:386] [E: packages/ai/src/api/openai-completions.ts:1505] [E: packages/ai/src/api/openai-completions.ts:1513] [E: packages/ai/test/constrained-sampling.test.ts:117] [E: packages/ai/test/constrained-sampling.test.ts:121] [E: packages/ai/test/constrained-sampling.test.ts:122]
+- **OpenAI Responses / Azure / Codex**: Responses 共享 `convertResponsesTools()` 按 `supportsOpenAIGrammarTools` 输出 `type: "custom"` grammar tool，并按 `supportsStrictMode` 解析 `strict`；Azure 与 Codex 均把自身 compat 开关传入 `prepareResponsesPrompt()` [E: packages/ai/src/api/openai-responses-shared.ts:481] [E: packages/ai/src/api/openai-responses-shared.ts:487] [E: packages/ai/src/api/openai-responses-shared.ts:490] [E: packages/ai/src/api/openai-responses-shared.ts:502] [E: packages/ai/src/api/azure-openai-responses.ts:174] [E: packages/ai/src/api/azure-openai-responses.ts:186] [E: packages/ai/src/api/azure-openai-responses.ts:187] [E: packages/ai/src/api/openai-codex-responses.ts:570] [E: packages/ai/src/api/openai-codex-responses.ts:571] [E: packages/ai/src/api/openai-codex-responses.ts:583]。
+- **OpenAI Completions**: `convertTools()` 同理支持 grammar custom tool 与 `supportsStrictMode`（默认 `false`，打开时写 `strict: strict ?? false`）[E: packages/ai/src/api/openai-completions.ts:1425] [E: packages/ai/src/api/openai-completions.ts:1428] [E: packages/ai/src/api/openai-completions.ts:1443] [E: packages/ai/src/api/openai-completions.ts:1451] [E: packages/ai/src/api/openai-completions.ts:1621] [E: packages/ai/src/api/openai-completions.ts:1622]。
+- **Anthropic Messages**: 仅在 `model.compat.supportsStrictTools` 打开时写 `strict: true`，并传入 `isAnthropicStrictUnsupportedKeyword` 拦截 Anthropic 不支持的 keyword（如非 `0`/`1` 的 `minItems` 与不支持的 `format`）[E: packages/ai/src/api/anthropic-messages.ts:245] [E: packages/ai/src/api/anthropic-messages.ts:1819] [E: packages/ai/src/api/anthropic-messages.ts:1840] [E: packages/ai/src/api/anthropic-messages.ts:1874]。
+- **Bedrock Converse**: 由 `model.compat.supportsStrictMode ?? false` 决定是否在 `toolSpec` 写 `strict: true` [E: packages/ai/src/api/bedrock-converse-stream.ts:279] [E: packages/ai/src/api/bedrock-converse-stream.ts:1220] [E: packages/ai/src/api/bedrock-converse-stream.ts:1227]。
+- **Google Generative AI / Vertex**: `supportsGoogleStrictToolSampling()` 优先读取 `model.compat?.supportsStrictMode`，缺省才回退 `isGemini3OrLaterById(model.id)`；存在 strict tool 且非 `none`/`any` 时把 function calling mode 提升为 `VALIDATED` [E: packages/ai/src/api/google-shared.ts:501] [E: packages/ai/src/api/google-shared.ts:502] [E: packages/ai/src/api/google-shared.ts:524] [E: packages/ai/src/api/google-shared.ts:529] [E: packages/ai/src/api/google-generative-ai.ts:395] [E: packages/ai/src/api/google-generative-ai.ts:398] [E: packages/ai/src/api/google-vertex.ts:505] [E: packages/ai/src/api/google-vertex.ts:508]。
+- **Google Interactions**: `buildRequest()` 当前固定调用 `getJsonSchemaToolParameters(tool, false)`，不启用 strict [E: packages/ai/src/api/google-interactions.ts:235]。
+- **Mistral Conversations**: 固定按 `supportsStrictMode` 解析并写 `strict: strict ?? false` [E: packages/ai/src/api/mistral-conversations.ts:734] [E: packages/ai/src/api/mistral-conversations.ts:741]。
 
-Azure Responses 与 OpenAI Codex Responses 是独立 adapter，但也把 `supportsOpenAIGrammarTools` 传入 grammar property map 与共享 Responses tool conversion；两者同时把自身 `supportsStrictMode` capability 传给工具转换，所以不是只由标准 OpenAI Responses 入口消费约束配置。[E: packages/ai/src/api/azure-openai-responses.ts:72] [E: packages/ai/src/api/azure-openai-responses.ts:74] [E: packages/ai/src/api/azure-openai-responses.ts:179] [E: packages/ai/src/api/azure-openai-responses.ts:181] [E: packages/ai/src/api/azure-openai-responses.ts:200] [E: packages/ai/src/api/azure-openai-responses.ts:217] [E: packages/ai/src/api/openai-codex-responses.ts:532] [E: packages/ai/src/api/openai-codex-responses.ts:534] [E: packages/ai/src/api/openai-codex-responses.ts:537] [E: packages/ai/src/api/openai-codex-responses.ts:577]
+## 会话级 strict 拒绝回退（`strict-tool-rejections.ts`）
 
-JSON-schema strict 的 wire 支持分散在多类 adapter：
+Anthropic 与 Bedrock 共用 `packages/ai/src/api/strict-tool-rejections.ts` 记住拒绝过 strict tools 的 `sessionId`（上限 `MAX_SESSIONS_WITH_REJECTED_STRICT_TOOLS = 10_000`，并注册 `registerSessionResourceCleanup()` 在会话结束时清理）[E: packages/ai/src/api/strict-tool-rejections.ts:42] [E: packages/ai/src/api/strict-tool-rejections.ts:43] [E: packages/ai/src/api/strict-tool-rejections.ts:66]。
 
-- OpenAI Responses / Completions 把 compat 的 strict capability 传给 resolver；支持时写 `strict`,不支持时 `prefer` 走普通 function schema、`require` 在构造请求时抛错。[E: packages/ai/src/api/openai-responses-shared.ts:362] [E: packages/ai/src/api/openai-responses-shared.ts:381] [E: packages/ai/src/api/openai-responses-shared.ts:392] [E: packages/ai/src/api/openai-completions.ts:1505] [E: packages/ai/src/api/openai-completions.ts:1513]
-- Anthropic 只在 `model.compat.supportsStrictTools` 打开时保留完整 schema 并写 `strict: true`;默认 capability 为 false。[E: packages/ai/src/api/anthropic-messages.ts:225] [E: packages/ai/src/api/anthropic-messages.ts:1475] [E: packages/ai/src/api/anthropic-messages.ts:1595] [E: packages/ai/src/api/anthropic-messages.ts:1606]
-- Google Generative AI / Vertex 只把 Gemini major version 3+ 判为 strict-capable，并将有 strict tool 的自动 function-calling mode 提升到 `VALIDATED`。[E: packages/ai/src/api/google-shared.ts:404] [E: packages/ai/src/api/google-shared.ts:406] [E: packages/ai/src/api/google-shared.ts:428] [E: packages/ai/src/api/google-shared.ts:432] [E: packages/ai/src/api/google-shared.ts:433] [E: packages/ai/src/api/google-generative-ai.ts:386] [E: packages/ai/src/api/google-vertex.ts:479]
-- Mistral 固定以 supported=true 解析 strict，并写到 function tool；Bedrock 则由 `model.compat.supportsStrictMode ?? false` 决定是否在 `toolSpec` 写 strict。[E: packages/ai/src/api/mistral-conversations.ts:765] [E: packages/ai/src/api/mistral-conversations.ts:772] [E: packages/ai/src/api/bedrock-converse-stream.ts:250] [E: packages/ai/src/api/bedrock-converse-stream.ts:1143] [E: packages/ai/src/api/bedrock-converse-stream.ts:1149] [E: packages/ai/src/api/bedrock-converse-stream.ts:1155]
+`strictToolRejectionReason()` 识别两类请求错误：`strict_tool_limits_exceeded`（如超过 20 个 strict tools 或超过 16 个 optional/union 参数）与 `strict_tool_schema_unsupported`（Claude 5.6+ 拒绝非 JSON Schema 关键字），另有 `schema_enforcement_failed` 表示回复无法满足 strict schema [E: packages/ai/src/api/strict-tool-rejections.ts:4] [E: packages/ai/src/api/strict-tool-rejections.ts:6] [E: packages/ai/src/api/strict-tool-rejections.ts:8] [E: packages/ai/src/api/strict-tool-rejections.ts:10] [E: packages/ai/src/api/strict-tool-rejections.ts:28]。命中后 `markStrictToolsRejected(sessionId)` 标记该会话，后续请求经 `haveStrictToolsBeenRejected(sessionId)` 直接把 `strict: "prefer"` 工具降级为非 strict，避免重复失败与破坏 prompt cache [E: packages/ai/src/api/strict-tool-rejections.ts:52] [E: packages/ai/src/api/strict-tool-rejections.ts:62] [E: packages/ai/src/api/anthropic-messages.ts:794] [E: packages/ai/src/api/anthropic-messages.ts:836] [E: packages/ai/src/api/anthropic-messages.ts:839] [E: packages/ai/src/api/anthropic-messages.ts:1058] [E: packages/ai/src/api/bedrock-converse-stream.ts:295] [E: packages/ai/src/api/bedrock-converse-stream.ts:334] [E: packages/ai/src/api/bedrock-converse-stream.ts:337]。
 
-## 增量参数
+## 增量参数与响应侧校验
 
-grammar provider 可能发送逐步增长的原始字符串。`appendGrammarToolInputJsonDelta()` 把它包装为单属性 JSON delta，并拒绝非单调变化或关闭后的修改；`getGrammarToolInput()` 在完成时验证目标属性确为 string。[E: packages/ai/src/api/constrained-sampling.ts:158] [E: packages/ai/src/api/constrained-sampling.ts:170] [E: packages/ai/src/api/constrained-sampling.ts:176] [E: packages/ai/src/api/constrained-sampling.ts:180] [E: packages/ai/src/api/constrained-sampling.ts:187] [E: packages/ai/src/api/constrained-sampling.ts:195]
+`appendGrammarToolInputJsonDelta()` 线性时间把原始 grammar 字符串片段追加为单属性 JSON delta，`closeGrammarToolInputJson()` 校验单调性与关闭后不可修改，`getGrammarToolInput()` 在完成时确认目标属性为字符串 [E: packages/ai/src/api/constrained-sampling.ts:169] [E: packages/ai/src/api/constrained-sampling.ts:187] [E: packages/ai/src/api/constrained-sampling.ts:206] [E: packages/ai/src/api/constrained-sampling.ts:212]。
+
+响应侧工具参数校验已由旧 TypeBox 转换迁入 **`@earendil-works/pi-schema`**：`packages/ai/src/utils/validation.ts` 使用 `WeakMap<object, CoercingValidator>` 缓存 `compile(schema, { formats, coerce: true, unresolvedRefs: "reject" })` 编译产物；`validateToolArguments()` 对 `toolCall.arguments` 做 `structuredClone()` 后调用 `validator.parse()`，出错时将 JSON Pointer 格式化为点分路径（如 `edits.0.oldText`）[E: packages/ai/src/utils/validation.ts:1] [E: packages/ai/src/utils/validation.ts:6] [E: packages/ai/src/utils/validation.ts:15] [E: packages/ai/src/utils/validation.ts:21] [E: packages/ai/src/utils/validation.ts:54] [E: packages/ai/src/utils/validation.ts:59]。
 
 ## L2 证伪与边界
 
-- grammar 配置存在并不保证生效：provider capability 为 false 时函数直接返回 `undefined`，而不是本地执行 grammar validator。[E: packages/ai/src/api/constrained-sampling.ts:251] [E: packages/ai/src/api/constrained-sampling.ts:260]
-- 缺少 grammar 变体或 schema 不满足单一 string 输入时会在请求构造阶段失败；这不是模型返回后的 validation。[E: packages/ai/src/api/constrained-sampling.ts:268] [E: packages/ai/src/api/constrained-sampling.ts:280]
-- grammar 与 JSON strict 不是全 provider 通用能力：grammar 只在 OpenAI-family compat 开关打开时成为 custom grammar tool；JSON strict 也分别受 OpenAI/Anthropic/Google/Bedrock capability 或 Mistral adapter 行为约束。[I]
-- `PI_EXPERIMENTAL` 不再门控这五个内置工具的 `constrainedSampling`。`areExperimentalFeaturesEnabled()` 仍读该 env，但本节点覆盖的默认 strict 路径不调用它。[E: packages/coding-agent/src/core/experimental.ts:2] [E: packages/coding-agent/test/builtin-tool-strict-mode.test.ts:18]
-
-本节点的 request-side constrained sampling 与 response-side tool argument validation 是两个边界。`validateToolArguments()` 会 clone arguments、执行 TypeBox conversion，再按 schema validate；对 `anyOf`/`oneOf` union，coercion 现在先检查原值是否已匹配任一 arm，只有完全不匹配才逐 arm 尝试转换，避免越界强转。[E: packages/ai/src/utils/validation.ts:175] [E: packages/ai/src/utils/validation.ts:179] [E: packages/ai/src/utils/validation.ts:183] [E: packages/ai/src/utils/validation.ts:191] [E: packages/ai/src/utils/validation.ts:317] [E: packages/ai/src/utils/validation.ts:320]
+- grammar 配置在 `supportsOpenAIGrammarTools === false` 时直接返回 `undefined`，不会在本地执行 grammar 校验 [E: packages/ai/src/api/constrained-sampling.ts:286] [E: packages/ai/test/constrained-sampling.test.ts:119] [E: packages/ai/test/constrained-sampling.test.ts:123]。
+- `strict-tool-rejections.ts` 仅降级 `strict: "prefer"` 工具，`strict: "require"` 仍保持 strict [E: packages/ai/src/api/anthropic-messages.ts:1838] [E: packages/ai/src/api/bedrock-converse-stream.ts:1218]。
+- `pi-schema` `unresolvedRefs: "reject"` 使 MCP schema 中悬空的 `$ref` 只在命中该字段时报错，而不是导致整个工具无法编译 [E: packages/ai/src/utils/validation.ts:15]。
 
 ## Sources
 
 - packages/ai/src/api/constrained-sampling.ts
+- packages/ai/src/api/strict-tool-rejections.ts
 - packages/ai/src/types.ts
 - packages/ai/src/api/openai-responses.ts
 - packages/ai/src/api/openai-responses-shared.ts
@@ -110,6 +114,7 @@ grammar provider 可能发送逐步增长的原始字符串。`appendGrammarTool
 - packages/ai/src/api/google-generative-ai.ts
 - packages/ai/src/api/google-shared.ts
 - packages/ai/src/api/google-vertex.ts
+- packages/ai/src/api/google-interactions.ts
 - packages/ai/src/api/mistral-conversations.ts
 - packages/ai/src/api/bedrock-converse-stream.ts
 - packages/ai/src/utils/validation.ts
@@ -129,6 +134,7 @@ grammar provider 可能发送逐步增长的原始字符串。`appendGrammarTool
 
 - [subsys.ai.openai-responses](openai-responses.md): OpenAI Responses 的 strict/grammar wire 映射。
 - [subsys.ai.openai-completions](openai-completions.md): OpenAI-compatible completions 映射。
-- [subsys.ai.anthropic-messages](anthropic-messages.md): Anthropic tool schema 能力边界。
+- [subsys.ai.anthropic-messages](anthropic-messages.md): Anthropic strict tool 能力与会话级拒绝回退。
+- [subsys.schema.validator](../schema/validator.md): `@earendil-works/pi-schema` 无 `eval` JSON Schema 编译与 coercion 校验。
 - [spine.tool-call-anatomy](../../spine/tool-call-anatomy.md): 约束配置随 tool definition 进入执行链的位置。
 - [subsys.coding-agent.tool-wrapper](../coding-agent/tool-wrapper.md): extension definition 与 core tool 的双向适配。

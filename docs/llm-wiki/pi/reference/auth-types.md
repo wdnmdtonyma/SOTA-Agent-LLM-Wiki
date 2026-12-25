@@ -9,6 +9,7 @@ source:
 symbols:
   - ModelAuth
   - ApiKeyCredential
+  - OAuthCredentials
   - OAuthCredential
   - Credential
   - CredentialStore
@@ -16,64 +17,73 @@ symbols:
   - AuthResult
   - AuthPrompt
   - AuthEvent
+  - AuthInfoLink
+  - AuthRedirectAccepts
+  - AuthRedirectRequest
+  - AuthRedirect
   - AuthInteraction
   - ProviderAuthInteraction
   - CredentialInfo
   - AuthOperationOptions
   - AuthCheck
   - AuthType
-  - AuthInfoLink
+  - LoginOptions
   - ApiKeyAuth
   - OAuthAuth
   - ProviderAuth
 related:
   - subsys.ai.auth-resolution
   - subsys.ai.credential-store
+  - ref.ai.core-types
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `ref.ai.auth-types` 是 `packages/ai/src/auth/types.ts` 中 auth、credential 与 credential store 相关导出类型的字段目录。
+> `ref.ai.auth-types` 是 `packages/ai/src/auth/types.ts` 中 auth、credential、redirect catching、login options 与 credential store 全部导出类型的字段目录。
 
 ## 能回答的问题
 
 - `ModelAuth`、`AuthResult` 与持久化 `Credential` 的边界是什么?
 - api-key credential 与 OAuth credential 在类型层如何区分?
 - `CredentialStore` 最小实现需要哪些方法签名?
-- provider auth contract 中 `ApiKeyAuth` 和 `OAuthAuth` 各负责哪一段?
-- 登录交互 callbacks 能表达哪些 prompt 与事件?
+- `AuthRedirectAccepts` / `AuthRedirectRequest` / `AuthRedirect` / `AuthInteraction.catchRedirect` 如何让宿主接管 OAuth 浏览器回调?
+- `LoginOptions`、`AuthPrompt.default`、`OAuthAuth.signedInLabel` 与 `AuthEvent` device_code 字段各表达什么?
 
 ## 类型目录
 
 | 类型/接口名 | 字段/签名 | 语义 | 使用边界 | 源码证据 |
 | --- | --- | --- | --- | --- |
-| `ModelAuth` | `apiKey?: string`; `headers?: ProviderHeaders`; `baseUrl?: string` | 单次 model request auth material 的类型字段只有 api key、headers、base URL 三类; 不能放进这些字段的 provider config 不属于 request auth。[E: packages/ai/src/auth/types.ts:7][E: packages/ai/src/auth/types.ts:8][E: packages/ai/src/auth/types.ts:9][E: packages/ai/src/auth/types.ts:10][I] | 用作 `AuthResult.auth` 和 `OAuthAuth.toAuth()` 的返回形状; 持久化 credential 不直接等同于 request auth。[E: packages/ai/src/auth/types.ts:105][E: packages/ai/src/auth/types.ts:239][I] | [E: packages/ai/src/auth/types.ts:7][E: packages/ai/src/auth/types.ts:8][E: packages/ai/src/auth/types.ts:9][E: packages/ai/src/auth/types.ts:10] |
-| `ApiKeyCredential` | `type: "api_key"`; `key?: string`; `env?: ProviderEnv` | 存储的 api-key credential 类型由 `"api_key"` tag、optional `key` 和 optional provider env 组成。[E: packages/ai/src/auth/types.ts:17][E: packages/ai/src/auth/types.ts:18][E: packages/ai/src/auth/types.ts:19][E: packages/ai/src/auth/types.ts:20] | 表示可持久化或 store 内的 api-key credential,不要求一定有 `key`,因为 provider env 也可随 credential 保存。[E: packages/ai/src/auth/types.ts:19][E: packages/ai/src/auth/types.ts:20][I] | [E: packages/ai/src/auth/types.ts:17][E: packages/ai/src/auth/types.ts:18][E: packages/ai/src/auth/types.ts:19][E: packages/ai/src/auth/types.ts:20] |
-| `OAuthCredentials` | `refresh: string`; `access: string`; `expires: number`; index signature | 本文件内定义的 OAuth token data（refresh/access/expires），不是从 line 1 import 的。[E: packages/ai/src/auth/types.ts:24][E: packages/ai/src/auth/types.ts:25][E: packages/ai/src/auth/types.ts:26][E: packages/ai/src/auth/types.ts:27] | 被 `OAuthCredential` 继承。[E: packages/ai/src/auth/types.ts:32] | [E: packages/ai/src/auth/types.ts:24] |
-| `OAuthCredential` | `extends OAuthCredentials`; `type: "oauth"` | 存储的 OAuth credential,在本文件的 `OAuthCredentials` 上增加 `"oauth"` type tag。[E: packages/ai/src/auth/types.ts:32][E: packages/ai/src/auth/types.ts:33] | 作为 `Credential` union 成员写入 store。[E: packages/ai/src/auth/types.ts:37] | [E: packages/ai/src/auth/types.ts:32] |
-| `CredentialInfo` | `providerId: string`; `type: Credential["type"]` | 非密钥的 credential 元数据,供 list/status 枚举。[E: packages/ai/src/auth/types.ts:40][E: packages/ai/src/auth/types.ts:41][E: packages/ai/src/auth/types.ts:42] | `CredentialStore.list()` 返回它。[E: packages/ai/src/auth/types.ts:76] | [E: packages/ai/src/auth/types.ts:40] |
-| `AuthOperationOptions` | `signal?: AbortSignal` | 公开 auth/credential 操作的可选取消。[E: packages/ai/src/auth/types.ts:46][E: packages/ai/src/auth/types.ts:47] | `CredentialStore` 的 `read`/`list`/`modify`/`delete` 都接收它。[E: packages/ai/src/auth/types.ts:70][E: packages/ai/src/auth/types.ts:76] | [E: packages/ai/src/auth/types.ts:46] |
-| `Credential` | `ApiKeyCredential | OAuthCredential` | 当前 auth store 保存的 credential union 只有 api-key credential 与 OAuth credential 两种成员。[E: packages/ai/src/auth/types.ts:37] | 作为 `CredentialStore` 的读写值类型; provider auth handler 选择不在 union 本身执行。[E: packages/ai/src/auth/types.ts:65][E: packages/ai/src/auth/types.ts:88][I] | [E: packages/ai/src/auth/types.ts:37] |
-| `CredentialStore` | `read(providerId, options?)`; `list(options?): Promise<readonly CredentialInfo[]>`; `modify(providerId, fn, options?)`; `delete(providerId, options?)` | Credential storage contract 由 `read`、`list`、`modify`、`delete` 四个方法组成;后三个写/列操作都带可选 `AuthOperationOptions`。[E: packages/ai/src/auth/types.ts:70][E: packages/ai/src/auth/types.ts:76][E: packages/ai/src/auth/types.ts:86][E: packages/ai/src/auth/types.ts:93] | `list` 返回非密钥 metadata 且不得执行 API-key commands; `modify` 是唯一写路径。[E: packages/ai/src/auth/types.ts:76][E: packages/ai/src/auth/types.ts:86][I] | [E: packages/ai/src/auth/types.ts:65] |
-| `AuthContext` | `env(name: string): Promise<string | undefined>`; `fileExists(path: string): Promise<boolean>` | Auth resolution context 抽象提供环境值读取与文件存在性检查两个 host 能力。[E: packages/ai/src/auth/types.ts:97][E: packages/ai/src/auth/types.ts:98][E: packages/ai/src/auth/types.ts:100] | 供 provider auth resolver 使用,因为 `ApiKeyAuth.resolve()` 接收 `ctx: AuthContext`。[E: packages/ai/src/auth/types.ts:195] | [E: packages/ai/src/auth/types.ts:97][E: packages/ai/src/auth/types.ts:98][E: packages/ai/src/auth/types.ts:100] |
-| `AuthResult` | `auth: ModelAuth`; `env?: ProviderEnv`; `source?: string` | 解析某个 model auth 的结果: request auth 是必填,provider-scoped env 与 source 标签可选。[E: packages/ai/src/auth/types.ts:104][E: packages/ai/src/auth/types.ts:105][E: packages/ai/src/auth/types.ts:107][E: packages/ai/src/auth/types.ts:109] | `source` 只在类型层表示为 optional string;具体展示语义由调用方解释。[E: packages/ai/src/auth/types.ts:109][I] | [E: packages/ai/src/auth/types.ts:104][E: packages/ai/src/auth/types.ts:105][E: packages/ai/src/auth/types.ts:107][E: packages/ai/src/auth/types.ts:109] |
-| `AuthPrompt` | `{ signal?: AbortSignal } & (...)`; variants: `{ type: "text"; message; placeholder? }`; `{ type: "secret"; message; placeholder? }`; `{ type: "select"; message; options: readonly { id; label; description? }[] }`; `{ type: "manual_code"; message; placeholder? }` | 登录 prompt union 带可选 `signal`,并包含 text、secret、select、manual_code 四种 variant。[E: packages/ai/src/auth/types.ts:125][E: packages/ai/src/auth/types.ts:126][E: packages/ai/src/auth/types.ts:127][E: packages/ai/src/auth/types.ts:128][E: packages/ai/src/auth/types.ts:129] | `select` 的 options 只承载 id/label/optional description; prompt 返回值由 `AuthLoginCallbacks.prompt()` 统一表示成 string。[E: packages/ai/src/auth/types.ts:128][E: packages/ai/src/auth/types.ts:159][I] | [E: packages/ai/src/auth/types.ts:125][E: packages/ai/src/auth/types.ts:126][E: packages/ai/src/auth/types.ts:127][E: packages/ai/src/auth/types.ts:128][E: packages/ai/src/auth/types.ts:129] |
-| `AuthInfoLink` | `url: string`; `label?: string` | `AuthEvent` info 成员可附带的链接。[E: packages/ai/src/auth/types.ts:132][E: packages/ai/src/auth/types.ts:133][E: packages/ai/src/auth/types.ts:134] | `AuthEvent` 的 `info` variant 使用 `links?`。[E: packages/ai/src/auth/types.ts:138] | [E: packages/ai/src/auth/types.ts:132] |
-| `AuthEvent` | `{ type: "info"; message; links? }`; `{ type: "auth_url"; url; instructions? }`; `{ type: "device_code"; userCode; verificationUri; intervalSeconds?; expiresInSeconds? }`; `{ type: "progress"; message }` | 登录流程可通知 UI 的事件 union: info、auth URL、device code 和 progress 四类。[E: packages/ai/src/auth/types.ts:137][E: packages/ai/src/auth/types.ts:138][E: packages/ai/src/auth/types.ts:139][E: packages/ai/src/auth/types.ts:147] | 只定义通知 payload,不定义 UI 展示策略或 OAuth polling 行为。[I] | [E: packages/ai/src/auth/types.ts:137] |
-| `AuthInteraction` | `signal?: AbortSignal`; `prompt(prompt: AuthPrompt): Promise<string>`; `notify(event: AuthEvent): void` | 登录交互 callbacks;没有名为 `AuthLoginCallbacks` 的类型。[E: packages/ai/src/auth/types.ts:156][E: packages/ai/src/auth/types.ts:157][E: packages/ai/src/auth/types.ts:159][E: packages/ai/src/auth/types.ts:160] | api-key 与 OAuth login 都接收 `ProviderAuthInteraction`。[E: packages/ai/src/auth/types.ts:164][E: packages/ai/src/auth/types.ts:175][E: packages/ai/src/auth/types.ts:216] | [E: packages/ai/src/auth/types.ts:156] |
-| `ProviderAuthInteraction` | `AuthInteraction & { signal: AbortSignal }` | 传给 provider login 实现的规范化 interaction,`signal` 必填。[E: packages/ai/src/auth/types.ts:164] | `ApiKeyAuth.login?` 与 `OAuthAuth.login` 的参数类型。[E: packages/ai/src/auth/types.ts:175][E: packages/ai/src/auth/types.ts:216] | [E: packages/ai/src/auth/types.ts:164] |
-| `ApiKeyAuth` | `name: string`; `login?(interaction: ProviderAuthInteraction)`; `check?(input: { ctx; credential?; signal })`; `resolve(input: { ctx: AuthContext; credential?: ApiKeyCredential; signal: AbortSignal })` | Provider 的 api-key auth contract; `resolve` **没有** `model` 字段。[E: packages/ai/src/auth/types.ts:170][E: packages/ai/src/auth/types.ts:175][E: packages/ai/src/auth/types.ts:182][E: packages/ai/src/auth/types.ts:194][E: packages/ai/src/auth/types.ts:195][E: packages/ai/src/auth/types.ts:197] | `login`/`check` 可选;`resolve` 返回 `undefined` 表示未配置。[E: packages/ai/src/auth/types.ts:175][E: packages/ai/src/auth/types.ts:198] | [E: packages/ai/src/auth/types.ts:170] |
-| `OAuthAuth` | `name`; `isSubscription?`; `loginLabel?`; `login(interaction: ProviderAuthInteraction)`; `refresh(credential, signal: AbortSignal)`; `toAuth(credential)` | Provider 的 OAuth auth contract; `refresh` 第二参数是 `AbortSignal`。[E: packages/ai/src/auth/types.ts:216][E: packages/ai/src/auth/types.ts:221][E: packages/ai/src/auth/types.ts:224][E: packages/ai/src/auth/types.ts:216][E: packages/ai/src/auth/types.ts:232][E: packages/ai/src/auth/types.ts:239] | `login`/`refresh` 产出 OAuth credential,`toAuth` 从 credential 派生 request auth。[E: packages/ai/src/auth/types.ts:216][E: packages/ai/src/auth/types.ts:232][E: packages/ai/src/auth/types.ts:239] | [E: packages/ai/src/auth/types.ts:216] |
-| `ProviderAuth` | `apiKey?: ApiKeyAuth`; `oauth?: OAuthAuth` | Provider-level auth declaration 可暴露 optional api-key 与 optional OAuth auth handlers。[E: packages/ai/src/auth/types.ts:247][E: packages/ai/src/auth/types.ts:248][E: packages/ai/src/auth/types.ts:249] | 类型签名本身不强制至少一个 handler 存在;“至少一个”的运行约束来自源码注释,本节点不把它作为可由类型签名证伪的事实。[E: packages/ai/src/auth/types.ts:248][E: packages/ai/src/auth/types.ts:249][I] | [E: packages/ai/src/auth/types.ts:247][E: packages/ai/src/auth/types.ts:248][E: packages/ai/src/auth/types.ts:249] |
+| `ModelAuth` | `apiKey?: string`; `headers?: ProviderHeaders`; `baseUrl?: string` | 单次 model request auth material，仅含 api key、headers、base URL 三类字段 | 用作 `AuthResult.auth` 和 `OAuthAuth.toAuth()` 返回形状；持久化 credential 不直接等同于 request auth | [E: packages/ai/src/auth/types.ts:7] [E: packages/ai/src/auth/types.ts:8] [E: packages/ai/src/auth/types.ts:9] [E: packages/ai/src/auth/types.ts:10] |
+| `ApiKeyCredential` | `type: "api_key"`; `key?: string`; `env?: ProviderEnv` | 存储的 api-key credential，可只保存 provider-scoped `env`（如 Cloudflare account/gateway id）而省略 `key` | 作为 `Credential` union 成员写入 store | [E: packages/ai/src/auth/types.ts:17] [E: packages/ai/src/auth/types.ts:18] [E: packages/ai/src/auth/types.ts:19] [E: packages/ai/src/auth/types.ts:20] |
+| `OAuthCredentials` | `refresh: string`; `access: string`; `expires: number`; `[key: string]: unknown` | 扩展兼容流程返回的 OAuth token 数据 | 被 `OAuthCredential` 继承 | [E: packages/ai/src/auth/types.ts:24] [E: packages/ai/src/auth/types.ts:25] [E: packages/ai/src/auth/types.ts:26] [E: packages/ai/src/auth/types.ts:27] |
+| `OAuthCredential` | `extends OAuthCredentials`; `type: "oauth"` | 存储的 canonical OAuth credential | 作为 `Credential` union 成员写入 store | [E: packages/ai/src/auth/types.ts:32] [E: packages/ai/src/auth/types.ts:33] |
+| `Credential` | `ApiKeyCredential \| OAuthCredential` | `auth.json` 与 `CredentialStore` 中每个 provider 存一条的带 tag credential union | handler 选择由 `resolveProviderAuth` 执行 | [E: packages/ai/src/auth/types.ts:37] |
+| `CredentialInfo` | `providerId: string`; `type: Credential["type"]` | 非密钥的 credential 元数据，供 list/status 枚举 | `CredentialStore.list()` 返回元素 | [E: packages/ai/src/auth/types.ts:40] [E: packages/ai/src/auth/types.ts:41] [E: packages/ai/src/auth/types.ts:42] |
+| `AuthOperationOptions` | `signal?: AbortSignal` | 公开 auth/credential 操作的可选取消信号 | `CredentialStore` 四个方法均接受 | [E: packages/ai/src/auth/types.ts:46] [E: packages/ai/src/auth/types.ts:47] |
+| `CredentialStore` | `read(providerId, options?)`; `list(options?)`; `modify(providerId, fn, options?)`; `delete(providerId, options?)` | 串行化 credential 存储契约；`modify` 是唯一写路径，并发与跨进程锁内运行 OAuth refresh | `list` 不得执行 `!command` 解析密钥 | [E: packages/ai/src/auth/types.ts:65] [E: packages/ai/src/auth/types.ts:70] [E: packages/ai/src/auth/types.ts:76] [E: packages/ai/src/auth/types.ts:86] [E: packages/ai/src/auth/types.ts:93] |
+| `AuthContext` | `env(name: string): Promise<string \| undefined>`; `fileExists(path: string): Promise<boolean>` | 可注入的环境读取与文件存在性检查 host 抽象（浏览器 `fileExists` 恒 false） | 传给 `ApiKeyAuth.check()` 与 `resolve()` | [E: packages/ai/src/auth/types.ts:97] [E: packages/ai/src/auth/types.ts:98] [E: packages/ai/src/auth/types.ts:100] |
+| `AuthResult` | `auth: ModelAuth`; `env?: ProviderEnv`; `source?: string` | 单次解析结果：必填 `auth`，可选 provider-scoped `env` 与展示标签 `source` | `Models.getAuth()` 返回值 | [E: packages/ai/src/auth/types.ts:104] [E: packages/ai/src/auth/types.ts:105] [E: packages/ai/src/auth/types.ts:107] [E: packages/ai/src/auth/types.ts:109] |
+| `AuthCheck` | `source?: string`; `type: "api_key" \| "oauth"` | 无副作用可用性检查结果 | `ApiKeyAuth.check()` 与 `Models.checkAuth()` 返回 | [E: packages/ai/src/auth/types.ts:112] [E: packages/ai/src/auth/types.ts:113] [E: packages/ai/src/auth/types.ts:114] |
+| `AuthType` | `"api_key" \| "oauth"` | 登录方法区分字面量 | `Models.login()` 参数 | [E: packages/ai/src/auth/types.ts:117] |
+| `AuthPrompt` | `{ signal?: AbortSignal } & (text \| secret \| select \| manual_code)`；`select` 新增可选 `default?: string` | 登录提示 union；`select.default` 声明宿主可默认选中或免问的 option id（如浏览器登录优先于 headless） | `AuthInteraction.prompt()` 参数 | [E: packages/ai/src/auth/types.ts:125] [E: packages/ai/src/auth/types.ts:126] [E: packages/ai/src/auth/types.ts:127] [E: packages/ai/src/auth/types.ts:128] [E: packages/ai/src/auth/types.ts:136] [E: packages/ai/src/auth/types.ts:138] |
+| `AuthInfoLink` | `url: string`; `label?: string` | `AuthEvent` 的 `info` 成员可附带的链接 | `AuthEvent.info.links?` | [E: packages/ai/src/auth/types.ts:141] [E: packages/ai/src/auth/types.ts:142] [E: packages/ai/src/auth/types.ts:143] |
+| `AuthEvent` | `info`、`auth_url`、`device_code`（含 `verificationUriComplete?`、`openBrowserOnConfirm?`、`copyCodeOnConfirm?`）、`progress` | 登录流程发往 UI 的通知事件 union；`openBrowserOnConfirm`/`copyCodeOnConfirm` 默认 true | `AuthInteraction.notify()` 参数 | [E: packages/ai/src/auth/types.ts:146] [E: packages/ai/src/auth/types.ts:147] [E: packages/ai/src/auth/types.ts:148] [E: packages/ai/src/auth/types.ts:152] [E: packages/ai/src/auth/types.ts:154] [E: packages/ai/src/auth/types.ts:156] [E: packages/ai/src/auth/types.ts:160] |
+| `AuthRedirectAccepts` | `{ type: "exact"; uri }` \| `{ type: "loopback"; path? }` \| `{ type: "any" }` | 声明 OAuth 登录流接受的浏览器 redirect 地址约束 | `AuthRedirectRequest.accepts` | [E: packages/ai/src/auth/types.ts:165] |
+| `AuthRedirectRequest` | `accepts: AuthRedirectAccepts`; `state?: string`; `signal: AbortSignal` | 登录流请求宿主代为捕获浏览器 redirect（例如 Web 服务场景） | `AuthInteraction.catchRedirect()` 参数 | [E: packages/ai/src/auth/types.ts:174] |
+| `AuthRedirect` | `uri: string`; `wait(): Promise<string>` | 宿主接管 redirect 后的句柄；`uri` 填入 authorize 请求，`wait()` 返回完整回调 URL | `AuthInteraction.catchRedirect()` 返回 `Promise<AuthRedirect \| undefined>` | [E: packages/ai/src/auth/types.ts:189] |
+| `AuthInteraction` | `signal?: AbortSignal`; `prompt()`; `notify()`; `catchRedirect?(request)` | 登录交互回调；`catchRedirect` 可选，返回 `undefined` 时登录流回退到自带 loopback listener | `Models.login()` 参数 | [E: packages/ai/src/auth/types.ts:206] [E: packages/ai/src/auth/types.ts:217] |
+| `ProviderAuthInteraction` | `AuthInteraction & { signal: AbortSignal }` | 传给 provider login 实现的规范化 interaction，`signal` 必填 | `ApiKeyAuth.login?` 与 `OAuthAuth.login` 参数 | [E: packages/ai/src/auth/types.ts:221] |
+| `ApiKeyAuth` | `name`; `login?`; `check?`; `resolve({ ctx, credential?, signal })` | API-key auth 契约；`resolve` 返回 `undefined` 表示未配置，`login` 缺席表示 ambient-only | `ProviderAuth.apiKey` | [E: packages/ai/src/auth/types.ts:227] [E: packages/ai/src/auth/types.ts:232] [E: packages/ai/src/auth/types.ts:239] [E: packages/ai/src/auth/types.ts:251] |
+| `LoginOptions` | `getDeviceId?: () => string`; `agentName?: string` | 宿主传给 `Models.login()` 的安装标识与代理名称（如 OpenAI ChatGPT / Codex 登录） | `OAuthAuth.login(interaction, options?)` 第二参数 | [E: packages/ai/src/auth/types.ts:259] |
+| `OAuthAuth` | `name`; `isSubscription?`; `loginLabel?`; `signedInLabel?`; `login(interaction, options?)`; `refresh(credential, signal)`; `toAuth(credential)` | OAuth auth 契约；新增 `signedInLabel` 自定义登录成功提示（如 `"Google AI Ultra plan connected"`） | `ProviderAuth.oauth` | [E: packages/ai/src/auth/types.ts:278] [E: packages/ai/src/auth/types.ts:289] [E: packages/ai/src/auth/types.ts:297] [E: packages/ai/src/auth/types.ts:304] |
+| `ProviderAuth` | `apiKey?: ApiKeyAuth`; `oauth?: OAuthAuth` | provider 级认证声明；运行时约定至少提供其一 | `Provider.auth` 字段类型 | [E: packages/ai/src/auth/types.ts:312] [E: packages/ai/src/auth/types.ts:313] [E: packages/ai/src/auth/types.ts:314] |
 
 ## 边界速记
 
-`Credential` 是 store 保存的 provider-scoped credential;`ModelAuth` 是请求时实际交给 model API 的 auth material;`AuthResult` 把二者之间的解析结果包成 `auth`、optional `env` 和 optional `source`。[E: packages/ai/src/auth/types.ts:7][E: packages/ai/src/auth/types.ts:37][E: packages/ai/src/auth/types.ts:104][I]
+`Credential` 是 store 持久化的 provider-scoped credential；`ModelAuth` 是单次请求交给 model API 的材料；`AuthResult` 包装 `auth`、可选 `env` 与 `source` [E: packages/ai/src/auth/types.ts:7] [E: packages/ai/src/auth/types.ts:37] [E: packages/ai/src/auth/types.ts:104] [I]。请求身份标识（`ClientIdentity`）不属于 auth 类型，而是在 `packages/ai/src/utils/identity.ts` 定义并通过 `ProviderRequestOptions.identity` 传递，详见 [ref.ai.core-types](core-types.md)。
 
-`CredentialStore` 规定读、list、串行改和删的 storage contract;provider-specific api-key 解析由 `ApiKeyAuth.resolve()` 执行,OAuth token 刷新和 request auth 派生由 `OAuthAuth.refresh()` 与 `OAuthAuth.toAuth()` 执行。[E: packages/ai/src/auth/types.ts:65][E: packages/ai/src/auth/types.ts:194][E: packages/ai/src/auth/types.ts:232][E: packages/ai/src/auth/types.ts:239][I]
-
-`AuthInteraction`、`AuthPrompt` 和 `AuthEvent` 只定义 login flow 与 UI/host 之间的交互协议;具体 OAuth provider、device-code polling、callback server 或密钥持久化不在 `types.ts` 中实现。[E: packages/ai/src/auth/types.ts:125][E: packages/ai/src/auth/types.ts:137][E: packages/ai/src/auth/types.ts:156][I]
+`AuthInteraction`、`AuthPrompt`、`AuthEvent`、`AuthRedirect*` 与 `LoginOptions` 只定义登录流与宿主之间的契约；具体 PKCE、device-code 轮询、loopback server 和 DPoP 证明在 `packages/ai/src/auth/oauth/` 实现 [E: packages/ai/src/auth/types.ts:125] [E: packages/ai/src/auth/types.ts:146] [E: packages/ai/src/auth/types.ts:174] [E: packages/ai/src/auth/types.ts:206] [E: packages/ai/src/auth/types.ts:259] [I]。
 
 ## Sources
 
@@ -82,4 +92,5 @@ updated: b9ab918c62
 ## 相关
 
 - [subsys.ai.auth-resolution](../subsystems/ai/auth-resolution.md): provider auth metadata、ambient context、stored credential 与 request override 如何解析成 `AuthResult`。
-- [subsys.ai.credential-store](../subsystems/ai/credential-store.md): `CredentialStore` contract 与默认 store 实现的读写/并发边界。
+- [subsys.ai.credential-store](../subsystems/ai/credential-store.md): `CredentialStore` 契约与默认 store 实现的读写/并发边界。
+- [ref.ai.core-types](core-types.md): `ProviderRequestOptions.identity`、`ClientIdentity`、`Usage`、`Model` 与 `compat` 类型目录。

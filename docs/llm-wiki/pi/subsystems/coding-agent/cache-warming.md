@@ -5,7 +5,9 @@ kind: subsystem
 tier: T2
 pkg: coding-agent
 source:
+  - packages/ai/src/cache-warming.ts
   - packages/coding-agent/src/core/cache-warmer.ts
+  - packages/coding-agent/src/core/settings-defaults.ts
   - packages/coding-agent/src/core/settings-manager.ts
   - packages/coding-agent/src/core/extensions/types.ts
   - packages/coding-agent/src/core/extensions/runner.ts
@@ -22,6 +24,7 @@ symbols:
   - CacheWarmingDecisionEvent
   - emitCacheWarmingDecision
   - getCacheWarmingDelayMs
+  - evaluateCacheWarming
 related:
   - spine.layered-architecture
   - ref.package-index
@@ -33,86 +36,91 @@ related:
   - subsys.coding-agent.agent-session
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `CacheWarmer` 用成本阈值决定是否在 TTL 到期前重放上一轮 provider 请求（`maxTokens: 1`），以保住 prompt cache；模式分 `off` / `streaming` / `idle`，extension 可通过 `cache_warming_decision` 覆盖单次决策。
+> `CacheWarmer` 消费 `packages/ai/src/cache-warming.ts` 的共享策略, 用成本阈值决定是否在 TTL 到期前重放上一轮 provider 请求(`maxTokens: 1`), 以保住 prompt cache; 模式分 `off` / `streaming` / `idle`, 默认已改为 `idle`(期望省钱时在空闲期最多保温 30 分钟), extension 可通过 `cache_warming_decision` 覆盖单次决策。
 
 ## 能回答的问题
 
-- `cacheWarming` 三个 mode 分别在什么时候发 refresh、什么时候停？
-- idle 与 tool-run（streaming）阶段的 continuation 概率和安全窗口有何不同？
-- `cache_warming_decision` 能改什么、谁赢、失败会怎样？
-- `/session` 显示哪些 cache-warming 诊断字段？
-- 哪些请求根本不会被预热（无 TTL、不可 replay、经济学不够）？
+- `cacheWarming` 三个 mode 的默认值是什么, 分别在什么时候发 refresh、什么时候停?
+- `packages/ai/src/cache-warming.ts` 与 `packages/coding-agent/src/core/cache-warmer.ts` 各自负责什么?
+- idle 与 tool-run(`streaming`)阶段的 continuation 概率和安全窗口有何不同?
+- `cache_warming_decision` 能改什么、谁赢、失败会怎样?
+- `/session` 与 transcript notice 显示哪些 cache-warming 诊断字段?
+- 哪些请求不会被预热(无 TTL、不可 replay、经济学不够)?
 
 ## 职责边界
 
-`packages/coding-agent/src/core/cache-warmer.ts` 是产品层 prompt-cache warming 子系统：它根据当前 mode、模型 `promptCache` TTL、以及 `$0.05` 期望节省阈值调度一次 replay，把成功 usage 写成 `kind: "cache_warm"` 的 session entry，不把 refresh 文本写入 LLM context。[E: packages/coding-agent/src/core/cache-warmer.ts:162] [E: packages/coding-agent/src/core/cache-warmer.ts:20] [E: packages/coding-agent/src/core/cache-warmer.ts:342] [E: packages/coding-agent/src/core/cache-warmer.ts:343]
+策略与数值计算下沉在 `packages/ai/src/cache-warming.ts`, 供 pi 的不同 host 复用: 它导出 `CACHE_WARMING_MAX_AGE_MS`(1 小时)、`CACHE_WARMING_MAX_IDLE_AGE_MS`(30 分钟)、`CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS`(\$0.05)、`CACHE_WARMING_IDLE_CONTINUATION_PROBABILITY`(0.15)、`getCacheWarmingDelayMs()`、`getPromptCacheTtlMs()`、`isCacheWarmingReplayable()`、`getCacheWarmingRequestOptions()` 与 `evaluateCacheWarming()` [E: packages/ai/src/cache-warming.ts:31] [E: packages/ai/src/cache-warming.ts:34] [E: packages/ai/src/cache-warming.ts:37] [E: packages/ai/src/cache-warming.ts:43] [E: packages/ai/src/cache-warming.ts:46] [E: packages/ai/src/cache-warming.ts:55] [E: packages/ai/src/cache-warming.ts:69] [E: packages/ai/src/cache-warming.ts:78] [E: packages/ai/src/cache-warming.ts:83]。
 
-provider 如何给请求打 cache 标记属于 [subsys.ai.prompt-caching](../ai/prompt-caching.md)；本节点只覆盖 coding-agent 何时重放请求、如何计价、如何给 `/session` 和 extension 暴露决策。[I]
+`packages/coding-agent/src/core/cache-warmer.ts` 只负责调度与宿主集成: 它持有当前 `ActiveRun` timer、`AbortController` 和状态文本格式化, 成功 refresh 后把 usage 写成 `kind: "cache_warm"` 的 session entry, 不把 refresh 文本写入 LLM context [E: packages/coding-agent/src/core/cache-warmer.ts:89] [E: packages/coding-agent/src/core/cache-warmer.ts:265] [E: packages/coding-agent/src/core/cache-warmer.ts:272]。
+
+provider 如何给请求打 cache 标记属于 [subsys.ai.prompt-caching](../ai/prompt-caching.md); 本节点只覆盖预热策略、调度、计价、`/session` 展示与 extension 决策 [I]。
 
 ## 关键文件
 
-- `packages/coding-agent/src/core/cache-warmer.ts`：`CacheWarmer`、`getCacheWarmingDelayMs`、`getPromptCacheTtlMs`、`isReplayable`、status/usage 格式化。
-- `packages/coding-agent/src/core/settings-manager.ts`：`CACHE_WARMING_MODES` 与只读 global `cacheWarming`。
-- `packages/coding-agent/src/core/sdk.ts`：每个 session request 上 `cacheWarmer.start()`，并把 `emitCacheWarmingDecision` 接到 runner。
-- `packages/coding-agent/src/core/agent-session.ts`：`cacheWarmingStatus`、`setCacheWarmingMode()`、settled 时 `onAgentSettled()`。
-- `packages/coding-agent/src/modes/interactive/interactive-mode.ts`：`/session` 诊断与 transcript 上的 cache-warm usage 行。
+- `packages/ai/src/cache-warming.ts`: 共享策略模块(常量、延迟、TTL、可重放性、请求选项和 `evaluateCacheWarming`)。
+- `packages/coding-agent/src/core/cache-warmer.ts`: `CacheWarmer`、`CacheWarmingDecisionEvent`、`CacheWarmingStatus`、`formatCacheWarmingStatus`、`formatCacheWarmingUsage`。
+- `packages/coding-agent/src/core/settings-defaults.ts` 与 `settings-manager.ts`: `CACHE_WARMING_MODES`、默认 `"idle"` 与只读 global `cacheWarming`。
+- `packages/coding-agent/src/core/sdk.ts`: 在 session-id 匹配的 `streamFn` 上调用 `cacheWarmer.start()`, 并把 `emitCacheWarmingDecision` 接到 runner。
+- `packages/coding-agent/src/core/agent-session.ts`: `cacheWarmingStatus`、`setCacheWarmingMode()`、settled 时 `onAgentSettled()`。
+- `packages/coding-agent/src/modes/interactive/interactive-mode.ts`: `/session` 诊断与受 `notices.cacheWarming` 控制的 transcript usage 行。
 
 ## 数据模型
 
-`CacheWarmingMode` 是 `"off" | "streaming" | "idle"`，默认 `"streaming"`。[E: packages/coding-agent/src/core/settings-manager.ts:82] [E: packages/coding-agent/src/core/settings-manager.ts:1025] getter 只读 `globalSettings.cacheWarming`，project `.pi/settings.json` 里的同名键被忽略。[E: packages/coding-agent/src/core/settings-manager.ts:1023] [E: packages/coding-agent/src/core/settings-manager.ts:1024] [E: packages/coding-agent/test/settings-manager.test.ts:415] [E: packages/coding-agent/test/settings-manager.test.ts:418]
+`CacheWarmingMode` 是 `"off" | "streaming" | "idle"`, 默认值在 `SETTINGS_DEFAULTS.cacheWarming` 中为 `"idle"` [E: packages/coding-agent/src/core/settings-manager.ts:56] [E: packages/coding-agent/src/core/settings-defaults.ts:66]。getter 只读 `globalSettings.cacheWarming`, 非法值回退到 `SETTINGS_DEFAULTS.cacheWarming`, project `.pi/settings.json` 中的同名键被忽略 [E: packages/coding-agent/src/core/settings-manager.ts:968] [E: packages/coding-agent/src/core/settings-manager.ts:969] [E: packages/coding-agent/src/core/settings-manager.ts:970] [E: packages/coding-agent/test/settings-manager.test.ts:498]。
 
-`CacheWarmingDecision` 是 `/session` 看到的一次 warm/stop 输入：`phase` 为 `"streaming"`（发出该请求的 agent run 仍在）或 `"idle"`，外加 `warmCost`、`missCost`、`continuationProbability`、`expectedSavings`、`economicsAvailable`、`action`。[E: packages/coding-agent/src/core/cache-warmer.ts:91] [E: packages/coding-agent/src/core/cache-warmer.ts:93] [E: packages/coding-agent/src/core/cache-warmer.ts:105]
+`CacheWarmingDecision` 来自 `packages/ai/src/cache-warming.ts`: 包含 `phase`(`"streaming" | "idle"`)、`warmCost`、`missCost`、`continuationProbability`、`expectedSavings`、`economicsAvailable` 与 `action`(`"warm" | "stop"`) [E: packages/ai/src/cache-warming.ts:14] [E: packages/ai/src/cache-warming.ts:27]。
 
-`CacheWarmingDecisionEvent` 是 extension 看到的子集：`type: "cache_warming_decision"` 加上 `warmCost` / `missCost` / `continuationProbability` / `action`。模型、idle、context size 在 `ExtensionContext` 上，不在 event 里。[E: packages/coding-agent/src/core/cache-warmer.ts:112] [E: packages/coding-agent/src/core/cache-warmer.ts:114] [E: packages/coding-agent/src/core/extensions/types.ts:1586] handler 可返回 `{ action?: "warm" | "stop" }`。[E: packages/coding-agent/src/core/cache-warmer.ts:117] [E: packages/coding-agent/src/core/cache-warmer.ts:119]
+`CacheWarmingDecisionEvent` 是 extension 看到的子集: `type: "cache_warming_decision"` 加上 `warmCost` / `missCost` / `continuationProbability` / `action` [E: packages/coding-agent/src/core/cache-warmer.ts:39] [E: packages/coding-agent/src/core/cache-warmer.ts:40] [E: packages/coding-agent/src/core/cache-warmer.ts:41]。handler 可返回 `{ action?: "warm" | "stop" }` [E: packages/coding-agent/src/core/cache-warmer.ts:44] [E: packages/coding-agent/src/core/cache-warmer.ts:46]。
 
-`CacheWarmingStatus` 的 `state` 是 `"inactive" | "scheduled" | "refreshing"`，可带 `reason`、`nextWarmAt`、`decision`、`extensionOverride`。[E: packages/coding-agent/src/core/cache-warmer.ts:122] [E: packages/coding-agent/src/core/cache-warmer.ts:124] [E: packages/coding-agent/src/core/cache-warmer.ts:131]
+`CacheWarmingStatus` 的 `state` 是 `"inactive" | "scheduled" | "refreshing"`, 可带 `reason`、`nextWarmAt`、`decision`、`extensionOverride` [E: packages/coding-agent/src/core/cache-warmer.ts:49] [E: packages/coding-agent/src/core/cache-warmer.ts:51] [E: packages/coding-agent/src/core/cache-warmer.ts:54] [E: packages/coding-agent/src/core/cache-warmer.ts:58]。
 
 ## 控制流
 
-1. `SettingsManager.getCacheWarmingMode@settings-manager.ts:955` 只看 global settings；非法值回落到 `"streaming"`。[E: packages/coding-agent/src/core/settings-manager.ts:1023] [E: packages/coding-agent/src/core/settings-manager.ts:1025] [E: packages/coding-agent/test/settings-manager.test.ts:424]
-2. `createAgentSession@sdk.ts:305` 构造 `CacheWarmer(modelRuntime, sessionManager, getMode, decide)`；`decide` 把 event 交给 `extensionRunnerRef.current?.emitCacheWarmingDecision`，没有 runner 时用 event 自带的 `action`。[E: packages/coding-agent/src/core/sdk.ts:310] [E: packages/coding-agent/src/core/sdk.ts:313] [E: packages/coding-agent/src/core/sdk.ts:314]
-3. Agent `streamFn` 仅当 `options.sessionId === sessionManager.getSessionId()` 时 `cacheWarmer.start({ model, context, options }, isCurrent)`。compaction/summary 用自己的 routing id，不会替换当前 cache entry。[E: packages/coding-agent/src/core/sdk.ts:403] [E: packages/coding-agent/src/core/sdk.ts:404] `isCurrent` 比较 provider/id 以及“当前 messages 仍以请求时的 prefix 为前缀”，不靠对象 identity。[E: packages/coding-agent/src/core/sdk.ts:351] [E: packages/coding-agent/src/core/sdk.ts:354]
-4. `CacheWarmer.start@cache-warmer.ts:205` 清掉上一次 run。`mode === "off"` 立刻 `stop("cache warming disabled")`。[E: packages/coding-agent/src/core/cache-warmer.ts:206] [E: packages/coding-agent/src/core/cache-warmer.ts:208] [E: packages/coding-agent/src/core/cache-warmer.ts:209] Anthropic budget-based thinking（`reasoning` 开且没有 `compat.forceAdaptiveThinking`）判定为不可安全 replay。[E: packages/coding-agent/src/core/cache-warmer.ts:212] [E: packages/coding-agent/src/core/cache-warmer.ts:56] [E: packages/coding-agent/src/core/cache-warmer.ts:57] 没有对应 retention 的 `promptCache` 秒数、或 `cacheRetention === "none"`、或 TTL ≤ 10s，都会 stop。[E: packages/coding-agent/src/core/cache-warmer.ts:216] [E: packages/coding-agent/src/core/cache-warmer.ts:29] [E: packages/coding-agent/src/core/cache-warmer.ts:30]
-5. 通过门控后，run 的 `phase` 从 `"streaming"` 开始，delay 为 `min(ttl*0.9, ttl-10s)` 且至少 1ms，然后 `schedule()`。[E: packages/coding-agent/src/core/cache-warmer.ts:238] [E: packages/coding-agent/src/core/cache-warmer.ts:31] [E: packages/coding-agent/src/core/cache-warmer.ts:242]
-6. `schedule@cache-warmer.ts:284` 设 `nextWarmAt` 和 `refreshDeadlineAt`（保留一半到期裕量给迟到 timer）。streaming 安全窗是 `startedAt + 1h`，idle 是 `startedAt + 30min`；超过则 stop。[E: packages/coding-agent/src/core/cache-warmer.ts:286] [E: packages/coding-agent/src/core/cache-warmer.ts:290] [E: packages/coding-agent/src/core/cache-warmer.ts:291] [E: packages/coding-agent/src/core/cache-warmer.ts:16] [E: packages/coding-agent/src/core/cache-warmer.ts:18]
-7. Timer 到期进入 `refresh@cache-warmer.ts:300`。先 `validateRun` 和 `refreshDeadlineMissed`；过期则 `stop("cache refresh deadline missed")`，避免迟到 refresh 变成全价 cache write。[E: packages/coding-agent/src/core/cache-warmer.ts:302] [E: packages/coding-agent/src/core/cache-warmer.ts:303] [E: packages/coding-agent/src/core/cache-warmer.ts:358] [E: packages/coding-agent/src/core/cache-warmer.ts:359] [E: packages/coding-agent/test/cache-warmer.test.ts:197]
-8. `evaluate@cache-warmer.ts:378` 用当前 branch 最近一条 assistant usage 的 `input+cacheRead+cacheWrite` 当 prompt size。`warmCost` = cache-read(prompt)+1 output token；`missCost` = 全价 cache-write 或 input 减去 cache-hit。streaming 的 `continuationProbability` 是 `1`，idle 是常量 `0.15`。[E: packages/coding-agent/src/core/cache-warmer.ts:380] [E: packages/coding-agent/src/core/cache-warmer.ts:66] [E: packages/coding-agent/src/core/cache-warmer.ts:386] [E: packages/coding-agent/src/core/cache-warmer.ts:388] [E: packages/coding-agent/src/core/cache-warmer.ts:26] `action` 在 `expectedSavings >= 0.05` 时为 `"warm"`，否则 `"stop"`。[E: packages/coding-agent/src/core/cache-warmer.ts:398] [E: packages/coding-agent/src/core/cache-warmer.ts:20]
-9. `decide()` 发出 `cache_warming_decision`。runner 的 `emitCacheWarmingDecision@runner.ts:1020` 从 event 自带 action 起步，最后一个返回 `result.action` 的 handler 获胜；handler 抛错被 `emitError` 后继续，warmer 侧 `decide` throw 则回落到 pi 自己的 action。[E: packages/coding-agent/src/core/extensions/runner.ts:1121] [E: packages/coding-agent/src/core/extensions/runner.ts:1123] [E: packages/coding-agent/src/core/extensions/runner.ts:1129] [E: packages/coding-agent/src/core/cache-warmer.ts:315] [E: packages/coding-agent/test/cache-warmer.test.ts:364] extension 改写后再次检查 deadline，避免慢 handler 把过期 cache 当 warm。[E: packages/coding-agent/src/core/cache-warmer.ts:318] [E: packages/coding-agent/test/cache-warmer.test.ts:217]
-10. `action === "stop"` 结束当前 run，reason 区分 `"stopped by extension"` / `"expected savings below threshold"` / `"cache economics unavailable"`。[E: packages/coding-agent/src/core/cache-warmer.ts:320] [E: packages/coding-agent/src/core/cache-warmer.ts:322] `"warm"` 则 `streamSimple(..., { maxTokens: 1, maxRetries: 0 })`；成功且非 error/aborted 时 `appendUsage("cache_warm", ...)`，extension override 带 note `"extension override"`。[E: packages/coding-agent/src/core/cache-warmer.ts:335] [E: packages/coding-agent/src/core/cache-warmer.ts:342] [E: packages/coding-agent/src/core/cache-warmer.ts:347] refresh 抛错被吞掉，不打扰 active agent run。[E: packages/coding-agent/src/core/cache-warmer.ts:351]
-11. `AgentSession._emitAgentSettled@agent-session.ts:873` 先 `cacheWarmer.onAgentSettled()`。`streaming` mode 在此 `stop("agent run settled")`；`idle` mode 把 `phase` 改成 `"idle"` 并套用 30 分钟窗。[E: packages/coding-agent/src/core/agent-session.ts:1051] [E: packages/coding-agent/src/core/cache-warmer.ts:245] [E: packages/coding-agent/src/core/cache-warmer.ts:248] [E: packages/coding-agent/src/core/cache-warmer.ts:252] [E: packages/coding-agent/test/cache-warmer.test.ts:282] `setCacheWarmingMode()` 写 global settings 后立刻 `onModeChanged()`。[E: packages/coding-agent/src/core/agent-session.ts:1406] [E: packages/coding-agent/src/core/agent-session.ts:1407] [E: packages/coding-agent/src/core/agent-session.ts:1408]
+1. `SettingsManager.getCacheWarmingMode@packages/coding-agent/src/core/settings-manager.ts:968` 只读 global settings; 缺省或非法值返回 `SETTINGS_DEFAULTS.cacheWarming`(`"idle"`) [E: packages/coding-agent/src/core/settings-manager.ts:969] [E: packages/coding-agent/src/core/settings-defaults.ts:66] [E: packages/coding-agent/test/settings-manager.test.ts:504]。
+2. `createAgentSession@packages/coding-agent/src/core/sdk.ts:325` 构造 `CacheWarmer(modelRuntime, sessionManager, getMode, decide)`; `decide` 把 event 交给 `extensionRunnerRef.current?.emitCacheWarmingDecision`, 没有 runner 时沿用 `event.action` [E: packages/coding-agent/src/core/sdk.ts:325] [E: packages/coding-agent/src/core/sdk.ts:328] [E: packages/coding-agent/src/core/sdk.ts:329]。
+3. Agent `streamFn` 仅当 `options?.sessionId === sessionManager.getSessionId()` 时调用 `cacheWarmer.start({ model, context, options: requestOptions }, cacheContextIsCurrent(model))`, 避免 compaction/summary 覆盖当前 cache entry [E: packages/coding-agent/src/core/sdk.ts:412] [E: packages/coding-agent/src/core/sdk.ts:413]。`cacheContextIsCurrent` 比较 provider/id 且要求当前 messages 仍以请求时的消息为前缀 [E: packages/coding-agent/src/core/sdk.ts:352] [E: packages/coding-agent/src/core/sdk.ts:358] [E: packages/coding-agent/src/core/sdk.ts:361]。
+4. `CacheWarmer.start@packages/coding-agent/src/core/cache-warmer.ts:132` 清除旧 run。`mode === "off"` 直接 stop; `isCacheWarmingReplayable()` 拒绝开启推理但未设 `compat.forceAdaptiveThinking` 的 `anthropic-messages` 模型; `getPromptCacheTtlMs()` 无 TTL 或 `cacheRetention === "none"` 时 stop; `getCacheWarmingDelayMs()` 在 TTL ≤ 10s 时返回 `undefined`, 否则取 `Math.max(1, Math.floor(Math.min(ttl * 0.9, ttl - 10_000)))` [E: packages/coding-agent/src/core/cache-warmer.ts:133] [E: packages/coding-agent/src/core/cache-warmer.ts:135] [E: packages/coding-agent/src/core/cache-warmer.ts:139] [E: packages/coding-agent/src/core/cache-warmer.ts:143] [E: packages/coding-agent/src/core/cache-warmer.ts:152] [E: packages/ai/src/cache-warming.ts:47] [E: packages/ai/src/cache-warming.ts:48] [E: packages/ai/src/cache-warming.ts:70] [E: packages/ai/src/cache-warming.ts:71]。
+5. 通过门控后, run 的 `phase` 从 `"streaming"` 开始并进入 `schedule()` [E: packages/coding-agent/src/core/cache-warmer.ts:165] [E: packages/coding-agent/src/core/cache-warmer.ts:169]。`schedule()` 设置 `nextWarmAt` 与 `refreshDeadlineAt`(保留一半原始到期裕量); streaming 安全窗为 `startedAt + 1h`, idle 为 `startedAt + 30min`, 超窗即 stop [E: packages/coding-agent/src/core/cache-warmer.ts:213] [E: packages/coding-agent/src/core/cache-warmer.ts:217] [E: packages/coding-agent/src/core/cache-warmer.ts:219] [E: packages/coding-agent/src/core/cache-warmer.ts:221]。
+6. Timer 到期进入 `refresh@packages/coding-agent/src/core/cache-warmer.ts:228`: 先校验 `validateRun(run)` 与 `refreshDeadlineMissed(run)`; 错过 deadline 则 stop(`"cache refresh deadline missed"`) [E: packages/coding-agent/src/core/cache-warmer.ts:230] [E: packages/coding-agent/src/core/cache-warmer.ts:231] [E: packages/coding-agent/src/core/cache-warmer.ts:281] [E: packages/coding-agent/src/core/cache-warmer.ts:282] [E: packages/coding-agent/test/cache-warmer.test.ts:204]。
+7. `evaluate()` 取当前 branch 最近一条 assistant 的 `input + cacheRead + cacheWrite` 作为 prompt size, 委托 `evaluateCacheWarming()` [E: packages/coding-agent/src/core/cache-warmer.ts:24] [E: packages/coding-agent/src/core/cache-warmer.ts:29] [E: packages/coding-agent/src/core/cache-warmer.ts:301] [E: packages/coding-agent/src/core/cache-warmer.ts:302]。`warmCost` = cacheRead(prompt)+1 output token; `missCost` = max(0, cacheWrite或input − cacheHit); `continuationProbability` 在 streaming 为 `1`, 在 idle 为 `0.15`; 仅当 `expectedSavings >= 0.05` 时 `action` 为 `"warm"` [E: packages/ai/src/cache-warming.ts:88] [E: packages/ai/src/cache-warming.ts:93] [E: packages/ai/src/cache-warming.ts:94] [E: packages/ai/src/cache-warming.ts:95] [E: packages/ai/src/cache-warming.ts:97] [E: packages/ai/src/cache-warming.ts:105]。
+8. `decide()` 发出 `cache_warming_decision`; runner 的 `emitCacheWarmingDecision()` 从自带 `action` 起步, 最后一个返回 `result.action` 的 handler 获胜, warmer 侧抛错则回退到 pi 自身决策 [E: packages/coding-agent/src/core/extensions/runner.ts:1141] [E: packages/coding-agent/src/core/cache-warmer.ts:236] [E: packages/coding-agent/src/core/cache-warmer.ts:243] [E: packages/coding-agent/test/cache-warmer.test.ts:373]。extension 返回后再一次检查 `validateRun` 与 `refreshDeadlineMissed` [E: packages/coding-agent/src/core/cache-warmer.ts:246] [E: packages/coding-agent/test/cache-warmer.test.ts:224]。
+9. `action === "stop"` 时 stop 并区分 `"stopped by extension"` / `"expected savings below threshold"` / `"cache economics unavailable"` [E: packages/coding-agent/src/core/cache-warmer.ts:248] [E: packages/coding-agent/src/core/cache-warmer.ts:250] [E: packages/coding-agent/src/core/cache-warmer.ts:252]。`"warm"` 时使用 `getCacheWarmingRequestOptions()` 设置 `{ maxTokens: 1, disableContinuation: true, maxRetries: 0, signal }` 发起 `streamSimple()` [E: packages/ai/src/cache-warming.ts:79] [E: packages/coding-agent/src/core/cache-warmer.ts:260] [E: packages/coding-agent/src/core/cache-warmer.ts:261]; 成功且非 error/aborted 时调用 `appendUsage("cache_warm", message.provider, message.responseModel ?? message.model, message.usage, extensionOverride ? "extension override" : undefined)` 并触发 `onWarmed` [E: packages/coding-agent/src/core/cache-warmer.ts:264] [E: packages/coding-agent/src/core/cache-warmer.ts:265] [E: packages/coding-agent/src/core/cache-warmer.ts:268] [E: packages/coding-agent/src/core/cache-warmer.ts:272]。
+10. `AgentSession._emitAgentSettled()` 先调 `cacheWarmer.onAgentSettled()`: `"streaming"` 模式在此停止(`"agent run settled"`); `"idle"` 模式把 `phase` 切换为 `"idle"` 并套用 30 分钟窗 [E: packages/coding-agent/src/core/agent-session.ts:1195] [E: packages/coding-agent/src/core/cache-warmer.ts:172] [E: packages/coding-agent/src/core/cache-warmer.ts:175] [E: packages/coding-agent/src/core/cache-warmer.ts:179] [E: packages/coding-agent/src/core/cache-warmer.ts:180] [E: packages/coding-agent/src/core/cache-warmer.ts:182] [E: packages/coding-agent/test/cache-warmer.test.ts:289]。`setCacheWarmingMode()` 写入 global settings 后立即调 `onModeChanged()` [E: packages/coding-agent/src/core/agent-session.ts:1575] [E: packages/coding-agent/src/core/agent-session.ts:1576] [E: packages/coding-agent/src/core/agent-session.ts:1577]。
 
-## `/session` 诊断
+## `/session` 诊断与 transcript notice
 
-`/session` 固定打出 `Cache Warming` 块：`Mode` 来自 `getCacheWarmingMode()`，`Status` 来自 `formatCacheWarmingStatus(session.cacheWarmingStatus)`；没有 warmer 时显示 `Inactive (cache warming unavailable)`。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6668] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6510] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6704] 若 `decision.economicsAvailable`，再打印 cache miss penalty 和 refresh cost。[E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6706] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6707] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:6708]
+`/session` 固定打出 `Cache Warming` 块: `Mode` 来自 `getCacheWarmingMode()`, `Status` 来自 `formatCacheWarmingStatus(session.cacheWarmingStatus)`, 不可用时显示 `Inactive (cache warming unavailable)` [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7131] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7132] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7167]。若 `decision.economicsAvailable`, 追加 `Cache miss penalty` 和 `Refresh cost` [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7169] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7170] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:7171]。
 
-`formatCacheWarmingStatus` 把 scheduled 状态写成 `Decision in …` 或 `Decision now`，refreshing 写成 `Warming cache (…)`，停下来写成 `Stopped (…)`；extension override 会标在 details 里。[E: packages/coding-agent/src/core/cache-warmer.ts:433] [E: packages/coding-agent/src/core/cache-warmer.ts:440] [E: packages/coding-agent/src/core/cache-warmer.ts:444] [E: packages/coding-agent/test/cache-warmer.test.ts:320] 成功的 usage 行是 `Cache warmed…: $…`，不进入 model context。[E: packages/coding-agent/src/core/cache-warmer.ts:449] [E: packages/coding-agent/src/core/cache-warmer.ts:452] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:3428]
+`formatCacheWarmingStatus()` 将状态格式化为 `Decision in …` / `Decision now`、`Warming cache (…)` 或 `Stopped (…)` [E: packages/coding-agent/src/core/cache-warmer.ts:336] [E: packages/coding-agent/src/core/cache-warmer.ts:346] [E: packages/coding-agent/src/core/cache-warmer.ts:347] [E: packages/coding-agent/src/core/cache-warmer.ts:348]。连续预热的 transcript 提示受 `settingsManager.getNotices().cacheWarming`(默认 false)控制, 由 `formatCacheWarmingUsage()` 生成 `Cache warmed…: $…` [E: packages/coding-agent/src/core/settings-defaults.ts:58] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4429] [E: packages/coding-agent/src/modes/interactive/interactive-mode.ts:4438] [E: packages/coding-agent/src/core/cache-warmer.ts:352] [E: packages/coding-agent/src/core/cache-warmer.ts:355]。
 
 ## 设计动机与权衡
 
-- streaming 把 continuation 当成必然（概率 1），所以长 tool run 期间只要经济学过线就会续命；idle 用实测常量 0.15，并收紧到 30 分钟，因为停下来越久越不准。[E: packages/coding-agent/src/core/cache-warmer.ts:388] [E: packages/coding-agent/src/core/cache-warmer.ts:18] [I]
-- 迟到 timer 宁可不发：半窗 deadline 之后的 refresh 更可能是全价 write，不是 cache warm。[E: packages/coding-agent/src/core/cache-warmer.ts:290] [E: packages/coding-agent/src/core/cache-warmer.ts:358] [I]
-- `cacheWarming` 只允许 global，因为每次 refresh 都花钱。[E: packages/coding-agent/src/core/settings-manager.ts:182] [E: packages/coding-agent/src/core/settings-manager.ts:1023]
+- 默认模式为 `"idle"`, 让符合成本阈值(\$0.05 期望节省)的会话缓存能在空闲期最多保温 30 分钟, 同时在工具调用期(streaming)以概率 1 评估续命, 最多 1 小时 [E: packages/coding-agent/src/core/settings-defaults.ts:66] [E: packages/ai/src/cache-warming.ts:31] [E: packages/ai/src/cache-warming.ts:34] [E: packages/ai/src/cache-warming.ts:95]。
+- 迟到 timer 宁可放弃: 半窗 deadline 之后的 refresh 更可能变成全价 cache write [E: packages/coding-agent/src/core/cache-warmer.ts:217] [E: packages/coding-agent/src/core/cache-warmer.ts:281] [I]。
+- `getCacheWarmingRequestOptions()` 设置 `disableContinuation: true`, 避免重放请求覆盖 provider 侧会话线程状态(如 Anthropic message threads) [E: packages/ai/src/cache-warming.ts:78] [E: packages/ai/src/cache-warming.ts:79]。
+- `cacheWarming` 只允许 global 设置, 因为每次 refresh 都会产生真实费用 [E: packages/coding-agent/src/core/settings-manager.ts:968] [E: packages/coding-agent/src/core/settings-manager.ts:969]。
 
 ## Gotcha
 
-- Anthropic 非 adaptive thinking 的 replay 会改 `budget_tokens`，Anthropic 用它当 message cache key，所以直接判定不可 replay。[E: packages/coding-agent/src/core/cache-warmer.ts:55] [E: packages/coding-agent/src/core/cache-warmer.ts:56] [E: packages/coding-agent/src/core/cache-warmer.ts:57]
-- prompt tokens 为 0 或价格全 0 时 `economicsAvailable` 为 false，status 显示 `cache economics unavailable`，不会发 refresh。[E: packages/coding-agent/src/core/cache-warmer.ts:389] [E: packages/coding-agent/src/core/cache-warmer.ts:193] [E: packages/coding-agent/test/cache-warmer.test.ts:248]
-- `start()` 替换任何上一次 run 并 abort 其 in-flight refresh；失败的 refresh 不 `appendUsage`。[E: packages/coding-agent/src/core/cache-warmer.ts:206] [E: packages/coding-agent/src/core/cache-warmer.ts:276] [E: packages/coding-agent/test/cache-warmer.test.ts:306]
+- Anthropic 非 adaptive thinking 的 replay 会改变 `budget_tokens`(message cache key 的一部分), 因此 `isCacheWarmingReplayable()` 直接返回 false [E: packages/ai/src/cache-warming.ts:69] [E: packages/ai/src/cache-warming.ts:70] [E: packages/ai/src/cache-warming.ts:71]。
+- prompt tokens 为 0 或价格全 0 时 `economicsAvailable` 为 false, status 显示 `cache economics unavailable`, 不会发 refresh [E: packages/ai/src/cache-warming.ts:96] [E: packages/coding-agent/src/core/cache-warmer.ts:121] [E: packages/coding-agent/test/cache-warmer.test.ts:256]。
+- `start()` 会替换并 abort 上一次 run 的 in-flight refresh; 失败或 aborted 的 refresh 不调用 `appendUsage()` [E: packages/coding-agent/src/core/cache-warmer.ts:133] [E: packages/coding-agent/src/core/cache-warmer.ts:203] [E: packages/coding-agent/src/core/cache-warmer.ts:264] [E: packages/coding-agent/test/cache-warmer.test.ts:313]。
+- 成功记录的 `usage` entry 优先使用 `message.responseModel ?? message.model`, 与 `getUsageCostBreakdown()` 的模型归桶口径一致 [E: packages/coding-agent/src/core/cache-warmer.ts:268]。
 
 ## 跨包边界
 
-[subsys.ai.prompt-caching](../ai/prompt-caching.md) 解释 provider 如何把 `cacheRetention` 变成 Anthropic `cache_control` 或 OpenAI cache key；本节点消费 `Model.promptCache` 秒数和 `calculateCost`，不改 wire body。[I]
+[subsys.ai.prompt-caching](../ai/prompt-caching.md) 解释 provider 如何把 `cacheRetention` 变成 Anthropic `cache_control` 或 OpenAI cache key; 本节点依赖 `packages/ai/src/cache-warming.ts` 的共享策略、`Model.promptCache` 秒数与 `calculateCost` [I]。
 
-[surface.extensions.events](../../surface/extensions/events.md) / [ref.coding-agent.extension-events](../../reference/extension-events.md) 把 `cache_warming_decision` 放进 40 个 `pi.on()` 事件；本节点写决策经济学和 runner 的 last-action-wins。[I]
-
-[subsys.coding-agent.extension-runner](extension-runner.md) 实现 `emitCacheWarmingDecision()`；[subsys.coding-agent.agent-session](agent-session.md) 在 settled / mode change 时驱动 warmer。[I]
+[surface.extensions.events](../../surface/extensions/events.md) / [ref.coding-agent.extension-events](../../reference/extension-events.md) 与 [subsys.coding-agent.extension-runner](extension-runner.md) 覆盖 `cache_warming_decision` 的事件面与 last-action-wins 分发; [subsys.coding-agent.agent-session](agent-session.md) 在 settled / mode change 时驱动 warmer [I]。
 
 ## Sources
 
+- packages/ai/src/cache-warming.ts
 - packages/coding-agent/src/core/cache-warmer.ts
+- packages/coding-agent/src/core/settings-defaults.ts
 - packages/coding-agent/src/core/settings-manager.ts
 - packages/coding-agent/src/core/extensions/types.ts
 - packages/coding-agent/src/core/extensions/runner.ts
@@ -127,7 +135,7 @@ provider 如何给请求打 cache 标记属于 [subsys.ai.prompt-caching](../ai/
 
 - [spine.layered-architecture](../../spine/layered-architecture.md): coding-agent 产品层如何叠在 agent / ai 之上。
 - [ref.package-index](../../reference/package-index.md): `@earendil-works/pi-coding-agent` 包边界。
-- [subsys.coding-agent.settings-manager](settings-manager.md): global `cacheWarming` 读写。
+- [subsys.coding-agent.settings-manager](settings-manager.md): global `cacheWarming` 与 `notices.*` 读写。
 - [surface.extensions.events](../../surface/extensions/events.md): `cache_warming_decision` 在 hook 面中的位置。
 - [ref.coding-agent.extension-events](../../reference/extension-events.md): 该事件的 catalog 行。
 - [subsys.coding-agent.extension-runner](extension-runner.md): last-override 分发。

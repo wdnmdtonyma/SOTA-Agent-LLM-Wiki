@@ -1,6 +1,6 @@
 ---
 id: subsys.ai.classifiers
-title: 结构化分类器（System One / Clef / llama.cpp）
+title: 结构化分类器（System One / OpenAI Decisions / Pi Decision / llama.cpp）
 kind: subsystem
 tier: T2
 pkg: ai
@@ -8,6 +8,8 @@ source:
   - packages/ai/src/types.ts
   - packages/ai/src/models.ts
   - packages/ai/src/utils/model-operations.ts
+  - packages/ai/src/api/classifier-shared.ts
+  - packages/ai/src/api/json-request.ts
   - packages/ai/src/api/system-one-shared.ts
   - packages/ai/src/api/typesafe-system-one.ts
   - packages/ai/src/api/typesafe-system-one.lazy.ts
@@ -15,18 +17,36 @@ source:
   - packages/ai/src/api/cloudflare-workers-ai-system-one.lazy.ts
   - packages/ai/src/api/llama-cpp-classify.ts
   - packages/ai/src/api/llama-cpp-classify.lazy.ts
+  - packages/ai/src/api/openai-decisions.ts
+  - packages/ai/src/api/openai-decisions.lazy.ts
+  - packages/ai/src/api/pi-decision.ts
+  - packages/ai/src/api/pi-decision.lazy.ts
   - packages/ai/src/api/cloudflare.ts
+  - packages/ai/src/utils/openrouter-cost.ts
   - packages/ai/src/providers/typesafe.ts
   - packages/ai/src/providers/typesafe.models.ts
   - packages/ai/src/providers/openrouter.ts
   - packages/ai/src/providers/opencode.ts
+  - packages/ai/src/providers/opencode-go.ts
+  - packages/ai/src/providers/baseten.ts
+  - packages/ai/src/providers/openai.ts
+  - packages/ai/src/providers/github-copilot.ts
   - packages/ai/src/providers/vercel-ai-gateway.ts
   - packages/ai/src/providers/cloudflare-workers-ai.ts
   - packages/ai/src/providers/cloudflare-stream.ts
+  - packages/ai/src/providers/radius.ts
+  - packages/ai/src/providers/classifiers/register-builtins.ts
   - packages/ai/src/providers/all.ts
   - packages/ai/src/models.generated.ts
-  - packages/ai/scripts/generate-models.ts
-  - packages/ai/scripts/openrouter-catalog.ts
+  - packages/ai/catalog/providers/typesafe.ts
+  - packages/ai/catalog/providers/baseten.ts
+  - packages/ai/catalog/providers/opencode.ts
+  - packages/ai/catalog/providers/opencode-go.ts
+  - packages/ai/catalog/providers/openai.ts
+  - packages/ai/catalog/providers/github-copilot.ts
+  - packages/ai/catalog/providers/cloudflare-workers-ai.ts
+  - packages/ai/catalog/sources/openrouter.ts
+  - packages/ai/catalog/sources/vercel-ai-gateway.ts
   - packages/ai/test/classifier-models.test.ts
   - packages/ai/test/cloudflare-workers-ai-system-one.test.ts
   - packages/ai/test/llama-cpp-classify.test.ts
@@ -39,11 +59,14 @@ symbols:
   - ClassifierResult
   - classifySystemOne
   - llamaCppClassifyApi
+  - openAIDecisionsApi
+  - piDecisionApi
   - typesafeProvider
 related:
   - subsys.ai.model-discovery
   - subsys.ai.image-generation
   - subsys.ai.provider-registry
+  - subsys.ai.pi-messages
   - ref.ai.model-catalog
   - ref.ai.wire-protocol-catalog
   - subsys.ai.lazy-loading
@@ -52,150 +75,119 @@ related:
   - surface.providers.llama-cpp
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.classifiers` 描述 `pi-ai` 的结构化分类器 runtime：`ClassifierModel` 必有 `type: "classifier"`，经 `Models.classify()` 解析 provider auth 后按 `model.api` 分派。`KnownClassifierApi` 是 **3** 个 key：`typesafe-system-one`、`cloudflare-workers-ai-system-one`、`llama-cpp-classify`。前两个走 System One（公开 `bool` 译成 wire `noul`）；第三个用 llama-server 的 next-token 标签概率，不走 System One。
+> `subsys.ai.classifiers` 描述 `pi-ai` 的结构化分类器 runtime：`ClassifierModel` 必有 `type: "classifier"`，经 `Models.classify()` 校验模型类型、图像输入能力与 provider auth 后按 `model.api` 分派。`KnownClassifierApi` 现含 **5** 个 key：`typesafe-system-one`、`cloudflare-workers-ai-system-one`、`llama-cpp-classify`、`openai-decisions` 与 `pi-decision`。
 
 ## 能回答的问题
 
-- `KnownClassifierApi` 有哪些取值，各自绑到哪个 API module？
-- `Models.classify()` 怎样按 `model.provider` 找 provider、合并鉴权，并把失败编码成 `ClassifierResult`？
-- TypeSafe / OpenRouter / OpenCode Zen / Vercel AI Gateway 的 System One URL 与 payload 信封有何不同？
-- Cloudflare Workers AI 上 `typesafe/jev` 与 Clef / Clef Flash 的响应信封差在哪？
-- `llama-cpp-classify` 怎样把 `choice` / `bool` / `score` 变成 next-token 标签概率，而不生成文本答案？
-- 未限定 type 的 `getModel()` / `getBuiltinModel()` 为什么读不到 Jev / Clef / llama.cpp classifier？
+- 5 个 `KnownClassifierApi` 各自对应的 wire 端点、问题映射与图像输入格式是什么？
+- `ClassifierContext.images` 与 `ClassifierResult.responseId` / `usage.cost.totalFromProvider` 如何工作？
+- OpenRouter / OpenCode Zen & Go / Baseten / Vercel AI Gateway / GitHub Copilot / Radius 各自绑定了哪些分类器协议？
+- Cloudflare Workers AI 上 Clef（`clef-2` / `clef` / `clef-flash` / `clef-omni`）与 `typesafe/jev` / `typesafe/jev-1.14.0` 的信封及图像格式差在哪？
+- `llama.cpp` 如何区分原生 decision 模型（走 `typesafe-system-one`）与普通 chat 模型回退（走 `llama-cpp-classify`）？
 
 ## 职责边界
 
-分类器不是 chat stream，也不是图像生成。`ClassifierModel` 扩展 `BaseModel`，强制 `type: "classifier"`，并带 `contextWindow`；它只给 `classify()` 用 [E: packages/ai/src/types.ts:1157] [E: packages/ai/src/types.ts:1158]。
+`ClassifierModel` 扩展 `BaseModel`，强制 `type: "classifier"` 并带 `contextWindow` 与可选 `compat`（仅 `typesafe-system-one` / `cloudflare-workers-ai-system-one` 接受 `SystemOneCompat`）[E: packages/ai/src/types.ts:946] [E: packages/ai/src/types.ts:947] [E: packages/ai/src/types.ts:950]。
 
-`KnownClassifierApi` 是 `"typesafe-system-one" | "cloudflare-workers-ai-system-one" | "llama-cpp-classify"`；`ClassifierApi` 允许自定义 string [E: packages/ai/src/types.ts:35] [E: packages/ai/src/types.ts:37]。`ProviderClassifier` 的唯一方法是 `classify(model, context, options?) => Promise<ClassifierResult>` [E: packages/ai/src/types.ts:318] [E: packages/ai/src/types.ts:319]。`ClassifierOptions.temperature` 在归一化前除标签 logits；不能应用的 API 忽略它 [E: packages/ai/src/types.ts:326] [E: packages/ai/src/types.ts:332]。
+`KnownClassifierApi` 包含 5 个成员：`"typesafe-system-one" | "cloudflare-workers-ai-system-one" | "llama-cpp-classify" | "openai-decisions" | "pi-decision"`；开放类型 `ClassifierApi` 允许自定义字符串 [E: packages/ai/src/types.ts:86] [E: packages/ai/src/types.ts:93]。`registerBuiltInClassifierApiProviders()` 通过 `satisfies Record<KnownClassifierApi, ProviderClassifier>` 确保全部 5 个均在全局 registry 懒注册 [E: packages/ai/src/providers/classifiers/register-builtins.ts:10] [E: packages/ai/src/providers/classifiers/register-builtins.ts:16] [E: packages/ai/src/providers/classifiers/register-builtins.ts:18]。
 
-本节点覆盖分类器类型、`Models.classify()` 鉴权包装、System One 共享协议、Cloudflare Clef 信封，以及 `llama-cpp-classify` 的标签读出。逐 provider 的 `CLASSIFIER_MODELS` bucket 结构归 [subsys.ai.model-discovery](model-discovery.md) 与 [ref.ai.model-catalog](../../reference/model-catalog.md)；chat stream 分派归 [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md)；图像生成归 [subsys.ai.image-generation](image-generation.md)；llama.cpp 产品面（`/llama`、动态 provider）归 [surface.providers.llama-cpp](../../surface/providers/llama-cpp.md)。
+`ProviderClassifier` 的唯一方法是 `classify(model, context, options?) => Promise<ClassifierResult>` [E: packages/ai/src/types.ts:367] [E: packages/ai/src/types.ts:368]。`ClassifierOptions` 支持 `temperature` 与 `sessionId` [E: packages/ai/src/types.ts:375] [E: packages/ai/src/types.ts:381] [E: packages/ai/src/types.ts:383]。
 
 ## 关键文件
 
-- `packages/ai/src/types.ts`: `KnownClassifierApi`、`ClassifierContext` / `ClassifierQuestion` / `ClassifierResult`、`ClassifierModel` [E: packages/ai/src/types.ts:35] [E: packages/ai/src/types.ts:655] [E: packages/ai/src/types.ts:1157]。
-- `packages/ai/src/models.ts`: `Provider.classify`、`Models.classify()`、`createProvider({ classifiers })` [E: packages/ai/src/models.ts:233] [E: packages/ai/src/models.ts:353] [E: packages/ai/src/models.ts:971] [E: packages/ai/src/models.ts:1028]。
-- `packages/ai/src/api/system-one-shared.ts`: `classifySystemOne()`、`bool`↔`noul` 翻译、答案解析 [E: packages/ai/src/api/system-one-shared.ts:148] [E: packages/ai/src/api/system-one-shared.ts:175]。
-- `packages/ai/src/api/typesafe-system-one.ts`: TypeSafe / OpenRouter / OpenCode / Vercel 共用的 System One transport [E: packages/ai/src/api/typesafe-system-one.ts:8] [E: packages/ai/src/api/typesafe-system-one.ts:20]。
-- `packages/ai/src/api/cloudflare-workers-ai-system-one.ts`: Workers AI REST envelope，同时解析 Jev run record 与 Clef 直出 [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:26] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:36] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:46]。
-- `packages/ai/src/api/llama-cpp-classify.ts`: llama-server `/tokenize` + `/apply-template` + `/completion` 标签读出 [E: packages/ai/src/api/llama-cpp-classify.ts:425] [E: packages/ai/src/api/llama-cpp-classify.ts:436]。
-- `packages/ai/src/providers/typesafe.ts`: `typesafeProvider()` 只挂 classifier models 与 `typesafe-system-one` [E: packages/ai/src/providers/typesafe.ts:6] [E: packages/ai/src/providers/typesafe.ts:13] [E: packages/ai/src/providers/typesafe.ts:15]。
+- `packages/ai/src/types.ts`: `KnownClassifierApi`、`ClassifierContext`（含 `images`）、`ClassifierResult`（含 `responseId` / `usage`）、`ClassifierModel` [E: packages/ai/src/types.ts:86] [E: packages/ai/src/types.ts:734] [E: packages/ai/src/types.ts:740] [E: packages/ai/src/types.ts:765] [E: packages/ai/src/types.ts:776] [E: packages/ai/src/types.ts:946]。
+- `packages/ai/src/models.ts`: `Models.classify()`（含 `assertClassifierInputSupported`）与 `createProvider({ classifiers })` [E: packages/ai/src/models.ts:394] [E: packages/ai/src/models.ts:1077] [E: packages/ai/src/models.ts:1083] [E: packages/ai/src/models.ts:1084] [E: packages/ai/src/models.ts:1306]。
+- `packages/ai/src/api/classifier-shared.ts`: `postClassifierRequest()`（复用 `postJsonRequest`）、`parseClassifierUsage()`（拆出 `cached_tokens` 与 `cache_write_tokens`）[E: packages/ai/src/api/classifier-shared.ts:22] [E: packages/ai/src/api/classifier-shared.ts:43] [E: packages/ai/src/api/classifier-shared.ts:48]。
+- `packages/ai/src/api/system-one-shared.ts`: `classifySystemOne()`、`bool`↔`noul` 映射、三种图像编码（`assets` / `images` / `state-image-urls`）、`responseId` 提取与 OpenRouter 真实账单计费 [E: packages/ai/src/api/system-one-shared.ts:53] [E: packages/ai/src/api/system-one-shared.ts:179] [E: packages/ai/src/api/system-one-shared.ts:192] [E: packages/ai/src/api/system-one-shared.ts:230] [E: packages/ai/src/api/system-one-shared.ts:235]。
+- `packages/ai/src/api/typesafe-system-one.ts`: TypeSafe / OpenRouter / OpenCode Zen & Go / Baseten / Vercel AI Gateway / GitHub Copilot / llama.cpp 原生 decision 共用的 System One transport [E: packages/ai/src/api/typesafe-system-one.ts:16] [E: packages/ai/src/api/typesafe-system-one.ts:23]。
+- `packages/ai/src/api/cloudflare-workers-ai-system-one.ts`: Workers AI REST envelope，同时解析 Jev run record 与 Clef 直出 [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:31] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:45] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:46]。
+- `packages/ai/src/api/openai-decisions.ts`: `POST /v1/decisions` 实现（`bool`→`predicate`、`input_image`、最多 128 图、HTTP 504 不重试）[E: packages/ai/src/api/openai-decisions.ts:33] [E: packages/ai/src/api/openai-decisions.ts:151] [E: packages/ai/src/api/openai-decisions.ts:162] [E: packages/ai/src/api/openai-decisions.ts:175]。
+- `packages/ai/src/api/pi-decision.ts`: Pi 自有 `POST <baseUrl>/decision` 协议（Radius 使用），严格校验概率/置信度范围 `[0, 1]` 与 score 范围 [E: packages/ai/src/api/pi-decision.ts:47] [E: packages/ai/src/api/pi-decision.ts:111] [E: packages/ai/src/api/pi-decision.ts:127] [E: packages/ai/src/api/pi-decision.ts:139]。
+- `packages/ai/src/api/llama-cpp-classify.ts`: llama-server `/tokenize` + `/apply-template` + `/completion` next-token 标签概率读出（不支持图像输入）[E: packages/ai/src/api/llama-cpp-classify.ts:427] [E: packages/ai/src/api/llama-cpp-classify.ts:439]。
 
 ## 数据模型
 
-`ClassifierContext` 有 JSON `state` 和 `questions: Record<string, ClassifierQuestion>` [E: packages/ai/src/types.ts:655] [E: packages/ai/src/types.ts:656] [E: packages/ai/src/types.ts:657]。三种公开问题：
+`ClassifierContext` 包含 `state: JsonObject`、可选 `images?: ImageContent[]`（仅 `model.input` 含 `"image"` 的模型接受）与 `questions: Record<string, ClassifierQuestion>` [E: packages/ai/src/types.ts:734] [E: packages/ai/src/types.ts:735] [E: packages/ai/src/types.ts:740] [E: packages/ai/src/types.ts:741]。三种问题为 `choice`、`score`、`bool` [E: packages/ai/src/types.ts:714] [E: packages/ai/src/types.ts:720] [E: packages/ai/src/types.ts:726] [E: packages/ai/src/types.ts:732]。
 
-| type | 字段 | 源 |
-| --- | --- | --- |
-| `choice` | `instructions`、`criteria: Record<string, string>` | [E: packages/ai/src/types.ts:635] [E: packages/ai/src/types.ts:636] [E: packages/ai/src/types.ts:637] [E: packages/ai/src/types.ts:638] |
-| `score` | `instructions`、`criteria: string[]` | [E: packages/ai/src/types.ts:641] [E: packages/ai/src/types.ts:642] [E: packages/ai/src/types.ts:643] [E: packages/ai/src/types.ts:644] |
-| `bool` | `instructions`、`criteria: { true, false }` | [E: packages/ai/src/types.ts:647] [E: packages/ai/src/types.ts:648] [E: packages/ai/src/types.ts:649] [E: packages/ai/src/types.ts:650] |
-
-对应答案：`choice` 带 `choice` / `probabilities` / `confidence`；`score` 带 `score` / `confidence`；`bool` 只带 `probability` [E: packages/ai/src/types.ts:660] [E: packages/ai/src/types.ts:667] [E: packages/ai/src/types.ts:673]。`ClassifierResult.stopReason` 是 `"stop" | "error" | "aborted"` [E: packages/ai/src/types.ts:679] [E: packages/ai/src/types.ts:681]。服务报告 token 时结果可带 `usage`（按 catalog 计价）[E: packages/ai/src/types.ts:687]。
-
-`SystemOneTransport` 把服务差异收成 `api`、`label`、`url(model)`、`payload(model, request)`、`output(body)` [E: packages/ai/src/api/system-one-shared.ts:23] [E: packages/ai/src/api/system-one-shared.ts:25] [E: packages/ai/src/api/system-one-shared.ts:29] [E: packages/ai/src/api/system-one-shared.ts:31] [E: packages/ai/src/api/system-one-shared.ts:33]。`SystemOneWireRequest` 是 `{ state, questions }`，不含服务信封 [E: packages/ai/src/api/system-one-shared.ts:17] [E: packages/ai/src/api/system-one-shared.ts:18] [E: packages/ai/src/api/system-one-shared.ts:19]。
+`ClassifierResult` 除 `answers`、`stopReason`（`"stop" | "error" | "aborted"`）、`errorMessage`、`timestamp` 外，还包含可选 `usage`（OpenRouter 报告真实费用时会设置 `cost.totalFromProvider = true`）与可选 `responseId`（如 OpenRouter 生成 ID 或 `pi-decision` 返回的 ID）[E: packages/ai/src/types.ts:765] [E: packages/ai/src/types.ts:774] [E: packages/ai/src/types.ts:776] [E: packages/ai/src/api/system-one-shared.ts:230] [E: packages/ai/src/api/system-one-shared.ts:235] [E: packages/ai/src/api/pi-decision.ts:139] [E: packages/ai/src/utils/openrouter-cost.ts:35]。
 
 ## 控制流
 
-1. `Models.classify@packages/ai/src/models.ts:966` 先 `assertClassifierModel(model)`。chat 模型被当成 classifier 传入时不会 throw 给 caller，而是进 catch 变成 `stopReason: "error"` 的 `ClassifierResult`，errorMessage 含 `"is not a classifier model"` [E: packages/ai/src/models.ts:977] [E: packages/ai/src/models.ts:984] [E: packages/ai/src/utils/model-operations.ts:38] [E: packages/ai/src/utils/model-operations.ts:40] [E: packages/ai/test/classifier-models.test.ts:109] [E: packages/ai/test/classifier-models.test.ts:110] [E: packages/ai/test/classifier-models.test.ts:111]。
-2. 随后 `requireProvider(model)` 用 `model.provider` 取 owning provider；没有 `provider.classify` 时抛 `ModelsError("provider", ... does not support classification)`，同样被编码成 error result [E: packages/ai/src/models.ts:829] [E: packages/ai/src/models.ts:978] [E: packages/ai/src/models.ts:979] [E: packages/ai/src/models.ts:980]。
-3. `applyAuth` 解析 credential：显式 `options.apiKey` 优先于 resolved auth；headers / env 按 key 合并，caller 覆盖同名 key；若 auth 带 `baseUrl` 则复制 request model 覆盖 `baseUrl` [E: packages/ai/src/models.ts:864] [E: packages/ai/src/models.ts:865] [E: packages/ai/src/models.ts:867] [E: packages/ai/src/models.ts:868]。未配置 auth 抛 `ModelsError("auth", Provider is not configured: ...)` [E: packages/ai/src/models.ts:858] [E: packages/ai/src/models.ts:859]。
-4. `createProvider()` 在 `classifiers` map 非空时给 provider 挂 `classify`：按 `model.api` 取 implementation，缺失时返回 `classifierErrorResult` 而不是 reject [E: packages/ai/src/models.ts:1166] [E: packages/ai/src/models.ts:1167] [E: packages/ai/src/models.ts:1168] [E: packages/ai/src/models.ts:1175]。
-5. System One 路径：`classifySystemOne@packages/ai/src/api/system-one-shared.ts:175` 校验 `model.api === transport.api` 且 `options.apiKey` 存在，否则进入 catch 写成 error/aborted result [E: packages/ai/src/api/system-one-shared.ts:191] [E: packages/ai/src/api/system-one-shared.ts:192] [E: packages/ai/src/api/system-one-shared.ts:232] [E: packages/ai/src/api/system-one-shared.ts:233]。
-6. System One 请求体先走 `wireRequest(context)`：每个 `question.type === "bool"` 被改写成 `{ ...question, type: "noul" }`，`choice` / `score` 原样保留 [E: packages/ai/src/api/system-one-shared.ts:148] [E: packages/ai/src/api/system-one-shared.ts:154]。HTTP 是 `POST` + `Authorization: Bearer` + `content-type: application/json` [E: packages/ai/src/api/system-one-shared.ts:167] [E: packages/ai/src/api/system-one-shared.ts:206] [E: packages/ai/src/api/system-one-shared.ts:207]。
-7. 成功后 `parseAnswers` 按问题 id 对齐。`bool` 问题要求 wire `answer.type === "noul"`，再写成 public `{ type: "bool", probability: answer.noul }` [E: packages/ai/src/api/system-one-shared.ts:110] [E: packages/ai/src/api/system-one-shared.ts:114] [E: packages/ai/src/api/system-one-shared.ts:115]。`choice` / `score` 分别要求同名 type [E: packages/ai/src/api/system-one-shared.ts:86] [E: packages/ai/src/api/system-one-shared.ts:87] [E: packages/ai/src/api/system-one-shared.ts:99] [E: packages/ai/src/api/system-one-shared.ts:100]。
-8. 默认 `maxRetries` 是 2（与 chat SDK 常见默认一致，但走 `retryProviderRequest` 而不是 OpenAI SDK）[E: packages/ai/src/api/system-one-shared.ts:220]。fetch 默认 `globalThis.fetch`，可被 `options.fetch` 替换 [E: packages/ai/src/api/system-one-shared.ts:197]。
-9. llama.cpp 路径不经过 `classifySystemOne`：`classify@packages/ai/src/api/llama-cpp-classify.ts:425` 要求 `model.api === "llama-cpp-classify"`，温度必须为正有限数，然后逐题读 next-token 标签概率 [E: packages/ai/src/api/llama-cpp-classify.ts:436] [E: packages/ai/src/api/llama-cpp-classify.ts:437] [E: packages/ai/src/api/llama-cpp-classify.ts:442] [E: packages/ai/src/api/llama-cpp-classify.ts:447]。
+1. `Models.classify()` 先执行 `assertClassifierModel(model)` 与 `assertClassifierInputSupported(model, context)`；若传入非 classifier 模型或向不支持 `"image"` 的模型传入 `images`，均被捕获并返回 `stopReason: "error"` 的 `ClassifierResult`（never reject）[E: packages/ai/src/models.ts:1077] [E: packages/ai/src/models.ts:1083] [E: packages/ai/src/models.ts:1084] [E: packages/ai/src/models.ts:1092] [E: packages/ai/src/utils/model-operations.ts:39] [E: packages/ai/src/utils/model-operations.ts:46] [E: packages/ai/test/classifier-models.test.ts:197] [E: packages/ai/test/classifier-models.test.ts:253]。
+2. `requireProvider(model)` 查找拥有方并验证 `provider.classify` 存在，`applyAuth()` 合并鉴权与 `baseUrl` [E: packages/ai/src/models.ts:1085] [E: packages/ai/src/models.ts:1089]。
+3. `createProvider()` 若 `classifiers` map 非空则挂 `provider.classify`，按 `model.api` 派发，缺失实现返回 `classifierErrorResult` [E: packages/ai/src/models.ts:1306] [E: packages/ai/src/models.ts:1307] [E: packages/ai/src/models.ts:1309]。
+4. System One、`openai-decisions` 与 `pi-decision` 均经 `postClassifierRequest()` → `postJsonRequest()` 发送带 bearer auth、`onPayload`、`onResponse`、`timeoutMs` 与 `retryProviderRequest` 的 JSON POST [E: packages/ai/src/api/classifier-shared.ts:22] [E: packages/ai/src/api/json-request.ts:44] [E: packages/ai/src/api/json-request.ts:75]。
+5. `llama-cpp-classify` 不走 `postClassifierRequest()`：直接调用 llama-server 根路径的 `/tokenize`、`/apply-template`（`enable_thinking: false`）与 `/completion`（`n_predict: 1`、`post_sampling_probs: false`、`cache_prompt: true`），并仅在 `/completion` 触发 `onPayload` / `onResponse` [E: packages/ai/src/api/llama-cpp-classify.ts:96] [E: packages/ai/src/api/llama-cpp-classify.ts:231] [E: packages/ai/src/api/llama-cpp-classify.ts:290] [E: packages/ai/src/api/llama-cpp-classify.ts:349] [E: packages/ai/src/api/llama-cpp-classify.ts:373] [E: packages/ai/src/api/llama-cpp-classify.ts:375]。
 
-同一 provider+id 的 chat 行与 classifier 行是分开的 catalog 条目：`getModel("test", "shared")` 只返回 chat，`getModelOfType("classifier", "test", "shared")` 返回 classifier [E: packages/ai/test/classifier-models.test.ts:82] [E: packages/ai/test/classifier-models.test.ts:83] [E: packages/ai/test/classifier-models.test.ts:84] [E: packages/ai/src/models.ts:477] [E: packages/ai/src/models.ts:481]。
+## 协议与 provider 绑定全览
 
-## TypeSafe 原生 Jev
+### `typesafe-system-one` 家族
 
-`typesafeProvider()` 的 id 是 `"typesafe"`，显示名 `"TypeSafe"`，auth 走 `TYPESAFE_API_KEY` [E: packages/ai/src/providers/typesafe.ts:8] [E: packages/ai/src/providers/typesafe.ts:9] [E: packages/ai/src/providers/typesafe.ts:11]。`models` 只取 `Object.values(TYPESAFE_CLASSIFIER_MODELS)`，`classifiers` 只注册 `"typesafe-system-one": typesafeSystemOneApi()` [E: packages/ai/src/providers/typesafe.ts:13] [E: packages/ai/src/providers/typesafe.ts:15]。它没有 chat `api` map。
+`SystemOneCompat.imageInput` 支持三种 wire 形态，均集中处理于 `addImages()` [E: packages/ai/src/api/system-one-shared.ts:131] [E: packages/ai/src/api/system-one-shared.ts:146] [E: packages/ai/src/api/system-one-shared.ts:155] [E: packages/ai/src/api/system-one-shared.ts:166]：
 
-生成器从 `https://models.dev/models.json?type=decision` 读 `typesafe/jev-latest`，写入 `id: "jev-latest"`、`api: "typesafe-system-one"`、`provider: "typesafe"`、`baseUrl: "https://api.typesafe.ai/v1/"`、cost 全 0、`contextWindow` 默认 64000 [E: packages/ai/scripts/generate-models.ts:2688] [E: packages/ai/scripts/generate-models.ts:2691] [E: packages/ai/scripts/generate-models.ts:2698] [E: packages/ai/scripts/generate-models.ts:2700] [E: packages/ai/scripts/generate-models.ts:2701] [E: packages/ai/scripts/generate-models.ts:2702] [E: packages/ai/scripts/generate-models.ts:2706] [E: packages/ai/scripts/generate-models.ts:2707]。
+- `assets`: TypeSafe 的 `assets` 映射（仅 PNG/JPEG），并把 `<image-n>` 名称前置到 `state` 数组；TypeSafe 直连默认需发送 `TypeSafe-Danger-Zone-Images: true` 请求头 [E: packages/ai/src/api/system-one-shared.ts:59] [E: packages/ai/src/api/typesafe-system-one.ts:22] [E: packages/ai/catalog/providers/typesafe.ts:28]。
+- `state-image-urls`: 在 `state` 前置 `{ type: "image_url", image_url: { url } }` 数据 URL（OpenRouter 会静默丢弃 `assets`，必须用此形式）[E: packages/ai/src/api/system-one-shared.ts:155] [E: packages/ai/catalog/sources/openrouter.ts:129]。
+- `images`: Clef 扩展字段 `images: string[]`（PNG/JPEG/WebP 数据 URL，受 `inputLimits.images.maxPerRequest` 限制）[E: packages/ai/src/api/system-one-shared.ts:142] [E: packages/ai/src/api/system-one-shared.ts:146]。
 
-单测断言 `getBuiltinClassifierModel("typesafe", "jev-latest")` 的 `type` / `api` / `provider` / `contextWindow: 64000`；`getBuiltinClassifierModels("typesafe")` 与 `getAllBuiltinModels("typesafe")` 都等于这一条；`builtinModels().getModel("typesafe", "jev-latest")` 是 `undefined` [E: packages/ai/test/classifier-models.test.ts:115] [E: packages/ai/test/classifier-models.test.ts:116] [E: packages/ai/test/classifier-models.test.ts:122] [E: packages/ai/test/classifier-models.test.ts:123] [E: packages/ai/test/classifier-models.test.ts:126]。
+共享 `typesafe-system-one` 的 provider：
 
-TypeSafe transport 的 URL 是 `new URL("systemone", `${baseUrl}/`)`，因此 `https://api.typesafe.ai/v1/` 变成 `https://api.typesafe.ai/v1/systemone`；payload 是 `{ model: model.id, ...request }`，答案取响应顶层（`output` 直接返回 body）[E: packages/ai/src/api/typesafe-system-one.ts:9] [E: packages/ai/src/api/typesafe-system-one.ts:11] [E: packages/ai/src/api/typesafe-system-one.ts:12] [E: packages/ai/src/api/typesafe-system-one.ts:13]。
+- **TypeSafe**: `typesafeProvider()` 仅挂 `TYPESAFE_CLASSIFIER_MODELS`（`jev-latest`，`input: ["text", "image"]`，`assets` + opt-in header）[E: packages/ai/src/providers/typesafe.ts:6] [E: packages/ai/src/providers/typesafe.ts:13] [E: packages/ai/catalog/providers/typesafe.ts:15] [E: packages/ai/catalog/providers/typesafe.ts:23]。
+- **OpenRouter**: `OPENROUTER_CLASSIFIER_MODELS`（`?output_modalities=decisions`），显式 `imageInput: "state-image-urls"`，保留 `responseId` 与 OpenRouter 报告费用 [E: packages/ai/src/providers/openrouter.ts:41] [E: packages/ai/catalog/sources/openrouter.ts:129] [E: packages/ai/test/classifier-models.test.ts:457]。
+- **OpenCode Zen / OpenCode Go**: 均通过 `opencodeClassifiers()` 从 models.dev `systemone` 生成，分别打向 `https://opencode.ai/inference/systemone/v1/systemone`（如 `jev-1.13`）与 `https://opencode.ai/inference/go/systemone/v1/systemone`（如 `jev-1.14`），采用 `state-image-urls` [E: packages/ai/src/providers/opencode.ts:26] [E: packages/ai/src/providers/opencode-go.ts:26] [E: packages/ai/catalog/providers/opencode.ts:162] [E: packages/ai/catalog/providers/opencode.ts:165] [E: packages/ai/test/classifier-models.test.ts:218] [E: packages/ai/test/classifier-models.test.ts:219]。
+- **Baseten**: `basetenProvider()` 现挂载 `BASETEN_CLASSIFIER_MODELS` 至 `/v1/systemone`，采用 `state-image-urls` [E: packages/ai/src/providers/baseten.ts:13] [E: packages/ai/src/providers/baseten.ts:16] [E: packages/ai/catalog/providers/baseten.ts:89] [E: packages/ai/catalog/providers/baseten.ts:91]。
+- **Vercel AI Gateway**: `type === "evaluation"` 条目指向 `https://ai-gateway.vercel.sh/typesafe/v1/systemone` [E: packages/ai/src/providers/vercel-ai-gateway.ts:13] [E: packages/ai/catalog/sources/vercel-ai-gateway.ts:102] [E: packages/ai/test/classifier-models.test.ts:217]。
+- **GitHub Copilot**: 硬编码 `microsoft-decision-1`（`typesafe-system-one`，`contextWindow: 32768`），通过 `copilotV1()` 补齐账号 `baseUrl` 的 `/v1` 前缀，并由 `filterAllModels` 按 `availableClassifierModelIds` 过滤 [E: packages/ai/src/providers/github-copilot.ts:20] [E: packages/ai/src/providers/github-copilot.ts:57] [E: packages/ai/src/providers/github-copilot.ts:71] [E: packages/ai/catalog/providers/github-copilot.ts:83] [E: packages/ai/test/classifier-models.test.ts:346]。
+- **llama.cpp 原生 decision 模型**: `coding-agent` 扩展 `createLlamaProvider()` 对 `isDecisionModel()` 命中的模型合成 `api: "typesafe-system-one"`、`baseUrl: llamaInferenceUrl(serverUrl)`（`/v1/systemone`），若支持图像则设 `imageInput: "images"` 与 `sendImageOptInHeader: false`；非 decision 的普通 chat 模型回退 `api: "llama-cpp-classify"` [E: packages/coding-agent/src/extensions/llama/provider.ts:138] [E: packages/coding-agent/src/extensions/llama/provider.ts:140] [E: packages/coding-agent/src/extensions/llama/provider.ts:146]。
 
-## 继承 TypeSafe 协议的 Jev（OpenRouter / OpenCode / Vercel）
+### `cloudflare-workers-ai-system-one`
 
-这三个 builtin 都注册 `classifiers: { "typesafe-system-one": typesafeSystemOneApi() }`，差异只在 `baseUrl` 与 credential，**不**新增 `KnownClassifierApi` [E: packages/ai/src/providers/openrouter.ts:34] [E: packages/ai/src/providers/opencode.ts:26] [E: packages/ai/src/providers/vercel-ai-gateway.ts:16] [I]。
+`cloudflareWorkersAIProvider()` 经 `cloudflareClassifier()` 替换 `{CLOUDFLARE_ACCOUNT_ID}` 后打向 `POST .../ai/run`（`{ model, input }`）[E: packages/ai/src/providers/cloudflare-workers-ai.ts:22] [E: packages/ai/src/providers/cloudflare-stream.ts:31] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:38] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:39]。
 
-`openrouterProvider()` 把 `OPENROUTER_CLASSIFIER_MODELS` 和 chat / image catalog 一起放进同一个 `models` 数组 [E: packages/ai/src/providers/openrouter.ts:23] [E: packages/ai/src/providers/openrouter.ts:26]。生成器另拉 `?output_modalities=decisions`；`architecture.output_modalities` 含 `"decisions"` 的条目成为 `type: "classifier"`、`api: "typesafe-system-one"`、`provider: "openrouter"`、`baseUrl: "https://openrouter.ai/api/v1"` 的行，因此打到 `https://openrouter.ai/api/v1/systemone` [E: packages/ai/scripts/generate-models.ts:1324] [E: packages/ai/scripts/openrouter-catalog.ts:114] [E: packages/ai/scripts/openrouter-catalog.ts:117] [E: packages/ai/scripts/openrouter-catalog.ts:120] [E: packages/ai/scripts/openrouter-catalog.ts:122] [E: packages/ai/src/api/typesafe-system-one.ts:11]。credential 与 OpenRouter chat / image 共用 `OPENROUTER_API_KEY` 和 lazy OAuth [E: packages/ai/src/providers/openrouter.ts:16] [E: packages/ai/src/providers/openrouter.ts:17]。
+- Clef 系列由 `modelsDevClassifiers()`（`protocol: "workers-ai-run"`）生成，`compat: { imageInput: "images" }`，并按表限定单次最多图片数：`@cf/cloudflare/clef-2`（32）、`@cf/cloudflare/clef`（4）、`@cf/cloudflare/clef-flash`（4）、`@cf/cloudflare/clef-omni`（4，`contextWindow: 64000`）[E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:34] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:35] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:36] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:37] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:43] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:52] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:192]。响应直出 `{ result: { model, answers, usage } }`（判定 `"answers" in result`）[E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:45]。
+- Jev 硬编码 `typesafe/jev` 与 `typesafe/jev-1.14.0`（`input: ["text", "image"]`、`cost.input: 0.042`、`compat: { imageInput: "assets" }`），响应带第三方 run record `{ state: "Completed", result }` [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:17] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:24] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:26] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:46]。
 
-`opencodeProvider()` 把硬编码 `OPENCODE_CLASSIFIER_MODELS` 与 chat 拼进 `models`。生成器钉 `jev-1.13` 与 `jev-1.13-free`（`provider: "opencode"`、`baseUrl: "https://opencode.ai/zen/v1"`、`contextWindow: 32000`）[E: packages/ai/src/providers/opencode.ts:18] [E: packages/ai/scripts/generate-models.ts:2723] [E: packages/ai/scripts/generate-models.ts:2726] [E: packages/ai/scripts/generate-models.ts:2729] [E: packages/ai/scripts/generate-models.ts:2730] [E: packages/ai/scripts/generate-models.ts:2737] [E: packages/ai/scripts/generate-models.ts:2740]。URL 变成 `https://opencode.ai/zen/v1/systemone` [E: packages/ai/test/classifier-models.test.ts:132]。
+### `openai-decisions`
 
-`vercelAIGatewayProvider()` 把 AI Gateway `type === "evaluation"` 的条目写成 `typesafe-system-one`，`baseUrl` 是 `https://ai-gateway.vercel.sh/typesafe/v1`，因此打到 `https://ai-gateway.vercel.sh/typesafe/v1/systemone` [E: packages/ai/src/providers/vercel-ai-gateway.ts:13] [E: packages/ai/scripts/generate-models.ts:229] [E: packages/ai/scripts/generate-models.ts:1380] [E: packages/ai/scripts/generate-models.ts:1385] [E: packages/ai/scripts/generate-models.ts:1387] [E: packages/ai/test/classifier-models.test.ts:131]。单测对这三条路由断言 `getModel(provider, id)` 为 `undefined`，且 `bool` 经 `noul` 映回 [E: packages/ai/test/classifier-models.test.ts:139] [E: packages/ai/test/classifier-models.test.ts:162]。
+`POST <baseUrl>/decisions`（`{ model, input, questions }`），把 `bool` 译为 `predicate`（并将 `criteria.true` / `false` 附加到 `instructions`），`choice` 映射为 `{ value, description? }`，`score` 映射为 `{ label }[]` [E: packages/ai/src/api/openai-decisions.ts:44] [E: packages/ai/src/api/openai-decisions.ts:51] [E: packages/ai/src/api/openai-decisions.ts:62] [E: packages/ai/src/api/openai-decisions.ts:70] [E: packages/ai/src/api/openai-decisions.ts:175]。无图像时 `input` 为 JSON 字符串；有图像（上限 128 张）时包装为单条 `user` 消息（`input_text` + `input_image` data URL）[E: packages/ai/src/api/openai-decisions.ts:33] [E: packages/ai/src/api/openai-decisions.ts:75] [E: packages/ai/src/api/openai-decisions.ts:80]。
 
-OpenRouter 逐 id 清单在 gitignored JSON，本节点不枚举 [I]。
+HTTP `504` 列入 `NO_RETRY_STATUSES`（约 600K+ token 超大输入会触发 Cloudflare 5 秒网关超时，重试无益）；解析 answers 前先记录 `usage`，避免拒绝或异常响应漏计费 [E: packages/ai/src/api/openai-decisions.ts:151] [E: packages/ai/src/api/openai-decisions.ts:187] [E: packages/ai/src/api/openai-decisions.ts:188]。
 
-## Cloudflare Workers AI Jev 与 Clef
+绑定 provider：
 
-Workers AI 没有未认证 catalog，models.dev 也不列其 System One 模型；生成器硬编码三条 `api: "cloudflare-workers-ai-system-one"`、`provider: "cloudflare-workers-ai"` 的行，并入 `CLASSIFIER_MODELS` [E: packages/ai/scripts/generate-models.ts:2748] [E: packages/ai/scripts/generate-models.ts:3509] [E: packages/ai/scripts/generate-models.ts:3514]：
+- **OpenAI**: `gpt-6-luna`（`contextWindow: 922000`、`input: ["text", "image"]`）；`openaiProvider().filterAllModels` 在 `oauth` 凭据下过滤全部 classifier，因为 ChatGPT 订阅 token 被 `/v1/decisions` 拒绝 [E: packages/ai/catalog/providers/openai.ts:66] [E: packages/ai/src/providers/openai.ts:28] [E: packages/ai/src/providers/openai.ts:32] [E: packages/ai/test/classifier-models.test.ts:291]。
+- **GitHub Copilot**: `gpt-6-luna-decisions`（`contextWindow: 872000`、`input: ["text", "image"]`，经 `copilotV1()` 指向账号 `/v1/decisions`）[E: packages/ai/catalog/providers/github-copilot.ts:99] [E: packages/ai/src/providers/github-copilot.ts:70] [E: packages/ai/test/classifier-models.test.ts:377] [E: packages/ai/test/classifier-models.test.ts:390]。
 
-| id | name | cost.input | contextWindow |
-| --- | --- | ---: | ---: |
-| `@cf/cloudflare/clef` | Clef | 0.24 | 65536 [E: packages/ai/scripts/generate-models.ts:2755] [E: packages/ai/scripts/generate-models.ts:2756] [E: packages/ai/scripts/generate-models.ts:2761] [E: packages/ai/scripts/generate-models.ts:2762] |
-| `@cf/cloudflare/clef-flash` | Clef Flash | 0.09 | 65536 [E: packages/ai/scripts/generate-models.ts:2765] [E: packages/ai/scripts/generate-models.ts:2766] [E: packages/ai/scripts/generate-models.ts:2771] [E: packages/ai/scripts/generate-models.ts:2772] |
-| `typesafe/jev` | Jev | 0 | 32000 [E: packages/ai/scripts/generate-models.ts:2776] [E: packages/ai/scripts/generate-models.ts:2777] [E: packages/ai/scripts/generate-models.ts:2782] [E: packages/ai/scripts/generate-models.ts:2784] |
+### `pi-decision`
 
-Clef / Clef Flash / Jev 三条硬编码行都广告 `input: ["text"]` [E: packages/ai/scripts/generate-models.ts:2760] [E: packages/ai/scripts/generate-models.ts:2771] [E: packages/ai/scripts/generate-models.ts:2782]。`baseUrl` 是 `CLOUDFLARE_WORKERS_AI_REST_BASE_URL` = `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai` [E: packages/ai/scripts/generate-models.ts:2759] [E: packages/ai/src/api/cloudflare.ts:6] [E: packages/ai/src/api/cloudflare.ts:7]。
+Pi 自有决策协议，由 `radiusProvider()`（`classifierApis: ["pi-decision"]`）使用：向 `POST <baseUrl>/decision` 发送 `{ model, context: { state, images?, questions }, options?: { sessionId } }`，返回 `{ answers, usage?, responseId? }` [E: packages/ai/src/api/pi-decision.ts:127] [E: packages/ai/src/api/pi-decision.ts:128] [E: packages/ai/src/api/pi-decision.ts:135] [E: packages/ai/src/providers/radius.ts:104]。usage 通过 `parsePiUsage()` 解析（信任后端传入的 `cost.total` 及 `totalFromProvider`，否则回退目录计价）；答案校验会强制 `choice` 属于 `criteria` 键、概率与置信度在 `[0, 1]`、score 在 `[0, maxScore]` [E: packages/ai/src/api/json-request.ts:100] [E: packages/ai/src/api/json-request.ts:135] [E: packages/ai/src/api/pi-decision.ts:47] [E: packages/ai/src/api/pi-decision.ts:60] [E: packages/ai/src/api/pi-decision.ts:87]。
 
-`cloudflareWorkersAIProvider()` 把 chat models 与 `CLOUDFLARE_WORKERS_AI_CLASSIFIER_MODELS` 拼进 `models`，chat 走 `openai-completions`，classifiers 走 `"cloudflare-workers-ai-system-one": cloudflareClassifier(cloudflareWorkersAISystemOneApi())` [E: packages/ai/src/providers/cloudflare-workers-ai.ts:16] [E: packages/ai/src/providers/cloudflare-workers-ai.ts:18] [E: packages/ai/src/providers/cloudflare-workers-ai.ts:20] [E: packages/ai/src/providers/cloudflare-workers-ai.ts:22]。`cloudflareClassifier` 在 classify 前用 env 替换 `{CLOUDFLARE_ACCOUNT_ID}` / `{CLOUDFLARE_GATEWAY_ID}` [E: packages/ai/src/providers/cloudflare-stream.ts:11] [E: packages/ai/src/providers/cloudflare-stream.ts:12] [E: packages/ai/src/providers/cloudflare-stream.ts:31] [E: packages/ai/src/providers/cloudflare-stream.ts:33] [E: packages/ai/src/providers/cloudflare-stream.ts:34]。
+### `llama-cpp-classify`
 
-Workers AI transport：URL 是 `new URL("run", `${baseUrl}/`)`（即 `.../ai/run`）；payload 是 `{ model: model.id, input: request }` [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:29] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:30]。`output()` 先看 Cloudflare 信封：`success === false` 拼 errors；若 `result` 自身带 `answers`（Clef 直出 `{ model, answers, usage }`）就返回 `result`；否则要求第三方 run record `state === "Completed"`，答案取 `result.result` [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:33] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:36] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:37] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:41]。`bool`→`noul` 翻译与 TypeSafe 共用 `classifySystemOne` [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:46] [E: packages/ai/src/api/system-one-shared.ts:154]。
+针对不支持原生 System One 的 llama.cpp chat 模型：逐题将 `state` + 全部问题概览 + 再次 `state`（prompt repetition 共享前缀缓存）+ 单 token 标签（choice `A–Z a–z 0–9` 2–62 项、score `0–9` 2–10 级、bool `Yes`/`No`）渲染为 prompt，读 `/completion` pre-sampling `top_logprobs`（深度按 `max(256, 16 * labels)` → `4096` → `32768` 递增），经 `temperature` 缩放后 softmax 算出概率与 TypeSafe 风格置信度 `(n * peak - 1) / (n - 1)` [E: packages/ai/src/api/llama-cpp-classify.ts:40] [E: packages/ai/src/api/llama-cpp-classify.ts:45] [E: packages/ai/src/api/llama-cpp-classify.ts:48] [E: packages/ai/src/api/llama-cpp-classify.ts:171] [E: packages/ai/src/api/llama-cpp-classify.ts:181] [E: packages/ai/src/api/llama-cpp-classify.ts:190] [E: packages/ai/src/api/llama-cpp-classify.ts:407]。传入 `images` 直接返回 error result [E: packages/ai/src/api/llama-cpp-classify.ts:439]。
 
-单测：Jev 走 `{ result: { state, result: jevOutput } }`；Clef / Clef Flash 走 `{ result: clefOutput, success: true }`，并按 `cost.input` 核 usage 计价 [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:82] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:106] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:107] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:108] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:121] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:131]。
+## Gotcha
 
-## llama-cpp-classify
-
-`llama-cpp-classify` 是第三个 `KnownClassifierApi`。实现不调用 System One：模型不生成答案，每题变成一个 chat prompt，在单 token 标签上读 next-token log-prob，再 softmax [E: packages/ai/src/types.ts:35] [E: packages/ai/src/api/llama-cpp-classify.ts:425] [E: packages/ai/src/api/llama-cpp-classify.ts:436] [E: packages/ai/src/api/llama-cpp-classify.ts:393]。
-
-标签：`choice` 用 `A–Z a–z 0–9`（2–62 项）；`score` 用 `0–9`（2–10 级）；`bool` 用 `Yes` / `No`（keys `true` / `false`）[E: packages/ai/src/api/llama-cpp-classify.ts:39] [E: packages/ai/src/api/llama-cpp-classify.ts:40] [E: packages/ai/src/api/llama-cpp-classify.ts:41] [E: packages/ai/src/api/llama-cpp-classify.ts:105] [E: packages/ai/src/api/llama-cpp-classify.ts:113] [E: packages/ai/src/api/llama-cpp-classify.ts:119]。超出范围在发请求前失败 [E: packages/ai/src/api/llama-cpp-classify.ts:442] [E: packages/ai/test/llama-cpp-classify.test.ts:320] [E: packages/ai/test/llama-cpp-classify.test.ts:321]。
-
-`renderQuestion` 把 state、整份 overview、再一份 state、然后带标签的本题拼进 user message，使各题共享 prompt prefix（服务端 prompt cache 只评一次）[E: packages/ai/src/api/llama-cpp-classify.ts:170] [E: packages/ai/src/api/llama-cpp-classify.ts:176] [E: packages/ai/src/api/llama-cpp-classify.ts:447]。HTTP 打 llama-server 根（`llamaServerRoot` 去掉 trailing slash 与末尾 `/v1`）：`/tokenize`、`/apply-template`（`enable_thinking: false`）、`/completion`（`n_predict: 1`、`post_sampling_probs: false`、`cache_prompt: true`）[E: packages/ai/src/api/llama-cpp-classify.ts:95] [E: packages/ai/src/api/llama-cpp-classify.ts:347] [E: packages/ai/src/api/llama-cpp-classify.ts:371] [E: packages/ai/src/api/llama-cpp-classify.ts:372] [E: packages/ai/src/api/llama-cpp-classify.ts:373] [E: packages/ai/src/api/llama-cpp-classify.ts:375]。模板若以 `<think>` 结尾会立刻补 `</think>`，让下一 token 是答案而不是推理 [E: packages/ai/src/api/llama-cpp-classify.ts:355]。
-
-读出深度先 `max(256, 16 * labels)`，缺标签再试 4096、32768；仍缺则 error，不把缺失标签当成零概率 [E: packages/ai/src/api/llama-cpp-classify.ts:44] [E: packages/ai/src/api/llama-cpp-classify.ts:47] [E: packages/ai/src/api/llama-cpp-classify.ts:405] [E: packages/ai/test/llama-cpp-classify.test.ts:247] [E: packages/ai/test/llama-cpp-classify.test.ts:253]。`temperature` 默认 1，除 log-prob 后再 softmax；非正数在发请求前失败 [E: packages/ai/src/api/llama-cpp-classify.ts:180] [E: packages/ai/src/api/llama-cpp-classify.ts:437] [E: packages/ai/test/llama-cpp-classify.test.ts:222] [E: packages/ai/test/llama-cpp-classify.test.ts:234]。choice/score 的 `confidence` 用 TypeSafe 文档公式 `(n * peak - 1) / (n - 1)` [E: packages/ai/src/api/llama-cpp-classify.ts:189] [E: packages/ai/src/api/llama-cpp-classify.ts:204]。bool 答案是 `Yes` 标签的概率，**不**经过 `noul` [E: packages/ai/src/api/llama-cpp-classify.ts:201] [E: packages/ai/src/api/llama-cpp-classify.ts:202]。`onPayload` / `onResponse` 只包 `/completion`（`observe: true`），tokenize / apply-template 不观察 [E: packages/ai/src/api/llama-cpp-classify.ts:230] [E: packages/ai/src/api/llama-cpp-classify.ts:288] [E: packages/ai/src/api/llama-cpp-classify.ts:377]。
-
-`llama.cpp` **不是** `builtinProviders()` 的静态 provider。coding-agent 内置扩展 `createLlamaProvider()` 给每个 selectable chat 模型合成一条同 id 的 `ClassifierModel<"llama-cpp-classify">`：chat `baseUrl` 是 `llamaInferenceUrl(serverUrl)`（`…/v1`），classifier `baseUrl` 是 server root；`classify` 委托 `llamaCppClassifyApi()` [E: packages/coding-agent/src/extensions/llama/provider.ts:12] [E: packages/coding-agent/src/extensions/llama/provider.ts:84] [E: packages/coding-agent/src/extensions/llama/provider.ts:89] [E: packages/coding-agent/src/extensions/llama/provider.ts:91] [E: packages/coding-agent/src/extensions/llama/provider.ts:111] [E: packages/coding-agent/src/extensions/llama/provider.ts:149] [E: packages/coding-agent/src/extensions/llama/provider.ts:262]。42 个 generated shard **没有** `llama.cpp.models.ts`；运行时 catalog 由扩展 refresh 持久化 chat+classifier 两行 [E: packages/ai/src/models.generated.ts:265] [I]。产品入口（`/llama`、`/model`）见 [surface.providers.llama-cpp](../../surface/providers/llama-cpp.md)。
-
-## 设计动机与权衡
-
-`Models.classify()` 与 `Models.generateImages()` 一样 never reject：未知 provider、未配置 auth、错误 type 都变成带 `stopReason` 的 result，让上层按统一 shape 处理 [E: packages/ai/src/models.ts:353] [E: packages/ai/src/models.ts:984] [E: packages/ai/src/utils/model-operations.ts:56] [I]。
-
-公开 API 用 `bool`，System One wire 用 TypeSafe 的 `noul`：翻译集中在 `wireRequest` / `parseAnswers`，TypeSafe 与 Cloudflare 共用，避免每个 transport 自己改问题 schema [E: packages/ai/src/api/system-one-shared.ts:154] [E: packages/ai/src/api/typesafe-system-one.ts:20] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:46] [I]。llama.cpp 不走这条翻译：它用 `Yes`/`No` 标签概率直接填 `ClassifierBoolAnswer.probability` [E: packages/ai/src/api/llama-cpp-classify.ts:201] [I]。
-
-OpenRouter / OpenCode / Vercel 复用 `typesafe-system-one` 而不是新的 KnownClassifierApi：差异只在 `baseUrl` 与 credential [E: packages/ai/src/providers/openrouter.ts:34] [E: packages/ai/src/api/typesafe-system-one.ts:8] [I]。Cloudflare 需要不同信封（Jev run record vs Clef 直出），所以才有 `cloudflare-workers-ai-system-one` [E: packages/ai/src/types.ts:35] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:30] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:36]。llama.cpp 是完全不同的本地读出协议，所以是第三个 key [E: packages/ai/src/api/llama-cpp-classify.ts:425] [I]。
-
-## gotcha
-
-- 未限定 type 的读取仍是 chat-only。`getBuiltinModel("typesafe", "jev-latest")` / `Models.getModel("typesafe", "jev-latest")` 读不到 Jev；Clef / OpenRouter decisions / llama.cpp classifier 同样必须 `getBuiltinClassifierModel` 或 `getModelOfType("classifier", ...)` [E: packages/ai/src/providers/all.ts:62] [E: packages/ai/src/providers/all.ts:82] [E: packages/ai/src/models.ts:477] [E: packages/ai/test/classifier-models.test.ts:126]。
-- `typesafeProvider()` 的 `models` 只有 classifier catalog。`TYPESAFE_MODELS` / `TYPESAFE_IMAGE_MODELS` 仍作为空结构 shard 存在，但 factory 不把它们注册进 runtime [E: packages/ai/src/providers/typesafe.ts:13] [E: packages/ai/src/providers/typesafe.models.ts:7] [E: packages/ai/src/providers/typesafe.models.ts:10] [E: packages/ai/test/classifier-models.test.ts:123]。
-- lazy wrapper `typesafeSystemOneApi()` / `cloudflareWorkersAISystemOneApi()` / `llamaCppClassifyApi()` 在第一次 `classify` 时才 `import()` 实现模块 [E: packages/ai/src/api/typesafe-system-one.lazy.ts:3] [E: packages/ai/src/api/typesafe-system-one.lazy.ts:5] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.lazy.ts:3] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.lazy.ts:5] [E: packages/ai/src/api/llama-cpp-classify.lazy.ts:3] [E: packages/ai/src/api/llama-cpp-classify.lazy.ts:5]。
-- `hasApi()` 对非 chat 模型永远 false，即使 `model.api` 字符串碰巧相等 [E: packages/ai/src/models.ts:1194] [E: packages/ai/src/models.ts:1195]。
-- Cloudflare `output()` 用 `"answers" in result` 区分 Clef 直出与 Jev run record；把 Clef 响应误当成 run record 会去读不存在的 `state` [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:36] [E: packages/ai/src/api/cloudflare-workers-ai-system-one.ts:37]。
-- llama.cpp classifier 的 `baseUrl` 是 server root，chat 的 `baseUrl` 是 `…/v1`。`llamaServerRoot` 仍会剥掉末尾 `/v1`，所以两种 URL 都能打到 `/tokenize` [E: packages/coding-agent/src/extensions/llama/provider.ts:91] [E: packages/coding-agent/src/extensions/llama/provider.ts:111] [E: packages/ai/src/api/llama-cpp-classify.ts:95] [E: packages/ai/test/llama-cpp-classify.test.ts:382]。
+- 未限定 type 的 `getBuiltinModel()` / `Models.getModel()` 始终为 chat-only，读取分类器必须用 `getBuiltinClassifierModel()` 或 `getModelOfType("classifier", ...)` [E: packages/ai/src/providers/all.ts:84] [E: packages/ai/src/models.ts:530] [E: packages/ai/test/classifier-models.test.ts:212]。
+- `openai-decisions` 与 `typesafe-system-one` 均在解析答案**之前**把 `usage` 写入 `output`，避免服务端已计费但返回 refusal/异常结构时丢失用量 [E: packages/ai/src/api/openai-decisions.ts:187] [E: packages/ai/src/api/system-one-shared.ts:232]。
+- OpenRouter 经 `typesafe-system-one` 必须设置 `compat.imageInput: "state-image-urls"`；若经代理隐藏了 `openrouter` provider id 或 host 且未显式设置该 compat，默认会发送被 OpenRouter 静默丢弃的 `assets` [E: packages/ai/src/api/typesafe-system-one.ts:19] [E: packages/ai/catalog/sources/openrouter.ts:129]。
+- `llama.cpp` 的原生 decision 模型走 `typesafe-system-one`（`/v1/systemone`）且允许图像，而普通 chat 回退走 `llama-cpp-classify`（server root）且拒绝图像 [E: packages/coding-agent/src/extensions/llama/provider.ts:138] [E: packages/coding-agent/src/extensions/llama/provider.ts:140] [E: packages/ai/src/api/llama-cpp-classify.ts:439]。
 
 ## 跨包边界
 
-[subsys.ai.model-discovery](model-discovery.md) 拥有 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 三个 generated object 与 `getBuiltinClassifierModel()`。本节点只说明 classifier 行如何进入 TypeSafe / OpenRouter / OpenCode / Vercel / Cloudflare 的 runtime `classify`，以及 llama.cpp 动态行如何绑 `llama-cpp-classify` [I]。
+[subsys.ai.model-discovery](model-discovery.md) 管理 `CLASSIFIER_MODELS` 静态分片生成；[subsys.ai.pi-messages](pi-messages.md) 描述同属于 Pi 原生协议族的 chat SSE 协议；[subsys.ai.image-generation](image-generation.md) 是对称的 `type: "image"` 管线。
 
-[ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md) 枚举 10 个 chat `KnownApi` + 1 个 `KnownImageApi` + **3** 个 `KnownClassifierApi`；本节点解释 classifier 三个 key 的 payload [I]。
-
-[subsys.ai.image-generation](image-generation.md) 是对称的 one-shot 操作（`type: "image"` + `Models.generateImages()`），不走 System One 或 llama.cpp 读出 [I]。
-
-coding-agent `ModelRuntime.classify()` 在产品层再包一层 `prepareRequest` 后委派同一个 `provider.classify`；那是 [subsys.coding-agent.model-registry](../coding-agent/model-registry.md) 的 runtime 包装，不改变 `pi-ai` 的协议 [I]。llama.cpp 动态 provider 装配见 [surface.providers.llama-cpp](../../surface/providers/llama-cpp.md)。
+[subsys.coding-agent.model-registry](../coding-agent/model-registry.md) 在产品层对 `ModelRuntime.classify()` 补包 `prepareRequest`；[surface.providers.llama-cpp](../../surface/providers/llama-cpp.md) 描述 llama.cpp 动态 provider 如何装配原生 decision 与回退分类器。
 
 ## Sources
 
 - packages/ai/src/types.ts
 - packages/ai/src/models.ts
 - packages/ai/src/utils/model-operations.ts
+- packages/ai/src/api/classifier-shared.ts
+- packages/ai/src/api/json-request.ts
 - packages/ai/src/api/system-one-shared.ts
 - packages/ai/src/api/typesafe-system-one.ts
 - packages/ai/src/api/typesafe-system-one.lazy.ts
@@ -203,18 +195,36 @@ coding-agent `ModelRuntime.classify()` 在产品层再包一层 `prepareRequest`
 - packages/ai/src/api/cloudflare-workers-ai-system-one.lazy.ts
 - packages/ai/src/api/llama-cpp-classify.ts
 - packages/ai/src/api/llama-cpp-classify.lazy.ts
+- packages/ai/src/api/openai-decisions.ts
+- packages/ai/src/api/openai-decisions.lazy.ts
+- packages/ai/src/api/pi-decision.ts
+- packages/ai/src/api/pi-decision.lazy.ts
 - packages/ai/src/api/cloudflare.ts
+- packages/ai/src/utils/openrouter-cost.ts
 - packages/ai/src/providers/typesafe.ts
 - packages/ai/src/providers/typesafe.models.ts
 - packages/ai/src/providers/openrouter.ts
 - packages/ai/src/providers/opencode.ts
+- packages/ai/src/providers/opencode-go.ts
+- packages/ai/src/providers/baseten.ts
+- packages/ai/src/providers/openai.ts
+- packages/ai/src/providers/github-copilot.ts
 - packages/ai/src/providers/vercel-ai-gateway.ts
 - packages/ai/src/providers/cloudflare-workers-ai.ts
 - packages/ai/src/providers/cloudflare-stream.ts
+- packages/ai/src/providers/radius.ts
+- packages/ai/src/providers/classifiers/register-builtins.ts
 - packages/ai/src/providers/all.ts
 - packages/ai/src/models.generated.ts
-- packages/ai/scripts/generate-models.ts
-- packages/ai/scripts/openrouter-catalog.ts
+- packages/ai/catalog/providers/typesafe.ts
+- packages/ai/catalog/providers/baseten.ts
+- packages/ai/catalog/providers/opencode.ts
+- packages/ai/catalog/providers/opencode-go.ts
+- packages/ai/catalog/providers/openai.ts
+- packages/ai/catalog/providers/github-copilot.ts
+- packages/ai/catalog/providers/cloudflare-workers-ai.ts
+- packages/ai/catalog/sources/openrouter.ts
+- packages/ai/catalog/sources/vercel-ai-gateway.ts
 - packages/ai/test/classifier-models.test.ts
 - packages/ai/test/cloudflare-workers-ai-system-one.test.ts
 - packages/ai/test/llama-cpp-classify.test.ts
@@ -222,12 +232,13 @@ coding-agent `ModelRuntime.classify()` 在产品层再包一层 `prepareRequest`
 
 ## 相关
 
-- [subsys.ai.model-discovery](model-discovery.md): `CLASSIFIER_MODELS` aggregator、`getBuiltinClassifierModel()`、catalog schema v6、Clef / OpenCode 硬编码行。
+- [subsys.ai.model-discovery](model-discovery.md): `CLASSIFIER_MODELS` 生成与 `getBuiltinClassifierModel()`。
 - [subsys.ai.image-generation](image-generation.md): 对称的 `Models.generateImages()` / `type: "image"` 管线。
-- [subsys.ai.provider-registry](provider-registry.md): `builtinProviders()` 含 `typesafeProvider()` 与 `cloudflareWorkersAIProvider()`。
-- [ref.ai.model-catalog](../../reference/model-catalog.md): 42 个 structural shard；Clef / OpenCode Jev 硬编码 id；`llama-cpp-classify` 不在 shard 里。
-- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 10 chat + 1 image + 3 classifier API key。
-- [subsys.ai.lazy-loading](lazy-loading.md): classifier lazy wrapper 用动态 `import()`，不是 `lazyApi()` 的 stream 包装。
-- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md): chat `ProviderStreams.stream`；classifier 不走该 contract。
-- [subsys.coding-agent.model-registry](../coding-agent/model-registry.md): 产品层 `ModelRuntime.classify()` 包装，不改变 System One / llama.cpp 协议。
-- [surface.providers.llama-cpp](../../surface/providers/llama-cpp.md): coding-agent 动态 `llama.cpp` provider 如何为每个 chat 模型合成 classifier 行。
+- [subsys.ai.provider-registry](provider-registry.md): `builtinProviders()` 含 OpenAI / GitHub Copilot / Baseten / OpenCode / Radius 等分类器承载方。
+- [subsys.ai.pi-messages](pi-messages.md): 与 `pi-decision` 同源的 Pi chat wire 协议。
+- [ref.ai.model-catalog](../../reference/model-catalog.md): 静态结构分片目录。
+- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 19 个 wire 协议 key。
+- [subsys.ai.lazy-loading](lazy-loading.md): classifier lazy wrapper 动态 `import()` 模式。
+- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md): chat `ProviderStreams` 调度边界。
+- [subsys.coding-agent.model-registry](../coding-agent/model-registry.md): 产品层 `ModelRuntime.classify()` 包装。
+- [surface.providers.llama-cpp](../../surface/providers/llama-cpp.md): llama.cpp 动态 provider 的原生 decision 与回退分类器装配。

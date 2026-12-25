@@ -15,13 +15,35 @@ source:
   - packages/ai/src/providers/openrouter.models.ts
   - packages/ai/src/providers/typesafe.models.ts
   - packages/ai/src/providers/radius.models.ts
+  - packages/ai/src/providers/google-ai-ultra.models.ts
   - packages/ai/src/providers/radius.ts
   - packages/ai/src/types.ts
   - packages/ai/src/api/google-shared.ts
-  - packages/ai/src/providers/xai.ts
-  - packages/ai/scripts/generate-models.ts
-  - packages/ai/scripts/models-dev-reasoning-options.ts
-  - packages/ai/scripts/openrouter-reasoning-options.ts
+  - packages/ai/catalog/generate.ts
+  - packages/ai/catalog/build.ts
+  - packages/ai/catalog/define.ts
+  - packages/ai/catalog/reasoning.ts
+  - packages/ai/catalog/sources/index.ts
+  - packages/ai/catalog/sources/openrouter.ts
+  - packages/ai/catalog/sources/vercel-ai-gateway.ts
+  - packages/ai/catalog/providers/anthropic.ts
+  - packages/ai/catalog/providers/baseten.ts
+  - packages/ai/catalog/providers/cloudflare-ai-gateway.ts
+  - packages/ai/catalog/providers/cloudflare-workers-ai.ts
+  - packages/ai/catalog/providers/deepseek.ts
+  - packages/ai/catalog/providers/fireworks.ts
+  - packages/ai/catalog/providers/github-copilot.ts
+  - packages/ai/catalog/providers/google-ai-ultra.ts
+  - packages/ai/catalog/providers/openai.ts
+  - packages/ai/catalog/providers/openai-codex.ts
+  - packages/ai/catalog/providers/opencode.ts
+  - packages/ai/catalog/providers/opencode-go.ts
+  - packages/ai/catalog/providers/openrouter.ts
+  - packages/ai/catalog/providers/radius.ts
+  - packages/ai/catalog/providers/typesafe.ts
+  - packages/ai/catalog/providers/vercel-ai-gateway.ts
+  - packages/ai/catalog/providers/xai.ts
+  - packages/ai/catalog/families/google.ts
   - packages/ai/scripts/model-data.ts
   - packages/ai/scripts/check-model-data.ts
   - packages/ai/package.json
@@ -42,6 +64,9 @@ symbols:
   - builtinModels
   - calculateCost
   - flattenChatModelCatalog
+  - buildCatalog
+  - defineProvider
+  - getEffortThinkingLevelMap
 related:
   - subsys.ai.provider-registry
   - ref.ai.model-catalog
@@ -49,115 +74,98 @@ related:
   - ref.ai.image-models
   - subsys.ai.classifiers
   - ref.ai.wire-protocol-catalog
+  - subsys.ai.google-interactions
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `model-discovery` 是 `pi-ai` 的模型目录边界：generated 同时导出 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS`；未限定 type 的读取仍是 chat-only；`getBuiltinImageModel` / `getBuiltinClassifierModel` / `getAllBuiltinModels` 按 type 取；catalog data schema 是 v6。Cloudflare Clef / Clef Flash / Workers AI Jev 与 OpenCode Jev 是生成器硬编码 classifier 行；`llama-cpp-classify` **不**进入这 42 个 shard。
+> `model-discovery` 是 `pi-ai` 的模型目录与生成边界：静态目录生成器已由旧单文件 `scripts/generate-models.ts` 迁入模块化的 `packages/ai/catalog/`（`generate.ts`、`build.ts`、`define.ts`、`reasoning.ts`、`providers/*`、`families/*`、`sources/*`）。generated `models.generated.ts` 聚合 **44** 个 `*.models.ts` 分片（`MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS`）；`builtinProviders()` 返回 **43** 个默认 provider（`google-ai-ultra` 需宿主显式注册）；本地 data schema 为 **v6**。
 
 ## 能回答的问题
 
-- generated `MODELS` catalog 的 provider key 与 per-provider model map 在哪里汇总?
-- `IMAGE_MODELS` / `CLASSIFIER_MODELS` 与 `MODELS` 如何对齐，同一 upstream id 怎样分行?
-- Cloudflare Clef 与 OpenCode Jev 硬编码行怎样并入 `CLASSIFIER_MODELS`?
-- 为什么 `llama-cpp-classify` 是 `KnownClassifierApi` 却没有 generated shard?
-- `getBuiltinModel()` / `getBuiltinImageModel()` / `getBuiltinClassifierModel()` 读的是静态 catalog 还是 runtime collection?
-- 为什么 `getModel()` / `getBuiltinModels()` 看不到图像和分类器?
-- `builtinModels()` 如何从内置 provider factories 组装可查询的 `Models` collection?
-- `calculateCost()` 如何用 model cost metadata 写回 usage cost?
-- 更新模型目录时为什么不能直接手改 `models.generated.ts`，schema v6 校验什么?
+- 新的 `packages/ai/catalog/` 四阶段构建管线（`sources/` → `providers/` → `families/` → `finalize`）如何取代旧脚本？
+- `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 44 个分片如何对齐，同一 upstream id 如何按 `type:id` 分组？
+- 哪些 provider 的 classifier / image / chat 条目是硬编码或源自专属上游接口？
+- `getBuiltinModel()` / `getBuiltinImageModel()` / `getBuiltinClassifierModel()` 与 runtime `Models` 的读取边界在哪？
+- `calculateCost()` 如何处理阶梯定价、`cacheWrite1h`、`imageOutput` 与 `totalFromProvider`？
 
 ## 职责边界
 
-`packages/ai/src/models.generated.ts` 是静态目录 aggregator：它 import **42** 个 `providers/<id>.models.ts` shard，并把每个 shard 的三种 catalog 分别挂到 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS`。type 面从 `"amazon-bedrock"` 到 `"zai-coding-cn"`，value 面同样 42 个 bucket，含 `meta`、`typesafe`、`radius` [E: packages/ai/src/models.generated.ts:47] [E: packages/ai/src/models.generated.ts:64] [E: packages/ai/src/models.generated.ts:79] [E: packages/ai/src/models.generated.ts:81] [E: packages/ai/src/models.generated.ts:89] [E: packages/ai/src/models.generated.ts:135] [E: packages/ai/src/models.generated.ts:223]。每个 shard 只 import ignored `./data/<provider>.json`，再由 `flattenChatModelCatalog` / `flattenImageModelCatalog` / `flattenClassifierModelCatalog` flatten；model value 不再内联于 TypeScript source [E: packages/ai/src/providers/baseten.models.ts:4] [E: packages/ai/src/providers/baseten.models.ts:7] [E: packages/ai/src/providers/openai.models.ts:4] [E: packages/ai/src/model-catalog.ts:62] [E: packages/ai/src/model-catalog.ts:69] [E: packages/ai/src/model-catalog.ts:76]。
+`packages/ai/src/models.generated.ts` 由 `catalog/generate.ts` 自动生成，聚合 **44** 个 `providers/<id>.models.ts` 分片（从 `amazon-bedrock` 到 `zai-coding-cn`，新增 `google-ai-ultra` 与 `qwen-token-plan-individual-cn`），并分别导出 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` [E: packages/ai/src/models.generated.ts:4] [E: packages/ai/src/models.generated.ts:49] [E: packages/ai/src/models.generated.ts:62] [E: packages/ai/src/models.generated.ts:82] [E: packages/ai/src/models.generated.ts:141] [E: packages/ai/src/models.generated.ts:233]。每个 shard 只导入 gitignored `./data/<provider>.json`，再经 `flattenChatModelCatalog` / `flattenImageModelCatalog` / `flattenClassifierModelCatalog` 展平 [E: packages/ai/src/providers/baseten.models.ts:4] [E: packages/ai/src/providers/baseten.models.ts:7] [E: packages/ai/src/providers/openai.models.ts:4] [E: packages/ai/src/model-catalog.ts:62] [E: packages/ai/src/model-catalog.ts:69] [E: packages/ai/src/model-catalog.ts:76]。
 
-`packages/ai/src/providers/all.ts` 是 static helper 与 runtime assembly 的交叉点。`BuiltinProvider = keyof typeof MODELS`（42 个静态 key，含 radius）[E: packages/ai/src/providers/all.ts:53]。`getBuiltinModel` 读 `MODELS`；`getBuiltinImageModel` 读 `IMAGE_MODELS`；`getBuiltinClassifierModel` 读 `CLASSIFIER_MODELS`；`getAllBuiltinModels` 三者拼接 [E: packages/ai/src/providers/all.ts:62] [E: packages/ai/src/providers/all.ts:72] [E: packages/ai/src/providers/all.ts:82] [E: packages/ai/src/providers/all.ts:131]。`builtinProviders()` 构造 **42** 个 fresh provider，数组含 `metaProvider()`、`radiusProvider()`、`typesafeProvider()`，以 `zaiCodingCnProvider()` 收尾 [E: packages/ai/src/providers/all.ts:136] [E: packages/ai/src/providers/all.ts:154] [E: packages/ai/src/providers/all.ts:169] [E: packages/ai/src/providers/all.ts:171] [E: packages/ai/src/providers/all.ts:179]。`builtinModels()` 先 `createModels()` 再逐个 `setProvider()` [E: packages/ai/src/providers/all.ts:184] [E: packages/ai/src/providers/all.ts:186] [E: packages/ai/src/providers/all.ts:187]。
+旧生成器脚本 `packages/ai/scripts/generate-models.ts`、`models-dev-reasoning-options.ts`、`openrouter-catalog.ts`、`openrouter-reasoning-options.ts` 均已删除并重构为 `packages/ai/catalog/` 目录；`packages/ai/package.json` 的 `generate-models`、`hydrate-model-data`、`generate-model-catalog` 全部调用 `node catalog/generate.ts` [E: packages/ai/package.json:73] [E: packages/ai/package.json:74] [E: packages/ai/package.json:75]。
 
-`packages/ai/src/models.ts` 是 runtime collection：未限定 type 的 `getModels()` / `getModel()` 只返回 chat；`getModelsOfType` / `getModelOfType` / `getAllModels` 才跨越 type [E: packages/ai/src/models.ts:429] [E: packages/ai/src/models.ts:451] [E: packages/ai/src/models.ts:473] [E: packages/ai/src/models.ts:477] [E: packages/ai/src/models.ts:481]。`calculateCost()` 用 `AnyModel.cost` 回填 `usage.cost` [E: packages/ai/src/models.ts:1198]。
+`packages/ai/src/providers/all.ts` 中，`BuiltinProvider = keyof typeof MODELS`（44 个静态 key），`getBuiltinModel` / `getBuiltinImageModel` / `getBuiltinClassifierModel` 读静态聚合对象，`getAllBuiltinModels` 拼接三者 [E: packages/ai/src/providers/all.ts:55] [E: packages/ai/src/providers/all.ts:64] [E: packages/ai/src/providers/all.ts:74] [E: packages/ai/src/providers/all.ts:84] [E: packages/ai/src/providers/all.ts:127]。`builtinProviders()` 构造 **43** 个默认 runtime provider（含 `qwenTokenPlanIndividualCnProvider()` 与 `radiusProvider()`，排除需宿主 client 的 `googleAiUltraProvider(client)`）[E: packages/ai/src/providers/all.ts:49] [E: packages/ai/src/providers/all.ts:135] [E: packages/ai/src/providers/all.ts:168] [E: packages/ai/src/providers/all.ts:169]。
 
-已删除、不要再 cite：`packages/ai/src/utils/deferred-tools.ts`、`images-models.ts` 作为独立 Images collection、`image-models.generated.ts`。Fireworks/Anthropic deferred tools 现走 catalog `compat` 与 Anthropic native `defer_loading` / OpenAI `supportsToolSearch`，不在本节点展开 [I]。
+`packages/ai/src/models.ts` 中，未限定 type 的 `getModels()` / `getModel()` 为 chat-only；`getModelsOfType` / `getModelOfType` / `getAllModels` 跨 type [E: packages/ai/src/models.ts:478] [E: packages/ai/src/models.ts:500] [E: packages/ai/src/models.ts:522] [E: packages/ai/src/models.ts:526] [E: packages/ai/src/models.ts:530]。
 
 ## 关键文件
 
-- `packages/ai/src/models.generated.ts`: 42-bucket 三分 aggregator [E: packages/ai/src/models.generated.ts:47] [E: packages/ai/src/models.generated.ts:135] [E: packages/ai/src/models.generated.ts:223]。
-- `packages/ai/src/model-catalog.ts`: JSON API groups 推导 literal types，再按 `type` flatten 成 chat/image/classifier map [E: packages/ai/src/model-catalog.ts:53] [E: packages/ai/src/model-catalog.ts:57]。
-- `packages/ai/scripts/model-data.ts`: `MODEL_DATA_SCHEMA_VERSION = 6`；JSON identity `` `${model.type}:${model.id}` `` 按 `model.api` 分组 [E: packages/ai/scripts/model-data.ts:5] [E: packages/ai/scripts/model-data.ts:232] [E: packages/ai/scripts/model-data.ts:318] [E: packages/ai/scripts/model-data.ts:328]。
-- `packages/ai/scripts/generate-models.ts`: 生成 shard、三分 export、硬编码 Clef / OpenCode classifier [E: packages/ai/scripts/generate-models.ts:3509] [E: packages/ai/scripts/generate-models.ts:3638] [E: packages/ai/scripts/generate-models.ts:3646] [E: packages/ai/scripts/generate-models.ts:3654]。
-- `packages/ai/src/providers/all.ts`: static getters 与 `builtinProviders()` [E: packages/ai/src/providers/all.ts:62] [E: packages/ai/src/providers/all.ts:136]。
-- `packages/ai/src/models.ts`: runtime collection、`hasApi()`、`calculateCost()` [E: packages/ai/src/models.ts:249] [E: packages/ai/src/models.ts:1194] [E: packages/ai/src/models.ts:1198]。
-- `packages/ai/src/types.ts`: `BaseModel` / `Model` / `ImageModel` / `ClassifierModel` [E: packages/ai/src/types.ts:1099] [E: packages/ai/src/types.ts:1113] [E: packages/ai/src/types.ts:1149] [E: packages/ai/src/types.ts:1157]。
+- `packages/ai/catalog/generate.ts`: CLI 入口，拉取上游源、调用 `buildCatalog()`、暂存并校验 `src/providers/data/`、原子替换 `.models.ts` 分片与 `models.generated.ts`，或输出 `--json-only` bundle [E: packages/ai/catalog/generate.ts:99] [E: packages/ai/catalog/generate.ts:100] [E: packages/ai/catalog/generate.ts:167] [E: packages/ai/catalog/generate.ts:273]。
+- `packages/ai/catalog/build.ts`: `buildCatalog()` 编排四阶段构建、models.dev effort 规则、family 规则与默认图片 resize [E: packages/ai/catalog/build.ts:85] [E: packages/ai/catalog/build.ts:140] [E: packages/ai/catalog/build.ts:144] [E: packages/ai/catalog/build.ts:154]。
+- `packages/ai/catalog/define.ts`: `defineProvider()`、`modelsDevModels()`、`modelsDevClassifiers()`、`mergeCompat()`、`mergeThinking()`、`withInputLimits()`、`addMissing()` [E: packages/ai/catalog/define.ts:54] [E: packages/ai/catalog/define.ts:107] [E: packages/ai/catalog/define.ts:147]。
+- `packages/ai/catalog/reasoning.ts`: `getEffortThinkingLevelMap()` 仅从 verified `effort` 值构建 `ThinkingLevelMap` [E: packages/ai/catalog/reasoning.ts:11] [E: packages/ai/catalog/reasoning.ts:12] [E: packages/ai/catalog/reasoning.ts:18]。
+- `packages/ai/catalog/sources/{index,models-dev,openrouter,vercel-ai-gateway}.ts`: 拉取 models.dev v2、models.dev decisions、NVIDIA NIM、OpenRouter（含 image/decisions 列表）、Vercel AI Gateway 与 Radius `/v1/config` [E: packages/ai/catalog/sources/index.ts:72] [E: packages/ai/catalog/sources/index.ts:84] [E: packages/ai/catalog/sources/index.ts:89] [E: packages/ai/catalog/sources/index.ts:94] [E: packages/ai/catalog/sources/index.ts:98] [E: packages/ai/catalog/sources/index.ts:103] [E: packages/ai/catalog/sources/index.ts:104]。
+- `packages/ai/scripts/model-data.ts`: `MODEL_DATA_SCHEMA_VERSION = 6`，以 `` `${model.type}:${model.id}` `` 按 `model.api` 分组并校验 manifest hash [E: packages/ai/scripts/model-data.ts:5] [E: packages/ai/scripts/model-data.ts:313] [E: packages/ai/scripts/model-data.ts:321]。
+- `packages/ai/src/model-catalog.ts`: 按 API group 推导字面量类型并 flatten 回裸 model id map [E: packages/ai/src/model-catalog.ts:53] [E: packages/ai/src/model-catalog.ts:62] [E: packages/ai/src/model-catalog.ts:69] [E: packages/ai/src/model-catalog.ts:76]。
 
 ## 数据模型
 
-`MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 都是 provider-id → per-provider map。例如 `"openai": OPENAI_MODELS` 与 `"openai": OPENAI_IMAGE_MODELS` 是平行 bucket，不是同一个 object [E: packages/ai/src/models.generated.ts:71] [E: packages/ai/src/models.generated.ts:114] [E: packages/ai/src/models.generated.ts:159] [E: packages/ai/src/models.generated.ts:202]。`getBuiltinProviders()` 用 `Object.keys(MODELS)` 暴露这 42 个 key [E: packages/ai/src/providers/all.ts:94] [E: packages/ai/src/providers/all.ts:95]。
+`BaseModel` / `Model` / `ImageModel` / `ClassifierModel` 均定义在 `packages/ai/src/types.ts`：`Model.type` 可选（缺省视为 `"chat"`），`getModelType()` 返回 `model.type ?? "chat"`，`ImageModel` 强制 `type: "image"`，`ClassifierModel` 强制 `type: "classifier"` [E: packages/ai/src/types.ts:879] [E: packages/ai/src/types.ts:901] [E: packages/ai/src/types.ts:907] [E: packages/ai/src/types.ts:939] [E: packages/ai/src/types.ts:940] [E: packages/ai/src/types.ts:946] [E: packages/ai/src/types.ts:947] [E: packages/ai/src/utils/model-operations.ts:18] [E: packages/ai/src/utils/model-operations.ts:19]。
 
-JSON 里每个模型的 identity 是 `` `${model.type}:${model.id}` ``，按 `model.api` 分组。flatten 时丢掉 type 前缀，只保留 `id`，所以 TypeScript map 的 key 是裸 model id；同一 id 的 chat/image 行分属不同 generated object [E: packages/ai/scripts/model-data.ts:318] [E: packages/ai/scripts/model-data.ts:328] [E: packages/ai/src/model-catalog.ts:21] [E: packages/ai/src/model-catalog.ts:24] [E: packages/ai/src/model-catalog.ts:57] [E: packages/ai/src/model-catalog.ts:58]。测试钉死 OpenRouter 上 `google/gemini-3-pro-image` 同时有 chat（`openai-completions`）和 image（`openrouter-images`）[E: packages/ai/test/images-models.test.ts:400] [E: packages/ai/test/images-models.test.ts:403]。
-
-`Model<TApi>` 把一个 chat 模型绑到 `api`（wire）和 `provider`（ownership）：`api` 是 KnownApi，`provider` 是 owning id，另有 `reasoning`、`input`、`cost`、`contextWindow`、`maxTokens` [E: packages/ai/src/types.ts:1113] [E: packages/ai/src/types.ts:1120] [E: packages/ai/src/types.ts:1102] [E: packages/ai/src/types.ts:1103] [E: packages/ai/src/types.ts:1128] [E: packages/ai/src/types.ts:1129]。没有 `type` 的条目是 chat：`type?: "chat"`，`getModelType` 返回 `model.type ?? "chat"` [E: packages/ai/src/types.ts:1119] [E: packages/ai/src/utils/model-operations.ts:17] [E: packages/ai/src/utils/model-operations.ts:18]。`createProvider` 的 `getModels()` 过滤 `isModelType(model, "chat")` [E: packages/ai/src/models.ts:1089]。
-
-`Model.api` 与 `Model.provider` 驱动两个选择：`requireProvider()` / `requireChatProvider()` 用 `model.provider` 找 instance；`createProvider` 的 `apiFor()` 用 `model.api` 在 single implementation 或 by-API map 里选 `ProviderStreams` [E: packages/ai/src/models.ts:829] [E: packages/ai/src/models.ts:837] [E: packages/ai/src/models.ts:1068]。图像/分类器走平行的 `images` / `classifiers` map [E: packages/ai/src/models.ts:1152] [E: packages/ai/src/models.ts:1167]。
-
-Radius 现在有静态 shard：`radiusProvider()` 在默认 gateway 下用 `Object.values(RADIUS_MODELS)` 做 baseline，refresh 仍可 overlay 动态目录 [E: packages/ai/src/providers/radius.models.ts:7] [E: packages/ai/src/providers/radius.ts:26] [E: packages/ai/src/providers/radius.ts:27] [E: packages/ai/src/models.generated.ts:79]。上一轮「Radius 不在 MODELS object」已经过时。
+在 `src/providers/data/<provider>.json` 中，模型以 `` `${model.type}:${model.id}` `` 为键按 `model.api` 分组；展平到 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 时去掉 type 前缀，因此同一 upstream id 可在 chat 与 image/classifier 各自 bucket 中共存 [E: packages/ai/scripts/model-data.ts:321] [E: packages/ai/src/model-catalog.ts:56] [E: packages/ai/test/images-models.test.ts:409] [E: packages/ai/test/images-models.test.ts:410] [E: packages/ai/test/images-models.test.ts:412]。OpenRouter `google/gemini-3-pro-image` 的 image 行现为 `api: "openrouter-chat-images"` [E: packages/ai/test/images-models.test.ts:412]。
 
 ## 控制流
 
-1. Catalog generation: `generate-models.ts` 为每个排序 provider 写只 import JSON 的 structural shard（三个 flatten export），再写带显式 readonly mapping 的 aggregator；data directory 经 staging/rename 原子替换并 `validateGeneratedModelData` [E: packages/ai/scripts/generate-models.ts:3618] [E: packages/ai/scripts/generate-models.ts:3621] [E: packages/ai/scripts/generate-models.ts:3624] [E: packages/ai/scripts/generate-models.ts:3663] [E: packages/ai/scripts/generate-models.ts:3670] [E: packages/ai/scripts/generate-models.ts:3671]。JSON identity 写入 `` `${model.type}:${model.id}` `` [E: packages/ai/scripts/model-data.ts:328]。
-2. Schema v6: `createModelDataManifest` 写 `schemaVersion: MODEL_DATA_SCHEMA_VERSION`（6）；`validateModelDataDirectory` 若 manifest 不是 6 就报 `expected 6` [E: packages/ai/scripts/model-data.ts:5] [E: packages/ai/scripts/model-data.ts:137] [E: packages/ai/scripts/model-data.ts:232] [E: packages/ai/scripts/model-data.ts:234]。
-3. Static chat read: `getBuiltinModel(provider, modelId)` index `MODELS[provider][id]`，不查询 runtime `ModelsImpl` [E: packages/ai/src/providers/all.ts:62] [E: packages/ai/src/providers/all.ts:66]。`getBuiltinModels(provider)` 对缺 key 返回 `[]` [E: packages/ai/src/providers/all.ts:104] [E: packages/ai/src/providers/all.ts:107] [E: packages/ai/src/providers/all.ts:108]。
-4. Static image/classifier read: `getBuiltinImageModel` / `getBuiltinClassifierModel` 对 `IMAGE_MODELS` / `CLASSIFIER_MODELS` 做同样的 optional index + cast [E: packages/ai/src/providers/all.ts:75] [E: packages/ai/src/providers/all.ts:89]。`getAllBuiltinModels(provider)` = chat + image + classifier [E: packages/ai/src/providers/all.ts:131] [E: packages/ai/src/providers/all.ts:132]。OpenRouter 测试断言 `chat.length + images.length + classifiers.length === all.length` 且 compat `getModels` 等于 chat [E: packages/ai/test/images-models.test.ts:383] [E: packages/ai/test/images-models.test.ts:385]。TypeSafe 测试断言 `getModel("typesafe", "jev-latest")` 为 `undefined`，必须 `getModelOfType("classifier", ...)` [E: packages/ai/test/classifier-models.test.ts:126] [E: packages/ai/test/classifier-models.test.ts:127]。
-5. Runtime assembly: `builtinModels(options)` → `createModels` → 循环 `builtinProviders()` → `setProvider` [E: packages/ai/src/providers/all.ts:184] [E: packages/ai/src/providers/all.ts:185] [E: packages/ai/src/providers/all.ts:186] [E: packages/ai/src/providers/all.ts:187]。
-6. Runtime lookup: `getModels(provider)` 未知 id 或 `getModels()` throw 都返回 `[]`；`getModel` 在该 chat list 里找 `model.id` [E: packages/ai/src/models.ts:429] [E: packages/ai/src/models.ts:432] [E: packages/ai/src/models.ts:434] [E: packages/ai/src/models.ts:477]。`getAllModels` 优先 `getAllModels?.()` 否则退回 chat `getModels()` [E: packages/ai/src/models.ts:456]。
-7. Runtime refresh: `refresh(options)` 并发刷新暴露 `refreshModels` 的 provider [E: packages/ai/src/models.ts:551] [E: packages/ai/src/models.ts:562]。每个 task 先 `allowNetwork: false` 恢复 stored catalog，允许联网且 credential 就绪时再跑第二阶段 [E: packages/ai/src/models.ts:576] [E: packages/ai/src/models.ts:578] [E: packages/ai/src/models.ts:582]。失败写入 `errors` map，不拒绝整次 refresh [E: packages/ai/src/models.ts:587]。
-8. Cost: `calculateCost(model, usage)` 用 `input + cacheRead + cacheWrite` 选 `inputTokensAbove` 小于该值的最高 tier，选中的四项 rates 应用于整请求 [E: packages/ai/src/models.ts:1198] [E: packages/ai/src/models.ts:1199] [E: packages/ai/src/models.ts:1202] [E: packages/ai/src/models.ts:1203]。随后按 bucket 计费；`cacheWrite1h` 用选中 input rate 的 2 倍；结果写回同一个 `usage.cost` [E: packages/ai/src/models.ts:1211] [E: packages/ai/src/models.ts:1212] [E: packages/ai/src/models.ts:1215] [E: packages/ai/src/models.ts:1216] [E: packages/ai/src/models.ts:1217]。
-9. Reasoning metadata: generator 按 `provider:id` 记录 models.dev `reasoning_options`，再只为直接支持 effort 的 adapter 合并 `thinkingLevelMap`：Anthropic 需 adaptive thinking；OpenAI/Azure/Codex Responses 直接支持；Completions 需 compat 同时满足 OpenAI thinking format 与 reasoning effort [E: packages/ai/scripts/generate-models.ts:532] [E: packages/ai/scripts/generate-models.ts:538] [E: packages/ai/scripts/generate-models.ts:539] [E: packages/ai/scripts/generate-models.ts:541] [E: packages/ai/scripts/generate-models.ts:553] [E: packages/ai/scripts/generate-models.ts:556] [E: packages/ai/scripts/generate-models.ts:558]。
-10. OpenRouter reasoning: `getOpenRouterThinkingLevelMap()`；`supported_efforts` 复用 `getEffortThinkingLevelMap()`，`mandatory === true` 时 `off: null` [E: packages/ai/scripts/openrouter-reasoning-options.ts:12] [E: packages/ai/scripts/openrouter-reasoning-options.ts:16] [E: packages/ai/scripts/openrouter-reasoning-options.ts:20] [E: packages/ai/scripts/openrouter-reasoning-options.ts:22]。
-11. Google Gemma 4 在没有 effort map 时写 `{ off: null, minimal: "MINIMAL", low: null, medium: null, high: "HIGH" }`，供 `resolveGoogleThinkingLevel()` 消费 [E: packages/ai/scripts/generate-models.ts:1032] [E: packages/ai/scripts/generate-models.ts:1033] [E: packages/ai/src/api/google-shared.ts:48] [E: packages/ai/src/api/google-shared.ts:52]。
-12. xAI 生成行走 `openai-responses`（`xaiProvider` 的 `api` 是 `openAIResponsesApi()`）；没有 verified effort options 时 `off`/`minimal` 标 `null` [E: packages/ai/src/providers/xai.ts:7] [E: packages/ai/src/providers/xai.ts:22] [E: packages/ai/scripts/generate-models.ts:1077] [E: packages/ai/scripts/generate-models.ts:1078]。`grok-build-0.1` 仍在 `XAI_BUILTIN_EXCLUDED_MODEL_IDS` [E: packages/ai/scripts/generate-models.ts:473] [E: packages/ai/scripts/generate-models.ts:478]。
-13. Cloudflare AI Gateway：`workers-ai` upstream 走 `openai-completions` + compat base，id 保留 `workers-ai/${modelId}` [E: packages/ai/scripts/generate-models.ts:1981] [E: packages/ai/scripts/generate-models.ts:1982] [E: packages/ai/scripts/generate-models.ts:1984]。
-14. Anthropic fallback：`ANTHROPIC_ALLOWED_FALLBACK_MODELS` 把 `claude-fable-5` 映射到 `claude-opus-4-8` / `claude-opus-5`，把 `claude-opus-5` 映射到 `claude-opus-4-8`；`applyAnthropicAllowedFallbackModelMetadata()` 把目标行的 `provider` / `id` / `cost` 写入 `compat.allowedFallbackModels` [E: packages/ai/scripts/generate-models.ts:277] [E: packages/ai/scripts/generate-models.ts:278] [E: packages/ai/scripts/generate-models.ts:279] [E: packages/ai/scripts/generate-models.ts:843] [E: packages/ai/scripts/generate-models.ts:855]。
-15. Fireworks `processFireworksModels()`：id 含 `glm-` 或 `kimi-k3` 的行走 `openai-completions`；其余行走 `anthropic-messages`。Messages 行在 models.dev 标了 effort、或 id 落在 `FIREWORKS_ADAPTIVE_THINKING_FALLBACK_MODELS`（含 Fireworks 侧 `deepseek-v4-flash-0731` / `deepseek-v4-flash-vision-exp` / `deepseek-v4-pro-0813`）时写 `forceAdaptiveThinking: true`。`glm-5p2` 去掉 low/medium alias；`kimi-k3` 去掉 medium alias [E: packages/ai/scripts/generate-models.ts:1728] [E: packages/ai/scripts/generate-models.ts:1730] [E: packages/ai/scripts/generate-models.ts:1734] [E: packages/ai/scripts/generate-models.ts:1737] [E: packages/ai/scripts/generate-models.ts:1744] [E: packages/ai/scripts/generate-models.ts:1756] [E: packages/ai/scripts/generate-models.ts:305] [E: packages/ai/scripts/generate-models.ts:306] [E: packages/ai/scripts/generate-models.ts:307] [E: packages/ai/scripts/generate-models.ts:1187] [E: packages/ai/scripts/generate-models.ts:1190] [E: packages/ai/scripts/generate-models.ts:1192] [E: packages/ai/scripts/generate-models.ts:1194] [E: packages/ai/test/fireworks-models.test.ts:92]。
-16. GitHub Copilot：`gpt-*` / `grok-` / `oswe` / `mai-` 走 `openai-responses`；Claude 4.x/5.x 走 `anthropic-messages` [E: packages/ai/scripts/generate-models.ts:2360] [E: packages/ai/scripts/generate-models.ts:2364] [E: packages/ai/scripts/generate-models.ts:2369] [E: packages/ai/scripts/generate-models.ts:2372]。
-17. DeepSeek 官方 bucket 不读 models.dev 的 `data.deepseek` loop；生成器只 push 两行硬编码：`deepseek-flash`（显示名 DeepSeek V4.1 Flash，`input: ["text","image"]`，cost 0.3/1.2/0.006）与 `deepseek-v4-pro`（text-only，cost 1.32/3.96/0.044）。数组不再出现 `deepseek-v4-flash` 或 `deepseek-v4-flash-vision-exp` [E: packages/ai/scripts/generate-models.ts:3112] [E: packages/ai/scripts/generate-models.ts:3114] [E: packages/ai/scripts/generate-models.ts:3115] [E: packages/ai/scripts/generate-models.ts:3121] [E: packages/ai/scripts/generate-models.ts:3134] [E: packages/ai/scripts/generate-models.ts:3140]。
-18. OpenAI Codex 是显式数组，全部 `api: "openai-codex-responses"`、`provider: "openai-codex"`：`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.3-codex-spark`、`gpt-5.5`、`gpt-5.6-luna`、`gpt-5.6-sol`、`gpt-5.6-terra` [E: packages/ai/scripts/generate-models.ts:3244] [E: packages/ai/scripts/generate-models.ts:3246] [E: packages/ai/scripts/generate-models.ts:3258] [E: packages/ai/scripts/generate-models.ts:3270] [E: packages/ai/scripts/generate-models.ts:3282] [E: packages/ai/scripts/generate-models.ts:3294] [E: packages/ai/scripts/generate-models.ts:3306] [E: packages/ai/scripts/generate-models.ts:3318] [E: packages/ai/scripts/generate-models.ts:3330] [E: packages/ai/scripts/generate-models.ts:3342]。
-19. Image/classifier 生成：OpenRouter 另拉 `?output_modalities=image` 与 `?output_modalities=decisions` [E: packages/ai/scripts/generate-models.ts:1323] [E: packages/ai/scripts/generate-models.ts:1324]。TypeSafe Jev 来自 models.dev `type=decision` 的 `typesafe/jev-latest`（`api: "typesafe-system-one"`，`contextWindow` 默认 64000）[E: packages/ai/scripts/generate-models.ts:2691] [E: packages/ai/scripts/generate-models.ts:2698] [E: packages/ai/scripts/generate-models.ts:2700]。Vercel AI Gateway 把 `type === "evaluation"` 写成 `typesafe-system-one`，`baseUrl: https://ai-gateway.vercel.sh/typesafe/v1` [E: packages/ai/scripts/generate-models.ts:229] [E: packages/ai/scripts/generate-models.ts:1380] [E: packages/ai/scripts/generate-models.ts:1385] [E: packages/ai/scripts/generate-models.ts:1387]。硬编码 classifier 在生成末尾并入 `classifierModels`：OpenCode Zen `jev-1.13` / `jev-1.13-free`（`typesafe-system-one`），以及 Cloudflare Workers AI 三条 `cloudflare-workers-ai-system-one` 行 `@cf/cloudflare/clef`、`@cf/cloudflare/clef-flash`、`typesafe/jev` [E: packages/ai/scripts/generate-models.ts:2723] [E: packages/ai/scripts/generate-models.ts:2726] [E: packages/ai/scripts/generate-models.ts:2737] [E: packages/ai/scripts/generate-models.ts:2748] [E: packages/ai/scripts/generate-models.ts:2755] [E: packages/ai/scripts/generate-models.ts:2765] [E: packages/ai/scripts/generate-models.ts:2776] [E: packages/ai/scripts/generate-models.ts:3509] [E: packages/ai/scripts/generate-models.ts:3513] [E: packages/ai/scripts/generate-models.ts:3514]。Clef / Clef Flash 广告 `input: ["text"]`、`contextWindow: 65536`，cost.input 分别 0.24 / 0.09；单测按这两条 id 走 `/ai/run` [E: packages/ai/scripts/generate-models.ts:2760] [E: packages/ai/scripts/generate-models.ts:2761] [E: packages/ai/scripts/generate-models.ts:2762] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:107] [E: packages/ai/test/cloudflare-workers-ai-system-one.test.ts:108]。`llama-cpp-classify` 是 `KnownClassifierApi` 的第三个成员，但 **42 个 generated shard 都不导出它**——没有 `llama.cpp.models.ts`，运行时由 coding-agent llama.cpp 扩展合成 [E: packages/ai/src/types.ts:35] [E: packages/ai/src/models.generated.ts:265] [I]。含 image 输入的行套 `applyImageInputMetadata()`，默认 resize 2000×2000 / 4.5 MiB / jpeg 80 [E: packages/ai/scripts/generate-models.ts:424] [E: packages/ai/scripts/generate-models.ts:994] [E: packages/ai/scripts/generate-models.ts:1017]。
+### 模块化生成管线（`catalog/build.ts`）
 
-`getEffortThinkingLevelMap()` 只把 verified `effort` values 映射成 selectable levels：`none` 映射 `off`，`minimal` 到 `max` 逐项保留；单独的 `toggle` / `budget_tokens` / `default` / JSON `null` 不推导 map [E: packages/ai/scripts/models-dev-reasoning-options.ts:18] [E: packages/ai/scripts/models-dev-reasoning-options.ts:19] [E: packages/ai/scripts/models-dev-reasoning-options.ts:25] [E: packages/ai/scripts/models-dev-reasoning-options.ts:27] [E: packages/ai/test/reasoning-options.test.ts:4] [E: packages/ai/test/reasoning-options.test.ts:31] [E: packages/ai/test/reasoning-options.test.ts:34]。
+1. `loadCatalogSources(strict)` 顶层按顺序 `await load(...)` 拉取 models.dev v2、models.dev decisions、NVIDIA NIM、OpenRouter（默认列表 + `?output_modalities=image` + `?output_modalities=decisions`，OpenRouter 内部三列表经 `Promise.all` 并行拉取）、Vercel AI Gateway 与 Radius 公共配置 [E: packages/ai/catalog/sources/index.ts:72] [E: packages/ai/catalog/sources/index.ts:84] [E: packages/ai/catalog/sources/index.ts:89] [E: packages/ai/catalog/sources/index.ts:95] [E: packages/ai/catalog/sources/index.ts:97] [E: packages/ai/catalog/sources/index.ts:103] [E: packages/ai/catalog/sources/index.ts:104] [E: packages/ai/catalog/sources/openrouter.ts:144] [E: packages/ai/catalog/sources/openrouter.ts:145] [E: packages/ai/catalog/sources/openrouter.ts:146] [E: packages/ai/catalog/sources/openrouter.ts:147] [E: packages/ai/catalog/sources/openrouter.ts:148]。
+2. 第一阶段：对每个 `ProviderDefinition` 运行 `models(ctx)`（可经 `ctx.providerModels(id)` 派生自其他 provider 并做循环依赖检测），按 `id` 去重（首个源胜出）[E: packages/ai/catalog/build.ts:96] [E: packages/ai/catalog/build.ts:110] [E: packages/ai/catalog/build.ts:129]。
+3. 第二阶段：合并 `definition.compat` 默认值、DeepSeek compat 规则、`applyModelsDevEffort()`（仅对原生传 effort 的 adapter：Anthropic `forceAdaptiveThinking`、OpenAI/Azure/Codex Responses、OpenAI-thinkingFormat Completions），以及 `families/{openai,anthropic,deepseek,google}.ts` 共享规则 [E: packages/ai/catalog/build.ts:53] [E: packages/ai/catalog/build.ts:57] [E: packages/ai/catalog/build.ts:64] [E: packages/ai/catalog/build.ts:140] [E: packages/ai/catalog/build.ts:141] [E: packages/ai/catalog/build.ts:142]。
+4. 第三阶段：运行 `definition.finalize(model, ctx)`（provider 专属覆盖优先于共享规则），删除空 `compat`，并为含 `"image"` 输入的模型填充默认 resize 限额（2000×2000 / 4.5 MiB / jpeg 80）[E: packages/ai/catalog/build.ts:31] [E: packages/ai/catalog/build.ts:35] [E: packages/ai/catalog/build.ts:149] [E: packages/ai/catalog/build.ts:152]。
+5. 第四阶段：运行 `definition.finalizeAll(chat, ctx)`（如 Anthropic `allowedFallbackModels`），并分别调用 `definition.images?.(ctx)`（同样补默认 resize）与 `definition.classifiers?.(ctx)` [E: packages/ai/catalog/build.ts:154] [E: packages/ai/catalog/build.ts:156] [E: packages/ai/catalog/build.ts:158]。
+6. `catalog/generate.ts` 暂存并按 Schema v6 校验 `src/providers/data/`，写入 `.models.ts` 分片与 `models.generated.ts`，再原子替换数据目录；失败时回滚 [E: packages/ai/catalog/generate.ts:167] [E: packages/ai/catalog/generate.ts:245] [E: packages/ai/catalog/generate.ts:252]。
+
+### 关键 provider 规则（`catalog/providers/*.ts`）
+
+- **OpenRouter**: `buildOpenRouterCatalog()` 对 image 列表依据 `endpoints` 区分 `openrouter-images`（含 `/api/v1/images` 且不含 `/api/v1/chat/completions`）与 `openrouter-chat-images`；`decisionListed` 生成 `typesafe-system-one` 且显式 `compat: { imageInput: "state-image-urls", sendImageOptInHeader: false }`；`getOpenRouterThinkingLevelMap()` 复用 `getEffortThinkingLevelMap()`，在 `mandatory === true` 时置 `off: null`，否则（`mandatory !== true`）置 `off: "none"` [E: packages/ai/catalog/sources/openrouter.ts:15] [E: packages/ai/catalog/sources/openrouter.ts:23] [E: packages/ai/catalog/sources/openrouter.ts:25] [E: packages/ai/catalog/sources/openrouter.ts:96] [E: packages/ai/catalog/sources/openrouter.ts:102] [E: packages/ai/catalog/sources/openrouter.ts:129]。
+- **Google family**: `googleThinkingLevels()` 在无 effort map 时为 Gemma 4 提供 `{ off: null, minimal: "MINIMAL", low: null, medium: null, high: "HIGH" }`；`applyGoogleFamilyRules()` 推导 `thinkingConfig`、`requiresToolCallId` 与 `supportsStrictMode` [E: packages/ai/catalog/families/google.ts:17] [E: packages/ai/catalog/families/google.ts:23] [E: packages/ai/catalog/families/google.ts:36] [E: packages/ai/catalog/families/google.ts:41] [E: packages/ai/catalog/families/google.ts:43]。
+- **Google AI Ultra**: 固定 5 个 `google-interactions` 模型（`gemini-helium`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-4-carbon`、`gemini-3.5-flash-lite`），无模型列表接口 [E: packages/ai/catalog/providers/google-ai-ultra.ts:46] [E: packages/ai/catalog/providers/google-ai-ultra.ts:50]。
+- **xAI**: 走 `openai-responses` 并排除 `grok-4.20-0309-non-reasoning` / `grok-4.20-0309-reasoning`；无 verified effort map 时将 `off` / `minimal` 设为 `null` [E: packages/ai/catalog/providers/xai.ts:4] [E: packages/ai/catalog/providers/xai.ts:10] [E: packages/ai/catalog/providers/xai.ts:19]。
+- **Cloudflare AI Gateway**: `workers-ai` 上游保留 `workers-ai/${modelId}` 并镜像 `cloudflare-workers-ai` 补齐缺失行，走 `openai-completions` + `sendSessionAffinityHeaders: true` [E: packages/ai/catalog/providers/cloudflare-ai-gateway.ts:41] [E: packages/ai/catalog/providers/cloudflare-ai-gateway.ts:62] [E: packages/ai/catalog/providers/cloudflare-ai-gateway.ts:65]。
+- **Cloudflare Workers AI classifiers**: Clef 系列（`clef-2`、`clef`、`clef-flash`、`clef-omni`）现由 `modelsDevClassifiers()` 拉取（`protocol: "workers-ai-run"`，`compat: { imageInput: "images" }`，并按表补充 `maxPerRequest`）；`typesafe/jev` 与 `typesafe/jev-1.14.0` 仍硬编码（`input: ["text", "image"]`、`cost.input: 0.042`、`compat: { imageInput: "assets" }`）[E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:10] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:24] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:34] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:43] [E: packages/ai/catalog/providers/cloudflare-workers-ai.ts:48]。
+- **Anthropic**: `ALLOWED_FALLBACK_MODELS` 映射 `claude-fable-5` / `claude-fable-5-2` → `["claude-opus-4-8", "claude-opus-5"]` 与 `claude-opus-5` → `["claude-opus-4-8"]`，在 `finalizeAll` 写入 `compat.allowedFallbackModels` [E: packages/ai/catalog/providers/anthropic.ts:11] [E: packages/ai/catalog/providers/anthropic.ts:12] [E: packages/ai/catalog/providers/anthropic.ts:13] [E: packages/ai/catalog/providers/anthropic.ts:14] [E: packages/ai/catalog/providers/anthropic.ts:95]。
+- **Fireworks**: id 含 `glm-` 或 `kimi-k3` 的走 `openai-completions`，其余走 `anthropic-messages`；effort 模型与 fallback 集合（`qwen3p8-max`、`qwen3p8-2p4t-a95b`）设 `forceAdaptiveThinking: true`；`glm-5p2` 去掉 `minimal`/`low`/`medium`，`kimi-k3` 去掉 `medium` [E: packages/ai/catalog/providers/fireworks.ts:31] [E: packages/ai/catalog/providers/fireworks.ts:44] [E: packages/ai/catalog/providers/fireworks.ts:54] [E: packages/ai/catalog/providers/fireworks.ts:78] [E: packages/ai/catalog/providers/fireworks.ts:81]。
+- **GitHub Copilot**: Claude 4.x/5.x 走 `anthropic-messages`，`gpt-*` / `grok-` / `oswe` / `mai-` 走 `openai-responses`，其余走 `openai-completions`；classifiers 硬编码 `gpt-6-luna-decisions`（`openai-decisions`）与 `microsoft-decision-1`（`typesafe-system-one`）[E: packages/ai/catalog/providers/github-copilot.ts:59] [E: packages/ai/catalog/providers/github-copilot.ts:60] [E: packages/ai/catalog/providers/github-copilot.ts:83] [E: packages/ai/catalog/providers/github-copilot.ts:99] [E: packages/ai/catalog/providers/github-copilot.ts:139]。
+- **DeepSeek**: 硬编码 `deepseek-flash`（DeepSeek V4.1 Flash，`input: ["text", "image"]`，cost 0.3/1.2/0.006）与 `deepseek-v4-pro`（text-only，cost 1.32/3.96/0.044）[E: packages/ai/catalog/providers/deepseek.ts:10] [E: packages/ai/catalog/providers/deepseek.ts:24]。
+- **OpenAI / OpenAI Codex**: OpenAI 硬编码 `gpt-6-luna`（`openai-decisions`，`contextWindow: 922000`）；Codex 显式数组含 11 个 `openai-codex-responses` 模型（`gpt-6.3-astra` 至 `gpt-5.6-terra`，已无 `gpt-5.5` 与 `gpt-5.3-codex-spark`）[E: packages/ai/catalog/providers/openai.ts:66] [E: packages/ai/catalog/providers/openai-codex.ts:16] [E: packages/ai/catalog/providers/openai-codex.ts:19] [E: packages/ai/catalog/providers/openai-codex.ts:29]。
+- **TypeSafe / Baseten / OpenCode / OpenCode Go / Vercel AI Gateway / Radius**: TypeSafe 读 `modelsDevDecisions["typesafe/jev-latest"]` 并设 `input: ["text", "image"]`、`compat: { imageInput: "assets", sendImageOptInHeader: true }` [E: packages/ai/catalog/providers/typesafe.ts:7] [E: packages/ai/catalog/providers/typesafe.ts:23] [E: packages/ai/catalog/providers/typesafe.ts:28]；Baseten、OpenCode Zen、OpenCode Go 均经 `modelsDevClassifiers(..., { protocol: "systemone", compat: { imageInput: "state-image-urls", sendImageOptInHeader: false } })` [E: packages/ai/catalog/providers/baseten.ts:89] [E: packages/ai/catalog/providers/opencode.ts:162] [E: packages/ai/catalog/providers/opencode-go.ts:7]；Vercel AI Gateway 将 `type === "evaluation"` 映射为 `typesafe-system-one` [E: packages/ai/catalog/sources/vercel-ai-gateway.ts:102]；Radius 拉取公共 `/v1/config` 填充三类模型 [E: packages/ai/catalog/providers/radius.ts:4] [E: packages/ai/catalog/providers/radius.ts:6]。
+
+### Runtime 查找与计费
+
+`calculateCost(model, usage)` 依据 `input + cacheRead + cacheWrite` 选择最高命中 `inputTokensAbove` 的定价档位，处理 Anthropic 2x `cacheWrite1h` 与 image 模型 `imageOutput` 计价（缺失 `imageOutput` 拆分时保守按全部 `output` 计入图像价），最终置 `usage.cost.totalFromProvider = false` [E: packages/ai/src/models.ts:1337] [E: packages/ai/src/models.ts:1353] [E: packages/ai/src/models.ts:1354] [E: packages/ai/src/models.ts:1360]。
+
+`hasApi(model, api)` 仅对 chat 模型且 `model.api === api` 返回 `true` [E: packages/ai/src/models.ts:1333] [E: packages/ai/src/models.ts:1334]。`getSupportedThinkingLevels()` 仅在 `thinkingLevelMap` 显式提供映射时报告 `xhigh` / `max` [E: packages/ai/src/models.ts:1364] [E: packages/ai/src/models.ts:1366] [E: packages/ai/src/models.ts:1369]。
 
 ## 设计动机与权衡
 
-Static catalog read 与 runtime collection 是两条路径：`getBuiltin*` 只读 generated metadata；`builtinModels()` 返回含 auth / refresh / stream / generateImages / classify 的 collection [E: packages/ai/src/providers/all.ts:62] [E: packages/ai/src/providers/all.ts:184] [E: packages/ai/src/models.ts:346] [E: packages/ai/src/models.ts:353] [I]。
-
-未限定 type 的读取保持 chat-only，避免把 `type: "image"` / `"classifier"` 送进 stream picker 或旧 compat `getModels()` [E: packages/ai/src/models.ts:429] [E: packages/ai/src/providers/all.ts:104] [E: packages/ai/test/images-models.test.ts:374] [I]。
-
-`calculateCost()` mutates and returns `usage.cost`，让 API 模块 parse usage 后把 cost 留在同一 `Usage` 对象上 [E: packages/ai/src/models.ts:1198] [E: packages/ai/src/models.ts:1216] [E: packages/ai/src/models.ts:1217] [I]。
-
-`hasApi(model, api)` 只对 chat 且 `model.api === api` 收窄；非 chat 即使 api 字符串相同也是 false [E: packages/ai/src/models.ts:1194] [E: packages/ai/src/models.ts:1195]。
-
-`getSupportedThinkingLevels()` 的扩展顺序含 `max`；与 `xhigh` 一样，只有 `thinkingLevelMap` 明确提供映射才报告支持 [E: packages/ai/src/models.ts:1220] [E: packages/ai/src/models.ts:1222] [E: packages/ai/src/models.ts:1228]。
+- 模块化 `catalog/` 将"上游来源拉取"（`sources/`）、"provider 映射"（`providers/`）与"跨 host 模型家族事实"（`families/`）解耦，替代数千行单文件脚本 [E: packages/ai/catalog/build.ts:85]。
+- 未限定 type 的读取保持 chat-only，防止 `type: "image"` / `"classifier"` 混入对话选择器 [E: packages/ai/src/models.ts:478] [E: packages/ai/test/images-models.test.ts:375] [E: packages/ai/test/classifier-models.test.ts:212]。
+- `getEffortThinkingLevelMap()` 仅认 verified `effort` 值，不从裸 `toggle` / `budget_tokens` / `null` / `"default"` 推导级别表 [E: packages/ai/catalog/reasoning.ts:12] [E: packages/ai/test/reasoning-options.test.ts:32] [E: packages/ai/test/reasoning-options.test.ts:33] [E: packages/ai/test/reasoning-options.test.ts:34]。
 
 ## Gotcha
 
-- `models.generated.ts`、provider `.models.ts` 与 ignored `providers/data/*.json` 是同一次生成的耦合输出；`build:offline` 先 `check:model-data` 再把 data 复制到 dist [E: packages/ai/package.json:60] [E: packages/ai/package.json:63] [E: packages/ai/package.json:65] [E: packages/ai/scripts/generate-models.ts:3671] [I]。
-- `getBuiltinModel()` / `getBuiltinImageModel()` / `getBuiltinClassifierModel()` 的 TypeScript 签名不包含 `undefined`，实现却是 optional index + cast [E: packages/ai/src/providers/all.ts:66] [E: packages/ai/src/providers/all.ts:76] [E: packages/ai/src/providers/all.ts:89] [I]。
-- `getBuiltinProviders()` 与 `builtinProviders()` 现在都是 42，且 MODELS 含 radius；二者仍是不同数据结构（key 列表 vs factory 数组）[E: packages/ai/src/providers/all.ts:94] [E: packages/ai/src/providers/all.ts:136] [I]。
-- `ModelsImpl.getModels()` 是 best-effort：未知 provider 和 throwing `getModels()` 都产出空列表 [E: packages/ai/src/models.ts:432] [E: packages/ai/src/models.ts:434]。
-- flattened row 仍只存在于 gitignored JSON。目标模型数必须绑定官方 artifact 与带时间/hash 的远端快照，不能仅由 42 个 key 推导 row 数 [I]。Generator 会读 models.dev、OpenRouter、Vercel、NVIDIA 等远端目录，今天重跑可以得到不同 snapshot [E: packages/ai/scripts/generate-models.ts:1318] [I]。
-- `qwen-token-plan-individual` allowlist 仍含 `deepseek-v4-flash-0731`；那是国际 Token Plan 的过滤 id，不是官方 DeepSeek bucket 行。Fireworks fallback set 里的 `accounts/fireworks/models/deepseek-v4-flash-vision-exp` 只作用于 Fireworks Messages [E: packages/ai/scripts/generate-models.ts:307] [E: packages/ai/scripts/generate-models.ts:332]。
-- `llama-cpp-classify` 扩展了 `KnownClassifierApi`（现 3 个），但 grouped catalog 实例仍是 42 个 generated shard，不要把 llama.cpp 算成第 43 个 bucket [E: packages/ai/src/types.ts:35] [E: packages/ai/src/models.generated.ts:265]。
-- Cloudflare Clef / Clef Flash / `typesafe/jev` 是 generator 硬编码，不来自 models.dev；重跑 generate-models 也不会从远端目录“发现”它们 [E: packages/ai/scripts/generate-models.ts:2748] [E: packages/ai/scripts/generate-models.ts:2755]。
+- `models.generated.ts`、`*.models.ts` 与 ignored `src/providers/data/*.json` 是耦合产物；`build:offline` 先跑 `check:model-data` 再把 `src/providers/data` 复制进 `dist` [E: packages/ai/package.json:76] [E: packages/ai/package.json:78]。
+- `getBuiltinModel()` / `getBuiltinImageModel()` / `getBuiltinClassifierModel()` 的 TypeScript 返回类型不含 `undefined`，但实现是可选下标加 cast [E: packages/ai/src/providers/all.ts:68] [E: packages/ai/src/providers/all.ts:78] [E: packages/ai/src/providers/all.ts:91]。
+- `llama-cpp-classify` 不进入 44 个静态 shard，由 coding-agent llama.cpp 扩展在运行时动态合成 [E: packages/ai/src/types.ts:89] [E: packages/ai/src/models.generated.ts:277]。
+- gitignored JSON 不在仓库 checkout 中，具体展平后的模型数量需绑定发布制品与生成快照，不能仅靠 44 个 bucket 推断 [I]。
 
 ## 跨包边界
 
-[subsys.ai.provider-registry](provider-registry.md) owns provider membership 与 factory 构造；本节点说明 model discovery 如何使用那些 helper 以及三分 catalog 边界 [E: packages/ai/src/providers/all.ts:136] [E: packages/ai/src/providers/all.ts:184] [I]。
+[subsys.ai.provider-registry](provider-registry.md) 负责 runtime provider membership（43 个默认 + `googleAiUltraProvider`）；[subsys.ai.model-catalog-publication](model-catalog-publication.md) 负责生成 JSON bundle、兼容版本检查、R2 发布与 Nix catalog pin。
 
-[ref.ai.model-catalog](../../reference/model-catalog.md) 记录 42 个 bucket 结构、官方 DeepSeek / Codex 硬编码 id 与 Individual allowlist；本节点写 catalog 装配、refresh、schema v6 与 generator reasoning / Fireworks 路由，不枚举 gitignored JSON 里的上千模型 [E: packages/ai/src/models.generated.ts:47] [E: packages/ai/src/models.generated.ts:89] [I]。
-
-[subsys.ai.image-generation](image-generation.md) 与 [ref.ai.image-models](../../reference/image-models.md) 覆盖 `IMAGE_MODELS` 的 runtime 与结构 catalog [I]。
-
-[subsys.ai.classifiers](classifiers.md) 覆盖 `Models.classify()` 与三个 `KnownClassifierApi`（含 Clef 信封与 llama.cpp 标签读出）；本节点只写这些行怎样进入 `CLASSIFIER_MODELS` 或不进入 [I]。
-
-[ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md) 枚举 10 chat + 1 image + 3 classifier API key；本节点不展开 wire payload [I]。
+[subsys.ai.image-generation](image-generation.md) 与 [subsys.ai.classifiers](classifiers.md) 分别覆盖 `generateImages()` 与 `classify()` 协议实现。
 
 ## Sources
 
@@ -171,13 +179,35 @@ Static catalog read 与 runtime collection 是两条路径：`getBuiltin*` 只�
 - packages/ai/src/providers/openrouter.models.ts
 - packages/ai/src/providers/typesafe.models.ts
 - packages/ai/src/providers/radius.models.ts
+- packages/ai/src/providers/google-ai-ultra.models.ts
 - packages/ai/src/providers/radius.ts
 - packages/ai/src/types.ts
 - packages/ai/src/api/google-shared.ts
-- packages/ai/src/providers/xai.ts
-- packages/ai/scripts/generate-models.ts
-- packages/ai/scripts/models-dev-reasoning-options.ts
-- packages/ai/scripts/openrouter-reasoning-options.ts
+- packages/ai/catalog/generate.ts
+- packages/ai/catalog/build.ts
+- packages/ai/catalog/define.ts
+- packages/ai/catalog/reasoning.ts
+- packages/ai/catalog/sources/index.ts
+- packages/ai/catalog/sources/openrouter.ts
+- packages/ai/catalog/sources/vercel-ai-gateway.ts
+- packages/ai/catalog/providers/anthropic.ts
+- packages/ai/catalog/providers/baseten.ts
+- packages/ai/catalog/providers/cloudflare-ai-gateway.ts
+- packages/ai/catalog/providers/cloudflare-workers-ai.ts
+- packages/ai/catalog/providers/deepseek.ts
+- packages/ai/catalog/providers/fireworks.ts
+- packages/ai/catalog/providers/github-copilot.ts
+- packages/ai/catalog/providers/google-ai-ultra.ts
+- packages/ai/catalog/providers/openai.ts
+- packages/ai/catalog/providers/openai-codex.ts
+- packages/ai/catalog/providers/opencode.ts
+- packages/ai/catalog/providers/opencode-go.ts
+- packages/ai/catalog/providers/openrouter.ts
+- packages/ai/catalog/providers/radius.ts
+- packages/ai/catalog/providers/typesafe.ts
+- packages/ai/catalog/providers/vercel-ai-gateway.ts
+- packages/ai/catalog/providers/xai.ts
+- packages/ai/catalog/families/google.ts
 - packages/ai/scripts/model-data.ts
 - packages/ai/scripts/check-model-data.ts
 - packages/ai/package.json
@@ -190,8 +220,9 @@ Static catalog read 与 runtime collection 是两条路径：`getBuiltin*` 只�
 ## 相关
 
 - [subsys.ai.provider-registry](provider-registry.md): provider factory registry 与 runtime membership。
-- [ref.ai.model-catalog](../../reference/model-catalog.md): generated chat catalog 结构与硬编码 id（含 Clef / OpenCode Jev）。
+- [ref.ai.model-catalog](../../reference/model-catalog.md): generated chat catalog 结构。
 - [subsys.ai.image-generation](image-generation.md): `Models.generateImages()` 与 `type: "image"`。
 - [ref.ai.image-models](../../reference/image-models.md): `IMAGE_MODELS` 结构 catalog。
-- [subsys.ai.classifiers](classifiers.md): `KnownClassifierApi` 三个取值与 `classify()` 分派。
-- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 10 chat + 1 image + 3 classifier API key。
+- [subsys.ai.classifiers](classifiers.md): 5 个 `KnownClassifierApi` 与 `classify()` 分派。
+- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 19 个 wire 协议 key。
+- [subsys.ai.google-interactions](google-interactions.md): Google AI Ultra 与 `google-interactions` 协议。

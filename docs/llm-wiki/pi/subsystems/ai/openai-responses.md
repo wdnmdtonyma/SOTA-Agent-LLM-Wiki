@@ -5,158 +5,147 @@ kind: subsystem
 tier: T2
 pkg: ai
 source:
- - packages/ai/src/api/openai-responses.ts
- - packages/ai/src/api/openai-responses-shared.ts
- - packages/ai/src/utils/transcript.ts
- - packages/ai/src/api/constrained-sampling.ts
- - packages/ai/src/api/simple-options.ts
- - packages/ai/src/types.ts
- - packages/ai/src/models.ts
- - packages/ai/src/api/azure-openai-responses.ts
- - packages/ai/src/api/openai-codex-responses.ts
- - packages/ai/src/utils/pi-user-agent.ts
- - packages/ai/src/providers/xai.ts
- - packages/ai/scripts/generate-models.ts
- - packages/ai/test/openai-responses-namespace.test.ts
- - packages/ai/test/transcript-tool-changes.test.ts
+  - packages/ai/src/api/openai-responses.ts
+  - packages/ai/src/api/openai-responses-shared.ts
+  - packages/ai/src/utils/transcript.ts
+  - packages/ai/src/utils/identity.ts
+  - packages/ai/src/utils/provider-retry.ts
+  - packages/ai/src/api/constrained-sampling.ts
+  - packages/ai/src/api/simple-options.ts
+  - packages/ai/src/types.ts
+  - packages/ai/src/providers/compat-schema.ts
+  - packages/ai/src/models.ts
+  - packages/ai/src/api/azure-openai-responses.ts
+  - packages/ai/src/api/openai-codex-responses.ts
+  - packages/ai/src/providers/xai.ts
+  - packages/ai/catalog/providers/openai.ts
+  - packages/ai/catalog/families/openai.ts
+  - packages/ai/test/openai-responses-namespace.test.ts
+  - packages/ai/test/transcript-tool-changes.test.ts
 symbols:
- - stream
- - OpenAIResponsesOptions
- - convertResponsesTools
- - resolveTranscriptTools
+  - stream
+  - streamSimple
+  - OpenAIResponsesOptions
+  - prepareResponsesPrompt
+  - convertResponsesMessages
+  - convertResponsesTools
+  - getResponsesToolSupport
+  - processResponsesStream
 related:
- - subsys.ai.wire-protocol-dispatch
- - subsys.ai.openai-completions
+  - subsys.ai.wire-protocol-dispatch
+  - subsys.ai.openai-completions
+  - subsys.ai.prompt-caching
+  - subsys.ai.provider-retry
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.openai-responses` 描述 `pi-ai` 的 OpenAI Responses API wire 入口:把统一 `Model + TranscriptContext + StreamOptions` 转成 `client.responses.create(...stream: true)`,再把 Responses stream events 归一成 `AssistantMessageEventStream`。已删除的 `deferred-tools.ts` 不再参与本 adapter。
+> `subsys.ai.openai-responses` 描述 `pi-ai` 的 OpenAI Responses API wire 入口:把统一 `Model + TranscriptContext + StreamOptions` 经 `prepareResponsesPrompt` 转成 `client.responses.create(..., stream: true)` 请求,再经 `processResponsesStream` 归一成 `AssistantMessageEventStream`。
 
 ## 能回答的问题
 
-- `openai-responses` 的 `stream` 如何建立 OpenAI client、请求 payload 和 normalized assistant stream?
-- `OpenAIResponsesOptions` 支持哪些 Responses 专属请求字段?
-- transcript system messages、tool definitions、tool results 如何转换为 Responses `input` / `tools`?
-- `supportsToolSearch` 怎样用 `tool_search_call` / `tool_search_output` 做 prefix deferral?
-- `samplingParams` 与 `samplingParamsByThinkingLevel` 的合并顺序是什么? direct `stream`/`complete` 会不会读 thinking-level map?
-- Responses 的 reasoning/text/tool-call/usage event 如何映射回 `AssistantMessage` 内容块和事件?
-- `openai-responses.ts` 与 `openai-responses-shared.ts` 的边界在哪里?
-- tool-call `namespace` 何时 round-trip、何时在 replay 时丢弃?
-- 维护 OpenAI Responses wire 协议时有哪些容易踩到的 id、cache、reasoning、pricing gotcha?
+- `openai-responses` 的 `stream` 如何建立 OpenAI client、处理 `isChatGPTSignIn`、重试并在错误/重试时触发 `onResponse`?
+- `prepareResponsesPrompt` 与 `getResponsesToolSupport` 如何处理 `additional_tools` 与 `tool_search_*`?
+- `supportsMidConvoEffort` 如何以 `configuration_update` 保持缓存?
+- `input_transformations` 的 reasoning item 移除诊断(`prefix_mismatch`)与工具调用 `status: "completed"` 回放修复了什么?
+- `promptCacheKeyMode`、`prompt_cache_retention` 与 GPT-5.6+ `prompt_cache_options` 如何交互?
+- `gpt-6.3-astra`、`gpt-6.2-*`、`gpt-6.1-terra` 在 catalog 中编码了哪些约束?
+- `samplingParams` 与 `samplingParamsByThinkingLevel` 的合并顺序是什么?
 
 ## 职责边界
 
-`packages/ai/src/api/openai-responses.ts` 是 OpenAI Responses 的顶层 wire implementation:它导出 `OpenAIResponsesOptions`、`stream`、`streamSimple`。`stream` 接收 `TranscriptContext`,先创建 `AssistantMessageEventStream`,再 `resolveTranscript(context, supportsMidConvoSystemMessages)`,构造 OpenAI SDK client,组装 `ResponseCreateParamsStreaming`,调用 `client.responses.create(params, requestOptions).withResponse()`,并在成功时 push `start` / `done`,失败时 push `error`。[E: packages/ai/src/api/openai-responses.ts:127] [E: packages/ai/src/api/openai-responses.ts:129] [E: packages/ai/src/api/openai-responses.ts:132] [E: packages/ai/src/api/openai-responses.ts:133] [E: packages/ai/src/api/openai-responses.ts:184] [E: packages/ai/src/api/openai-responses.ts:192]
+`packages/ai/src/api/openai-responses.ts` 导出 `OpenAIResponsesOptions`、`stream`、`streamSimple`。`stream` 接收 `TranscriptContext`,调用 `resolveTranscript(context, getCompat(model).supportsMidConvoSystemMessages)`,创建 OpenAI SDK client,组装 `ResponseCreateParamsStreaming`,以 `maxRetries: 0` 交由 `retryProviderRequest` 调用 `client.responses.create(params, requestOptions).withResponse()`。[E: packages/ai/src/api/openai-responses.ts:150] [E: packages/ai/src/api/openai-responses.ts:154] [E: packages/ai/src/api/openai-responses.ts:156] [E: packages/ai/src/api/openai-responses.ts:212] [E: packages/ai/src/api/openai-responses.ts:216] [E: packages/ai/src/api/openai-responses.ts:220]
 
-`packages/ai/src/api/openai-responses-shared.ts` 是 Responses-family 的 reusable conversion/streaming layer:顶层文件从 shared 导入 `convertResponsesMessages`、`convertResponsesTools`、`processResponsesStream`。[E: packages/ai/src/api/openai-responses.ts:28] [E: packages/ai/src/api/openai-responses.ts:194] [E: packages/ai/src/api/openai-responses-shared.ts:145] [E: packages/ai/src/api/openai-responses-shared.ts:360] [E: packages/ai/src/api/openai-responses-shared.ts:433]
+`packages/ai/src/api/openai-responses-shared.ts` 是 Responses family 共用转换与流解析层,导出 `getResponsesToolSupport`、`convertResponsesMessages`、`prepareResponsesPrompt`、`convertResponsesTools`、`processResponsesStream`。[E: packages/ai/src/api/openai-responses-shared.ts:168] [E: packages/ai/src/api/openai-responses-shared.ts:194] [E: packages/ai/src/api/openai-responses-shared.ts:204] [E: packages/ai/src/api/openai-responses-shared.ts:481] [E: packages/ai/src/api/openai-responses-shared.ts:541]
 
-公开 `Models.stream` / `complete` 仍接受 `Context`;它们在 dispatch 前 `normalizeContext()`,本 adapter 只看见 `TranscriptContext`。[E: packages/ai/src/models.ts:876] [E: packages/ai/src/models.ts:881] [E: packages/ai/src/models.ts:897] [E: packages/ai/src/utils/transcript.ts:30]
+公开 `Models.stream` / `complete` 在 dispatch 前执行 `normalizeContext()`,本 adapter 只接收 `TranscriptContext`。[E: packages/ai/src/models.ts:967] [E: packages/ai/src/models.ts:972] [E: packages/ai/src/models.ts:993] [E: packages/ai/src/utils/transcript.ts:30]
 
-## 关键文件
+## 数据模型与 Compat 默认值
 
-- `packages/ai/src/api/openai-responses.ts`: OpenAI SDK client、headers/session id/cache retention、Responses request fields、`samplingParams` merge、service tier pricing multiplier、`streamSimple` reasoning clamp。[E: packages/ai/src/api/openai-responses.ts:82] [E: packages/ai/src/api/openai-responses.ts:258] [E: packages/ai/src/api/openai-responses.ts:302] [E: packages/ai/src/api/openai-responses.ts:383] [E: packages/ai/src/api/openai-responses.ts:238]
-- `packages/ai/src/api/openai-responses-shared.ts`: unified messages/tools 到 Responses shape 的转换,含 `supportsToolSearch` 的 `tool_search_*` items;Responses stream event 到 `thinking_*` / `text_*` / `toolcall_*` / usage / stop reason 的转换。[E: packages/ai/src/api/openai-responses-shared.ts:145] [E: packages/ai/src/api/openai-responses-shared.ts:195] [E: packages/ai/src/api/openai-responses-shared.ts:360] [E: packages/ai/src/api/openai-responses-shared.ts:433]
+`OpenAIResponsesOptions` 扩展 `StreamOptions`,增加 `reasoningEffort`、`reasoningSummary`、`serviceTier` 与 `toolChoice`。[E: packages/ai/src/api/openai-responses.ts:140] [E: packages/ai/src/api/openai-responses.ts:140] [E: packages/ai/src/api/openai-responses.ts:141] [E: packages/ai/src/api/openai-responses.ts:142] [E: packages/ai/src/api/openai-responses.ts:143]
 
-## 数据模型
+`getCompat` 默认值:`supportsDeveloperRole: true`、`supportsMidConvoSystemMessages: false`、`promptCacheKeyMode: "auto"`、`supportsLongCacheRetention: true`、`supportsStrictMode: false`、`supportsOpenAIGrammarTools: false`、`supportsAdditionalTools: false`、`supportsToolSearch: false`、`supportsExplicitPromptCacheMode: false`、`supportsMaxOutputTokens: true`、`supportsMidConvoEffort: false`。[E: packages/ai/src/api/openai-responses.ts:86] [E: packages/ai/src/api/openai-responses.ts:91] [E: packages/ai/src/api/openai-responses.ts:93] [E: packages/ai/src/api/openai-responses.ts:95] [E: packages/ai/src/api/openai-responses.ts:96] [E: packages/ai/src/api/openai-responses.ts:97] [E: packages/ai/src/api/openai-responses.ts:99] [E: packages/ai/src/providers/compat-schema.ts:376]
 
-`OpenAIResponsesOptions` 扩展统一 `StreamOptions`,新增 `reasoningEffort`、`reasoningSummary`、`serviceTier` 与 `toolChoice`;`reasoningEffort` 允许 `minimal | low | medium | high | xhigh | max`,`reasoningSummary` 允许 `auto | detailed | concise | null`,`serviceTier` 与 `toolChoice` 直接沿用 OpenAI SDK request 类型。`samplingParams` 继承自 `StreamOptions`。[E: packages/ai/src/api/openai-responses.ts:117] [E: packages/ai/src/api/openai-responses.ts:118] [E: packages/ai/src/api/openai-responses.ts:119] [E: packages/ai/src/api/openai-responses.ts:120] [E: packages/ai/src/types.ts:209]
+`isChatGPTSignIn` 判定直连 `https://api.openai.com/v1` 且凭证不以 `sk-` 开头时,会省略 `prompt_cache_retention`、`prompt_cache_options`、`max_output_tokens`、`temperature`,并禁用 `configuration_update` items;出错时针对 `subscription_sharing_usage_limit_exceeded` 与 `subscription_sharing_workplace_individual_usage_limit_exceeded` 追加使用限制提示。[E: packages/ai/src/api/openai-responses.ts:44] [E: packages/ai/src/api/openai-responses.ts:113] [E: packages/ai/src/api/openai-responses.ts:256] [E: packages/ai/src/api/openai-responses.ts:257] [E: packages/ai/src/api/openai-responses.ts:359] [E: packages/ai/src/api/openai-responses.ts:365] [E: packages/ai/src/api/openai-responses.ts:371]
 
-`stream` 初始化的 `AssistantMessage` 会记录 assistant role、空 content、`api`、provider、model、零值 usage/cost、`stopReason: "pending"` 和 timestamp。[E: packages/ai/src/api/openai-responses.ts:137] [E: packages/ai/src/api/openai-responses.ts:151]
+## `additional_tools` 与 Tool Search
 
-`getCompat` 默认 `supportsAdditionalTools: false`、`supportsToolSearch: false`、`supportsStrictMode: false`;catalog 对验证过的 OpenAI / Codex 模型打开 `supportsToolSearch`。[E: packages/ai/src/api/openai-responses.ts:88] [E: packages/ai/src/api/openai-responses.ts:90] [E: packages/ai/src/api/openai-responses.ts:91] [E: packages/ai/src/types.ts:887] [E: packages/ai/scripts/generate-models.ts:900] [E: packages/ai/scripts/generate-models.ts:910]
+`getResponsesToolSupport` 返回三态 `TranscriptToolSupport`:
+- `supportsMidConvoSystemMessages && supportsAdditionalTools` 时返回 `"changes"`:`resolveTranscriptTools` 使顶层 `tools` 为空,所有工具(含初始工具)都在 `input` 中以 `{ type: "additional_tools", role: "developer", tools }` 声明;后续批次前附 `renderIncrementalToolsNotice`(列出仍不可用工具),真移除工具以 `renderToolRemovalNotice` 文本公告。[E: packages/ai/src/api/openai-responses-shared.ts:168] [E: packages/ai/src/api/openai-responses-shared.ts:171] [E: packages/ai/src/api/openai-responses-shared.ts:183] [E: packages/ai/src/api/openai-responses-shared.ts:189] [E: packages/ai/src/api/openai-responses-shared.ts:261] [E: packages/ai/src/api/openai-responses-shared.ts:267]
+- 否则若 `supportsToolSearch` 为真,返回 `"additions"`:后续新增工具编为 completed `tool_search_call` + `tool_search_output`,output tools 经 `convertResponsesTools(..., { toolSearchResult: true })` 带 `defer_loading: true`。[E: packages/ai/src/api/openai-responses-shared.ts:172] [E: packages/ai/src/api/openai-responses-shared.ts:276] [E: packages/ai/src/api/openai-responses-shared.ts:283] [E: packages/ai/src/api/openai-responses-shared.ts:496] [E: packages/ai/test/transcript-tool-changes.test.ts:370]
+- 否则返回 `"none"`:顶层 `params.tools` 放置完整当前工具列表。[E: packages/ai/src/api/openai-responses-shared.ts:172] [E: packages/ai/src/api/openai-responses.ts:382]
 
-## Tool search 与 prefix deferral
+## 缓存友好的 Thinking Level 变更与 GPT-6.x 约束
 
-本 adapter **不再**调用 `splitDeferredTools()`。工具拆分改由 `resolveTranscriptTools(messages, supportsAdditionalTools || supportsToolSearch)`:能锚定 additions 且没有 removal/redeclare 时,`requestTools` 只含 leading system 的 `toolsAdded`;later `toolsAdded` 作为 in-place additions。否则 `requestTools` 就是 `getCurrentTools()` 的完整当前集。[E: packages/ai/src/api/openai-responses.ts:312] [E: packages/ai/src/api/openai-responses.ts:314] [E: packages/ai/src/utils/transcript.ts:229] [E: packages/ai/src/utils/transcript.ts:232]
+`getConfigurationUpdateEffort` 在 `compat.supportsMidConvoEffort` 为真、存在 `options.reasoningEffort` 且非 `isChatGPTSignIn` 时启用:顶层 `params.reasoning.effort` 固定为 `CONFIGURATION_UPDATE_REQUEST_EFFORT = "medium"`,实际级别记入 `output.providerThinkingLevel`,并由 `renderResponsesTranscript` 在历史同模型 assistant 消息前(有 `providerThinkingLevel`)与请求末尾插入 `{ type: "configuration_update", reasoning: { effort } }`,避免改写顶层 `reasoning.effort` 打穿缓存。[E: packages/ai/src/api/openai-responses.ts:38] [E: packages/ai/src/api/openai-responses.ts:104] [E: packages/ai/src/api/openai-responses.ts:166] [E: packages/ai/src/api/openai-responses.ts:392] [E: packages/ai/src/api/openai-responses-shared.ts:299] [E: packages/ai/src/api/openai-responses-shared.ts:443] [E: packages/ai/src/api/openai-responses-shared.ts:472]
 
-`convertResponsesMessages` 对 later system message 的 additions:`supportsAdditionalTools` 优先发 Responses `additional_tools` developer item;`supportsToolSearch` 才发 completed `tool_search_call` + `tool_search_output`。`tool_search_output.tools` 经 `convertResponsesTools(..., { toolSearchResult: true })` 带上 `defer_loading: true`,这是 **prefix deferral** 路径:later tools 不进 top-level `tools`,而是作为 search result 挂在 transcript 上,保留 cached prefix。[E: packages/ai/src/api/openai-responses-shared.ts:184] [E: packages/ai/src/api/openai-responses-shared.ts:187] [E: packages/ai/src/api/openai-responses-shared.ts:195] [E: packages/ai/src/api/openai-responses-shared.ts:199] [E: packages/ai/src/api/openai-responses-shared.ts:206] [E: packages/ai/src/api/openai-responses-shared.ts:210] [E: packages/ai/src/api/openai-responses-shared.ts:377] [E: packages/ai/src/api/openai-responses-shared.ts:390] [E: packages/ai/test/transcript-tool-changes.test.ts:275]
+`packages/ai/catalog/families/openai.ts` 与 `catalog/providers/openai.ts` 对 GPT-5.6 / GPT-6.x 编码了以下约束:
+- `OPENAI_TOOL_SEARCH_MODEL_IDS` 覆盖 `gpt-5.6-{sol,terra,luna}`、`gpt-6-{astra,sol,luna}`、`gpt-6.1-{sol,terra}`、`gpt-6.2-{astra,sol}`、`gpt-6.3-astra`。[E: packages/ai/catalog/families/openai.ts:64] [E: packages/ai/catalog/families/openai.ts:69] [E: packages/ai/catalog/families/openai.ts:72] [E: packages/ai/catalog/providers/openai.ts:112]
+- `OPENAI_MID_CONVO_EFFORT_MODEL_IDS` 覆盖 `gpt-6-{astra,sol,luna}`、`gpt-6.1-{sol,terra}`、`gpt-6.2-{astra,sol}`、`gpt-6.3-astra`,在 OpenAI catalog 中启用 `supportsMidConvoEffort: true`。[E: packages/ai/catalog/families/openai.ts:81] [E: packages/ai/catalog/families/openai.ts:86] [E: packages/ai/catalog/providers/openai.ts:125]
+- `GPT_6_MODEL_IDS` 均拒绝 `"minimal"`(`minimal: null`);其中 `GPT_6_NO_NONE_EFFORT_MODEL_IDS`(`gpt-6-astra`、`gpt-6.1-sol`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.3-astra`)还拒绝 `reasoning.effort: "none"`(`off: null`)。[E: packages/ai/catalog/families/openai.ts:129] [E: packages/ai/catalog/families/openai.ts:132] [E: packages/ai/catalog/families/openai.ts:139] [E: packages/ai/catalog/families/openai.ts:145]
+- `SHORT_CONTEXT_CAPPED_MODEL_IDS` 将上述直连 OpenAI 模型默认 context window 限制在 `272000`(`maxTokens: 128000`)并附超过 272K 的阶梯价格。[E: packages/ai/catalog/providers/openai.ts:28] [E: packages/ai/catalog/providers/openai.ts:39] [E: packages/ai/catalog/providers/openai.ts:82] [E: packages/ai/catalog/providers/openai.ts:86]
 
-immediate `requestTools` 仍写入 request 顶层 `tools`。[E: packages/ai/src/api/openai-responses.ts:352] [E: packages/ai/src/api/openai-responses.ts:353]
+## 控制流、重试与 `onResponse`
 
-## `samplingParams` 与 thinking-level map
+1. `getClientApiKey` 接受显式 `apiKey`,或在已有 `authorization` / `cf-aig-authorization` header 时返回 `"unused"` 占位符。[E: packages/ai/src/api/openai-responses.ts:62] [E: packages/ai/src/api/openai-responses.ts:64]
+2. `createClient` 先应用 `getIdentityHeaders(model, identity)`,再叠加 `model.headers`、Copilot 动态头(如为 `github-copilot`)、session affinity header(`openrouter` 用 `x-session-id`,`openai` 用 `session-id` + `x-client-request-id`,`openai-nosession` 仅后者)和 `optionsHeaders`。`xai` provider 只挂本 API。[E: packages/ai/src/api/openai-responses.ts:299] [E: packages/ai/src/api/openai-responses.ts:311] [E: packages/ai/src/api/openai-responses.ts:313] [E: packages/ai/src/api/openai-responses.ts:323] [E: packages/ai/src/providers/xai.ts:7] [E: packages/ai/src/providers/xai.ts:22]
+3. `buildParams` 调 `prepareResponsesPrompt`,写 `prompt_cache_key` / `prompt_cache_retention` / `prompt_cache_options` / `store: false`,按条件追加 `max_output_tokens`(下限 16)、`temperature`、`service_tier`、`tools`、`tool_choice`、`reasoning` 与 `include`,最后 `resolveSamplingParams` 并 `Object.assign` 覆盖同名字段。[E: packages/ai/src/api/openai-responses.ts:339] [E: packages/ai/src/api/openai-responses.ts:357] [E: packages/ai/src/api/openai-responses.ts:360] [E: packages/ai/src/api/openai-responses.ts:370] [E: packages/ai/src/api/openai-responses.ts:402] [E: packages/ai/src/api/openai-responses.ts:409] [E: packages/ai/src/api/openai-responses.ts:409]
+4. `retryProviderRequest` 包裹 `client.responses.create(params, requestOptions).withResponse()`,在每个返回 HTTP 状态码的 4xx/5xx 失败尝试上经 `onErrorResponse` 调用 `options?.onResponse`;成功后在 push `start` 前再次调用 `options?.onResponse`。[E: packages/ai/src/api/openai-responses.ts:216] [E: packages/ai/src/api/openai-responses.ts:222] [E: packages/ai/src/api/openai-responses.ts:225] [E: packages/ai/src/utils/provider-retry.ts:130]
+5. `processResponsesStream` 逐事件先 `await onProviderStreamEvent?.(event, model)`,缺少终端事件(`response.completed` / `response.incomplete`)时抛错,且在 `output.stopReason === "toolUse"` 时拒绝返回尚未收到 `output_item.done` 的工具调用。[E: packages/ai/src/api/openai-responses-shared.ts:716] [E: packages/ai/src/api/openai-responses-shared.ts:864] [E: packages/ai/src/api/openai-responses-shared.ts:867]
 
-`buildParams` 在 named fields 之后调用 `resolveSamplingParams`，结果非空才 `Object.assign` 进 payload，所以这些 key 可以覆盖已经写入的 `temperature` / `max_output_tokens`。[E: packages/ai/src/api/openai-responses.ts:383] [E: packages/ai/src/api/openai-responses.ts:384] [E: packages/ai/src/api/openai-responses.ts:385] [E: packages/ai/src/types.ts:209]
+## `samplingParams` 与 Thinking-Level Map
 
-`resolveSamplingParams` 先 `clampThinkingLevel`，再用有效 level 取 `model.samplingParamsByThinkingLevel` 的 record。展开顺序是 `model.samplingParams`、该 level 的 record、request `samplingParams`；三者都未设置则返回 `undefined`。缺该 level 时中间这一层是空展开。[E: packages/ai/src/api/simple-options.ts:29] [E: packages/ai/src/api/simple-options.ts:30] [E: packages/ai/src/api/simple-options.ts:31] [E: packages/ai/src/api/simple-options.ts:32]
+`resolveSamplingParams` 先 `clampThinkingLevel`,再按 `model.samplingParams`、`model.samplingParamsByThinkingLevel[level]`、request `samplingParams` 顺序合并。`buildParams` 在具名字段之后调用它并 `Object.assign`;direct `stream` / `complete` 的 level 实参取局部变量 `reasoningEffort`(缺省 `options.reasoningEffort` 且 `options.reasoningSummary` 为 truthy 时为 `"medium"`,否则 `"off"`)。`streamSimple` 先通过 `buildBaseOptions` 合并一次,再把 clamped reasoning(除 `"off"` 变 `undefined`)交给 `stream`。[E: packages/ai/src/api/simple-options.ts:37] [E: packages/ai/src/api/simple-options.ts:44] [E: packages/ai/src/api/simple-options.ts:55] [E: packages/ai/src/api/openai-responses.ts:274] [E: packages/ai/src/api/openai-responses.ts:281] [E: packages/ai/src/api/openai-responses.ts:388] [E: packages/ai/src/api/openai-responses.ts:409]
 
-`stream()` 直接调用 `buildParams`，`Models.complete()` 是 `stream().result()`。direct `stream` / `complete` 因此会读 thinking-level map。level 实参是局部变量 `reasoningEffort`：`options.reasoningEffort` 优先。`reasoningEffort` 缺省且 `reasoningSummary` 为 truthy（`auto` / `detailed` / `concise`）时，局部变量才是 `"medium"`；`null` 与未传一样是 `undefined`，传给 `resolveSamplingParams` 的 level 再用 `"off"`。实参进函数后仍走 `clampThinkingLevel`；非 reasoning 模型的 supported set 只有 `"off"`，`"medium"` 会被收到 `"off"` 再查 map。[E: packages/ai/src/api/openai-responses.ts:173] [E: packages/ai/src/api/openai-responses.ts:363] [E: packages/ai/src/api/openai-responses.ts:383] [E: packages/ai/src/models.ts:897] [E: packages/ai/src/api/simple-options.ts:29] [E: packages/ai/src/models.ts:1223]
+Azure Responses 的 `buildParams` 用同一合并逻辑;Codex `buildRequestBody` 不调用 `resolveSamplingParams`。[E: packages/ai/src/api/azure-openai-responses.ts:233] [E: packages/ai/src/api/azure-openai-responses.ts:235] [E: packages/ai/src/api/openai-codex-responses.ts:562]
 
-`streamSimple` 先经 `buildBaseOptions`，用 `options.reasoning ?? "off"` 做同一次三层合并，把结果放进交给 `stream` 的 `samplingParams`。`buildParams` 随后再合并一次。`streamSimple` 不传 `reasoningSummary`；clamp 结果为 `"off"` 时 `reasoningEffort` 是 `undefined`，第二次查找用 `"off"`；其它 clamp 结果作为 `reasoningEffort` 传入。[E: packages/ai/src/api/openai-responses.ts:246] [E: packages/ai/src/api/openai-responses.ts:249] [E: packages/ai/src/api/openai-responses.ts:250] [E: packages/ai/src/api/simple-options.ts:42] [E: packages/ai/src/api/simple-options.ts:45]
+## Reasoning Items 被丢弃诊断与回放规范
 
-Azure Responses 的 `buildParams` 用同一条 truthy 三元：`reasoningSummary` 为 truthy 才是 `"medium"`，`null` 与未传一样是 `undefined`，传给 `resolveSamplingParams` 的 level 再用 `"off"`，然后 `Object.assign`。Codex `buildRequestBody` 不调用 `resolveSamplingParams`，body 里没有这份 sampling。[E: packages/ai/src/api/azure-openai-responses.ts:224] [E: packages/ai/src/api/azure-openai-responses.ts:243] [E: packages/ai/src/api/azure-openai-responses.ts:245] [E: packages/ai/src/api/openai-codex-responses.ts:599]
+`finalizeResponse` 调用 `appendReasoningRemovals(output, response.input_transformations)`:记录 API 扣留未送给模型的 reasoning items(`type === "reasoning" && action === "removed"`),但过滤掉 `reason === "turn_boundary"`(GPT-5.6 之前的模型每轮都会上报历史轮次边界移除,以免会话二次方膨胀)。从 GPT-6.2 起,改动前置输入触发的 `prefix_mismatch` 及跨组织/用户/模型移除会写入 `openai_input_transformations` diagnostic。[E: packages/ai/src/api/openai-responses-shared.ts:671] [E: packages/ai/src/api/openai-responses-shared.ts:887] [E: packages/ai/src/api/openai-responses-shared.ts:893] [E: packages/ai/src/api/openai-responses-shared.ts:897]
 
-## 控制流
+回放历史工具调用时,`renderResponsesTranscript` 显式携带 `status: "completed"`,防止 Codex WebSocket 空闲断开后重发全量历史与服务端缓存不匹配,从而避免 GPT-6.2+ 丢弃后续 reasoning(`prefix_mismatch`)。`ToolCall.namespace` 仅在 `isSameModel` 时写回,流解析在 `added` 与 `done` 均会复制 `item.namespace`。[E: packages/ai/src/api/openai-responses-shared.ts:419] [E: packages/ai/src/api/openai-responses-shared.ts:419] [E: packages/ai/src/api/openai-responses-shared.ts:606] [E: packages/ai/src/api/openai-responses-shared.ts:822] [E: packages/ai/test/openai-responses-namespace.test.ts:64]
 
-1. `stream@openai-responses.ts` 同步返回 `AssistantMessageEventStream`,并在内部 async IIFE 里创建 output 聚合对象。[E: packages/ai/src/api/openai-responses.ts:127] [E: packages/ai/src/api/openai-responses.ts:132] [E: packages/ai/src/api/openai-responses.ts:136]
-2. `getClientApiKey@openai-responses.ts` 接受显式 `apiKey`;如果没有 apiKey 但 headers 里已有 `authorization` 或 `cf-aig-authorization`,返回 `"unused"` 作为 SDK apiKey placeholder;否则抛出 provider-specific missing key error。[E: packages/ai/src/api/openai-responses.ts:58] [E: packages/ai/src/api/openai-responses.ts:59] [E: packages/ai/src/api/openai-responses.ts:60] [E: packages/ai/src/api/openai-responses.ts:61]
-3. `createClient@openai-responses.ts` 以 `model.baseUrl`、resolved apiKey 和 merged headers 创建 OpenAI SDK client；默认先写 `User-Agent: getPiUserAgent()`，再 overlay `model.headers`。session id 按 `sessionAffinityFormat` 分支。`xai` provider 只挂这条 Responses API。[E: packages/ai/src/api/openai-responses.ts:266] [E: packages/ai/src/utils/pi-user-agent.ts:17] [E: packages/ai/src/providers/xai.ts:7] [E: packages/ai/src/providers/xai.ts:22]
-4. `buildParams@openai-responses.ts` 先用 `convertResponsesMessages` 构造 Responses `input`,再创建基础 payload:`model`、`input`、`stream: true`、`prompt_cache_key`、`prompt_cache_retention`、`store: false`;随后按 options/context/model 条件追加 `max_output_tokens`、`temperature`、`service_tier`、`tools`、`reasoning` 和 `include`;最后 `resolveSamplingParams` 再 `Object.assign`。[E: packages/ai/src/api/openai-responses.ts:302] [E: packages/ai/src/api/openai-responses.ts:316] [E: packages/ai/src/api/openai-responses.ts:331] [E: packages/ai/src/api/openai-responses.ts:383] [E: packages/ai/src/api/openai-responses.ts:385]
-5. `stream@openai-responses.ts` 在发送前允许 `options.onPayload` 替换整个 payload;HTTP response 返回后调用 `options.onResponse`,然后才 push normalized `start` event。`processResponsesStream` 对每个 Responses event 先 `await onProviderStreamEvent?.(event, model)`。[E: packages/ai/src/api/openai-responses.ts:174] [E: packages/ai/src/api/openai-responses.ts:191] [E: packages/ai/src/api/openai-responses.ts:192] [E: packages/ai/src/api/openai-responses.ts:195] [E: packages/ai/src/api/openai-responses-shared.ts:600]
-6. `processResponsesStream` 消费 OpenAI `AsyncIterable<ResponseStreamEvent>`;缺少 `response.completed` 或 `response.incomplete` 终端事件时会抛错。[E: packages/ai/src/api/openai-responses-shared.ts:433] [E: packages/ai/src/api/openai-responses-shared.ts:760] [E: packages/ai/src/api/openai-responses-shared.ts:761]
+## 流式状态、Cache 与 Service Tier
 
-## 请求字段转换
+open output slot 的 `ToolCallArgumentsStream` 或 `CustomInput` buffer 存放在局部 `outputSlots` Map 中,不挂在 content block 上,因此 partial message 中不存在 `partialJson` 或 `customInput` scratch 字段。[E: packages/ai/src/api/openai-responses-shared.ts:528] [E: packages/ai/src/api/openai-responses-shared.ts:547] [E: packages/ai/src/api/openai-responses-shared.ts:600] [E: packages/ai/src/api/openai-responses-shared.ts:821]
 
-`convertResponsesMessages` 先 `resolveTranscript`,再 `transformMessages(normalizedContext.messages, model, normalizeToolCallId)`。当 model 是 reasoning model 且 compat 没禁用 developer role 时使用 `developer`,否则使用 `system`。leading system 的文本来自 `getSystemMessageText`,不是 `context.systemPrompt`。[E: packages/ai/src/api/openai-responses-shared.ts:151] [E: packages/ai/src/api/openai-responses-shared.ts:179] [E: packages/ai/src/api/openai-responses-shared.ts:215] [E: packages/ai/src/api/openai-responses-shared.ts:224]
+`cacheRetention` 默认读 `options.cacheRetention`,其次 `PI_CACHE_RETENTION=long`,否则 `"short"`。`prompt_cache_key` 经 `clampOpenAIPromptCacheKey` 截断到 64 字符,且受 `cacheRetention !== "none" && compat.promptCacheKeyMode !== "disabled"` 门控;`prompt_cache_options` 在 GPT-5.6+(`supportsExplicitPromptCacheMode`)上发 `{ mode: "explicit" }` 或 `{ ttl: "30m" }`,更早模型在 long retention 下发 `prompt_cache_retention: "24h"`。[E: packages/ai/src/api/openai-responses.ts:76] [E: packages/ai/src/api/openai-responses.ts:120] [E: packages/ai/src/api/openai-responses.ts:129] [E: packages/ai/src/api/openai-responses.ts:357]
 
-用户消息的 string content 转成一个 `input_text` content part;多模态 user content 中 text block 转 `input_text`,image block 转 `input_image` 且使用 `data:<mime>;base64,<data>` URL,空 content 会跳过。[E: packages/ai/src/api/openai-responses-shared.ts:230] [E: packages/ai/src/api/openai-responses-shared.ts:237] [E: packages/ai/src/api/openai-responses-shared.ts:243] [E: packages/ai/src/api/openai-responses-shared.ts:249]
+`serviceTier` 本地计费乘数:`flex` 乘 `0.5`,`priority` 与 `fast` 在 `gpt-5.5` 乘 `2.5`、其余乘 `2`,默认 `1`。[E: packages/ai/src/api/openai-responses.ts:417] [E: packages/ai/src/api/openai-responses.ts:420] [E: packages/ai/src/api/openai-responses.ts:422] [E: packages/ai/src/api/openai-responses.ts:424]
 
-历史 assistant 消息会把 `thinkingSignature` 反序列化回 Responses `reasoning` item,把 text block 包成 completed Responses `message`,把 tool call block 包成 Responses `function_call` 或 grammar `custom_tool_call`。replay 时 `namespace` **只在同 model**(`isSameModel`)时写回;换 model / 换 provider / 换 API 会丢掉 namespace。已删除的 deferred-tools map 不再参与 namespace 判定。[E: packages/ai/src/api/openai-responses-shared.ts:258] [E: packages/ai/src/api/openai-responses-shared.ts:259] [E: packages/ai/src/api/openai-responses-shared.ts:316] [E: packages/ai/src/api/openai-responses-shared.ts:325]
-
-tool definition 转换保持每个 tool 的 `name`、`description` 与 JSON schema `parameters`。`strict` 先看 `resolveJsonSchemaStrictSampling()`,再回落到 `options.strict`(未传则为 `false`);`supportsStrictMode` 为真时才把 `strict` 写到 function tool。`getCompat` 默认 `supportsStrictMode: false`。[E: packages/ai/src/api/openai-responses-shared.ts:361] [E: packages/ai/src/api/openai-responses-shared.ts:381] [E: packages/ai/src/api/openai-responses-shared.ts:392] [E: packages/ai/src/api/openai-responses.ts:88]
-
-## event 与 usage 转换
-
-`response.output_item.added` 会按 item type 建立 slot 并 push start event:`reasoning` -> `thinking_start`,`message` -> `text_start`,`function_call` / `custom_tool_call` -> `toolcall_start`;function/custom call block 的 id 组合为 `${call_id}|${item.id}`。若 item 带 `namespace`,slot 会立刻写到内部 `ToolCall.namespace`。[E: packages/ai/src/api/openai-responses-shared.ts:487] [E: packages/ai/src/api/openai-responses-shared.ts:489] [E: packages/ai/src/api/openai-responses-shared.ts:492] [E: packages/ai/src/types.ts:426]
-
-`response.output_item.done` finalize 会再次把 `item.namespace` 写回 block,测试锁定了这条 late-arrival round-trip。[E: packages/ai/src/api/openai-responses-shared.ts:717] [E: packages/ai/src/api/openai-responses-shared.ts:733]
-
-`response.completed` 或 `response.incomplete` 进入 `finalizeResponse`:保存 response id,从 `input_tokens` 同时扣 cached/cache-write tokens,写 output/reasoning/totalTokens,调用 `calculateCost`,可选按 service tier 调整 cost,再把 response status 映射为 stop reason;如果 content 中有 toolCall 且 stop reason 仍是 `stop`,最终 stop reason 改为 `toolUse`。[E: packages/ai/src/api/openai-responses-shared.ts:594] [E: packages/ai/src/api/openai-responses-shared.ts:595] [E: packages/ai/src/api/openai-responses-shared.ts:743]
-
-## reasoning、cache、service tier
-
-`streamSimple` 先经 `buildBaseOptions` 生成统一基础 options,再用 `clampThinkingLevel` 把 caller 的 `reasoning` 收窄到目标 model 能力;当 clamp 结果是 `off` 时不传 `reasoningEffort`,否则把 clamped level 传给 `stream`。[E: packages/ai/src/api/openai-responses.ts:238] [E: packages/ai/src/api/openai-responses.ts:249] [E: packages/ai/src/api/openai-responses.ts:250]
-
-`buildParams` 只在 `model.reasoning` 为真时写 Responses `reasoning`;truthy 的 `reasoningEffort` 或 `reasoningSummary` 会设置 effort、summary,并请求 `include: ["reasoning.encrypted_content"]`。[E: packages/ai/src/api/openai-responses.ts:364] [E: packages/ai/src/api/openai-responses.ts:364] [E: packages/ai/src/api/openai-responses.ts:373]
-
-cache retention 默认值由 `resolveCacheRetention` 决定:显式 `cacheRetention` 优先,否则 `PI_CACHE_RETENTION=long` 时为 `long`,其余为 `short`;`cacheRetention === "none"` 会同时禁用 request 的 `prompt_cache_key` 与 client session id forwarding。[E: packages/ai/src/api/openai-responses.ts:72] [E: packages/ai/src/api/openai-responses.ts:79] [E: packages/ai/src/api/openai-responses.ts:159] [E: packages/ai/src/api/openai-responses.ts:334]
-
-service tier 既进入 request payload 的 `service_tier`,也进入 post-usage pricing adjustment;本地实现把 `flex` cost 乘 `0.5`，`fast` 与 `priority` 共用同一乘数：`gpt-5.5` 乘 `2.5`，其它乘 `2`，默认乘 `1`。[E: packages/ai/src/api/openai-responses.ts:348] [E: packages/ai/src/api/openai-responses.ts:395] [E: packages/ai/src/api/openai-responses.ts:398] [E: packages/ai/src/api/openai-responses.ts:399] [E: packages/ai/src/api/openai-responses.ts:400]
-
-## 设计动机与 gotcha
-
-- Responses tool-call id 在本 subsystem 内是 `call_id|item_id` 复合 id;`convertResponsesMessages` 会 sanitize 每一段,对 foreign Responses item id 使用 `fc_${shortHash(itemId)}`,并强制 item id 以 `fc_` 开头。[E: packages/ai/src/api/openai-responses-shared.ts:154] [E: packages/ai/src/api/openai-responses-shared.ts:160] [E: packages/ai/src/api/openai-responses-shared.ts:173]
-- `ToolCall.namespace` 是 Responses dynamically loaded / namespaced tool 的可选字段。stream 在 `added` 与 `done` 都会复制它；replay 只在 `isSameModel` 时写回。[E: packages/ai/src/types.ts:426] [E: packages/ai/src/api/openai-responses-shared.ts:259] [E: packages/ai/src/api/openai-responses-shared.ts:316] [E: packages/ai/src/api/openai-responses-shared.ts:492] [E: packages/ai/src/api/openai-responses-shared.ts:717]
-- `AssistantMessage.endTurn` 保存 provider 是否显式结束 turn。标准 `processResponsesStream` 不写该字段；Codex adapter 在 terminal events 上若看到 boolean `end_turn` 才赋给 `output.endTurn`。agent 控制流当前不读它。[E: packages/ai/src/types.ts:570] [I]
-- `partialJson` 是 streaming scratch buffer,正常 function-call finalization 和 error cleanup 都会删除它;持久化 assistant content 时不应依赖该字段。[E: packages/ai/src/api/openai-responses-shared.ts:493] [E: packages/ai/src/api/openai-responses-shared.ts:720]
-- service tier cost multiplier 是本地硬编码策略,不是从 OpenAI response 动态读取价格表。[E: packages/ai/src/api/openai-responses.ts:391] [U]
-- OpenAI client factory 接受 `options.fetch` 并传给 SDK。[E: packages/ai/src/api/openai-responses.ts:170] [E: packages/ai/src/api/openai-responses.ts:297]
+`xai` 模型在 `model.reasoning` 为真时固定请求 `include: ["reasoning.encrypted_content"]`。[E: packages/ai/src/api/openai-responses.ts:402]
 
 ## 跨包边界
 
-`subsys.ai.wire-protocol-dispatch` 覆盖 `model.api` 如何选择 `api/<name>.ts` 的 `ProviderStreams`;本节点只从 `stream` / `streamSimple` 开始描述已经命中 `openai-responses` wire module 后的 payload 和 event conversion。[I]
-
-`subsys.ai.openai-completions` 覆盖 Chat Completions wire 协议;Responses payload 使用 `input` 和 Responses `tools`,Completions payload 使用 chat `messages` 和 chat `tools`。[I]
+- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md) - `model.api === "openai-responses"` 的分派与懒加载。
+- [subsys.ai.openai-completions](openai-completions.md) - Chat Completions sibling wire adapter。
+- [subsys.ai.prompt-caching](prompt-caching.md) - `clampOpenAIPromptCacheKey`、`promptCacheKeyMode` 与跨协议缓存策略。
+- [subsys.ai.provider-retry](provider-retry.md) - `retryProviderRequest` 的重试与错误响应回调语义。
 
 ## Sources
 
 - packages/ai/src/api/openai-responses.ts
 - packages/ai/src/api/openai-responses-shared.ts
 - packages/ai/src/utils/transcript.ts
+- packages/ai/src/utils/identity.ts
+- packages/ai/src/utils/provider-retry.ts
 - packages/ai/src/api/constrained-sampling.ts
+- packages/ai/src/api/simple-options.ts
 - packages/ai/src/types.ts
+- packages/ai/src/providers/compat-schema.ts
+- packages/ai/src/models.ts
 - packages/ai/src/api/azure-openai-responses.ts
 - packages/ai/src/api/openai-codex-responses.ts
-- packages/ai/src/api/simple-options.ts
-- packages/ai/src/models.ts
-- packages/ai/src/utils/pi-user-agent.ts
 - packages/ai/src/providers/xai.ts
-- packages/ai/scripts/generate-models.ts
+- packages/ai/catalog/providers/openai.ts
+- packages/ai/catalog/families/openai.ts
 - packages/ai/test/openai-responses-namespace.test.ts
 - packages/ai/test/transcript-tool-changes.test.ts
 
 ## 相关
 
-- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md) - `model.api` 到 provider wire implementation 的 dispatch 边界。
-- [subsys.ai.openai-completions](openai-completions.md) - Chat Completions wire 协议和 Responses 协议的 sibling implementation。
+- [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md) - `model.api` 到 provider wire implementation 的分派边界。
+- [subsys.ai.openai-completions](openai-completions.md) - Chat Completions wire 协议 sibling 实现。
+- [subsys.ai.prompt-caching](prompt-caching.md) - `promptCacheKeyMode` 与跨协议缓存策略。
+- [subsys.ai.provider-retry](provider-retry.md) - `retryProviderRequest` 在 4xx/5xx 与重试上的 `onResponse` 行为。

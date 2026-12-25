@@ -1,6 +1,6 @@
 # RUN — 填充令(pi 源码 LLM Wiki)
 
-你是执行者(codex)。把本 wiki(`docs/llm-wiki/pi/`)维护成完整的、给 agent 检索的 LLM wiki。文档对象是 **pi** 真实源码(`pi/`,相对本目录 `../../../pi/`,9 个源码 package workspace + 5 个 extension-example workspace 的 TypeScript monorepo)。要细到每个工具的字段与设计动机。
+你是执行者(codex)。把本 wiki(`docs/llm-wiki/pi/`)维护成完整的、给 agent 检索的 LLM wiki。文档对象是 **pi** 真实源码(`pi/`,相对本目录 `../../../pi/`,12 个源码 package workspace + `apps/` 下 `roam`/`roam-mac`/`roam-windows` + 3 个 workspace extension-example 的 TypeScript monorepo)。要细到每个工具的字段与设计动机。
 
 ## 0. 先读这五个文件(权威规范,必须遵守)
 1. `README.md` —— 形态、四支柱、证据图例、优先级、pi 画像(分层栈 + pkg 字段)。
@@ -34,7 +34,7 @@
 ## 4. 工具 / provider 节点的硬约定(展开前先核 ground truth)
 - **内置工具集 ground truth = `packages/coding-agent/src/core/tools/index.ts`**:`ToolName` 类型 + `allToolNames` + `createAllToolDefinitions`/`createCodingToolDefinitions`/`createReadOnlyToolDefinitions`。装配进会话在 `packages/coding-agent/src/core/agent-session.ts` 的 `_buildRuntime`(经 `tool-definition-wrapper`)。**多退少补**:漏的补节点、错的修、真不存在的删并在 `_staging/uncertainty-<batch>.md` 记一笔。
 - **每个工具节点写清**:输入 schema(源自 `createXToolDefinition` 的 TypeBox parameters)、输出 `XToolDetails` 与截断、`executionMode`(sequential/parallel)、`XOperations` 可插拔点(远程执行)、注册装配路径。
-- **provider 集 ground truth = `packages/ai/src/providers/all.ts`(`builtinProviders()`)**;模型来自各 `providers/<name>.models.ts` 汇入 `models.generated.ts`(**generated,勿改源**)。wire 协议在 `packages/ai/src/api/<name>.ts`,按 `Model.api` 经 `<name>.lazy.ts` 派发。
+- **provider 集 ground truth = `packages/ai/src/providers/all.ts`(`builtinProviders()` + 额外导出的 `googleAiUltraProvider()`)**;模型由 `packages/ai/catalog/` 生成各 `providers/<name>.models.ts` 汇入 `models.generated.ts`(**generated,勿改源**)。wire 协议在 `packages/ai/src/api/<name>.ts`,按 `Model.api` 经 `<name>.lazy.ts` 派发。
 - **可复用边界**:`pi-agent-core` 的逻辑(loop/会话/压缩/skills)是任何 app 可用的;`pi-coding-agent` 是产品装配。脊柱与跨包节点必须把这条边界写清,标 `pkg` 准确。
 
 ## 5. 纪律
@@ -43,7 +43,7 @@
 - **诚实**:事实永远以 `../../../pi/` 源码为准,不以本 RUN 或 survey 为准。pi 是真源码且有测试——**能核到就核到,别臆造**;拿不准就 `[I]/[U]`。
 - **节流提交**:每填完一个节点就更新该 `.md` 的 `status`,保持可续跑。
 - **git 隔离坑**:输出全部落在非 git 的 `docs/llm-wiki/pi/`;**不要**往 `pi/` 写文件(subagent isolation 会清掉源仓未跟踪文件)。
-- **generated 文件**:`packages/ai/src/models.generated.ts`、`image-models.generated.ts` 是生成物,可引用但别当手写源理解(改在 `scripts/generate-*.ts`)。
+- **generated 文件**:`packages/ai/src/models.generated.ts`、各 `providers/*.models.ts` 与 gitignored `providers/data/*.json` 是生成物,可引用但别当手写源理解(改在 `packages/ai/catalog/`)。
 
 ## 6. 完成定义
 - **单节点**:status=verified;frontmatter 合法(含 `pkg`);自包含;load-bearing 处有可核到的 `[E]`;`node tools/lint.mjs` 0 error;过了 L2 独立证伪。
@@ -53,7 +53,7 @@
 `tools/lint.mjs`(L1 机械校验,落地 `conventions.md` 第 5 节规则 + git-SHA 校验)与 `tools/reconcile.mjs`(把各 node `.md` frontmatter 同步回 `index.json`、登记新节点、合并 `_staging/uncertainty-*.md` → `reference/uncertainty.md`)已就位,自测 0 error。每波填完由 lead 跑 reconcile + lint(见 §8);整体收尾前再 reconcile + lint 全绿。
 
 ## 8. 编排:单会话 + 多 subagent 并行填充
-本 wiki 由**一个 lead codex 会话**编排,用 **subagent 并行**填节点。节点级并行是安全的:每个节点是独立 `.md` 文件、源码只读,填充期不动 `index.json`/`llms.txt`,跨节点 `related`/正文链接靠 `index.json` 解析。当前清单为 195 个 verified 节点；后续增量更新只处理影响节点和新增候选,节点之间仍**无写依赖、无先后约束**。历史 seed-fill 批次与提示词见 `_fill-prompts.md`。
+本 wiki 由**一个 lead codex 会话**编排,用 **subagent 并行**填节点。节点级并行是安全的:每个节点是独立 `.md` 文件、源码只读,填充期不动 `index.json`/`llms.txt`,跨节点 `related`/正文链接靠 `index.json` 解析。当前清单为 190 个 verified 节点；后续增量更新只处理影响节点和新增候选,节点之间仍**无写依赖、无先后约束**。历史 seed-fill 批次与提示词见 `_fill-prompts.md`。
 
 **lead 会话(串行,唯一改共享文件者):**
 - 按批次推进:**批 A(脊柱)必须先整批跑完**(后续节点要读完成的脊柱 prose 才写得准);之后 B–H 逐波,可合并,只要把单波并发量框住。

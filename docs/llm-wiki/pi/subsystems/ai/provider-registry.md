@@ -9,79 +9,89 @@ source:
  - packages/ai/src/models.ts
  - packages/ai/src/providers/baseten.ts
  - packages/ai/src/providers/qwen-token-plan-individual.ts
+ - packages/ai/src/providers/qwen-token-plan-individual-cn.ts
  - packages/ai/src/providers/radius.ts
  - packages/ai/src/providers/azure.ts
+ - packages/ai/src/providers/google-ai-ultra.ts
+ - packages/ai/src/providers/openai.ts
  - packages/ai/src/models.generated.ts
 symbols:
  - builtinProviders
  - builtinModels
  - getBuiltinModel
+ - googleAiUltraProvider
+ - radiusProvider
 related:
  - surface.providers.overview
  - ref.ai.provider-catalog
  - ref.ai.model-catalog
  - subsys.ai.pi-messages
+ - subsys.ai.google-interactions
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.provider-registry` 描述 `pi-ai` 当前的 provider 装配与 runtime collection：`builtinProviders()` 的 42 次 factory 调用进入 `ModelsImpl`。generated `MODELS` 也是这 42 个 bucket，含 `radius`、`meta`、`typesafe` 与 `qwen-token-plan-individual`。`BuiltinProvider` 声明上方的注释仍说 Radius 没有 static catalog entry。
+> `subsys.ai.provider-registry` 描述 `pi-ai` 当前的 provider 装配与 runtime collection：`builtinProviders()` 返回 **43** 个 factory（新增 `qwen-token-plan-individual-cn`），`providers/all.ts` 另行单独导出 `googleAiUltraProvider(client)`（不进入 `builtinProviders()`）。静态 `MODELS` / `IMAGE_MODELS` / `CLASSIFIER_MODELS` 聚合了 **44** 个 `*.models.ts` 分片（含 `google-ai-ultra`、`qwen-token-plan-individual-cn` 与 `radius`）。
 
 ## 能回答的问题
 
-- runtime `builtinProviders()` 与 generated `MODELS` 现在是不是同一组 id?
-- `Models` 怎样存储 provider、恢复/刷新动态目录、检查认证并委派 stream?
-- `createProvider()` 的 static baseline、dynamic overlay 与 `ModelsStore` 是什么关系?
-- Radius 怎样同时出现在 runtime array 和 generated `MODELS`?
+- runtime `builtinProviders()`（43 个）与 generated `MODELS`（44 个）为何差一个 `google-ai-ultra`？
+- `Models` 怎样存储 provider、恢复/刷新动态目录、检查认证并委派 stream / images / classify？
+- `createProvider()` 的 static baseline、dynamic overlay 与 `ModelsStore` 是什么关系？
+- Radius 怎样同时出现在 runtime array 和 generated `MODELS`，并支持 chat / classifier / image 三类模型？
 
 ## 两个 ground truth
 
-runtime membership 以 `builtinProviders()` 为准：return array 从 `amazonBedrockProvider()` 到 `zaiCodingCnProvider()`，共 42 次 factory 调用。`azureProvider()` 在 `anthropicProvider()` 与 `basetenProvider()` 之间，内置 id 是 `azure`；wire api id `azure-openai-responses` 仍是它的一条 chat API，另一条是 `openai-completions`。`qwenTokenPlanIndividualProvider()` 位于 CN Token Plan 与 `radiusProvider()` 之间，`radiusProvider()` 仍位于 Individual 与 `togetherProvider()` 之间 [E: packages/ai/src/providers/all.ts:136] [E: packages/ai/src/providers/all.ts:138] [E: packages/ai/src/providers/all.ts:141] [E: packages/ai/src/providers/all.ts:142] [E: packages/ai/src/providers/all.ts:168] [E: packages/ai/src/providers/all.ts:169] [E: packages/ai/src/providers/all.ts:170] [E: packages/ai/src/providers/all.ts:179] [E: packages/ai/src/providers/azure.ts:46] [E: packages/ai/src/providers/azure.ts:51] [E: packages/ai/src/providers/azure.ts:52]。
+runtime 默认成员以 `builtinProviders()` 为准：return array 从 `amazonBedrockProvider()` 到 `zaiCodingCnProvider()`，共 **43** 次 factory 调用，其中 `qwenTokenPlanIndividualCnProvider()` 位于 `qwenTokenPlanIndividualProvider()` 与 `radiusProvider()` 之间 [E: packages/ai/src/providers/all.ts:135] [E: packages/ai/src/providers/all.ts:137] [E: packages/ai/src/providers/all.ts:167] [E: packages/ai/src/providers/all.ts:168] [E: packages/ai/src/providers/all.ts:169] [E: packages/ai/src/providers/all.ts:179]。`azureProvider()` 内置 id 是 `azure`，绑定 `azure-openai-responses` 与 `openai-completions` 两条 chat API [E: packages/ai/src/providers/all.ts:140] [E: packages/ai/src/providers/azure.ts:46] [E: packages/ai/src/providers/azure.ts:51] [E: packages/ai/src/providers/azure.ts:52]。
 
-static catalog 来自 generated `MODELS`。`BuiltinProvider = keyof typeof MODELS` [E: packages/ai/src/providers/all.ts:53]，`getBuiltinProviders()` 返回 `Object.keys(MODELS)` [E: packages/ai/src/providers/all.ts:94] [E: packages/ai/src/providers/all.ts:95]。`"radius"` 是其中一键，所以 Radius 同时在 runtime array 和 structural catalog 里 [E: packages/ai/src/models.generated.ts:79] [E: packages/ai/src/models.generated.ts:122] [E: packages/ai/src/providers/all.ts:169]。`getBuiltinModel()` 与 `getBuiltinModels()` 读的是这个 generated object [E: packages/ai/src/providers/all.ts:66] [E: packages/ai/src/providers/all.ts:104]。`radiusProvider` 仍从 `all.ts` 再导出 [E: packages/ai/src/providers/all.ts:48]。类型别名上方的注释把 Radius 说成没有 static catalog entry，和 `MODELS` 的 `"radius"` 键不一致 [I]。
+`googleAiUltraProvider(client)` 从 `providers/all.ts` 与 `radiusProvider` 一并再导出，但**不**在 `builtinProviders()` 中：Google 按应用分别审批 `Desktop app` OAuth client，因此宿主必须自行传入 `GoogleAiUltraClient` 并注册 [E: packages/ai/src/providers/all.ts:49] [E: packages/ai/src/providers/all.ts:135] [E: packages/ai/src/providers/google-ai-ultra.ts:14]。
 
-Baseten 是普通 static builtin：factory 固定 `https://inference.baseten.co/v1`、`BASETEN_API_KEY`、`openai-completions` 与 `BASETEN_MODELS`，并同时出现在 runtime array 和 generated catalog。[E: packages/ai/src/providers/baseten.ts:6] [E: packages/ai/src/providers/baseten.ts:10] [E: packages/ai/src/providers/baseten.ts:11] [E: packages/ai/src/providers/baseten.ts:12] [E: packages/ai/src/providers/baseten.ts:13] [E: packages/ai/src/providers/all.ts:142] [E: packages/ai/src/models.generated.ts:52]
+static catalog 来自 generated `MODELS`（共 **44** 个 bucket，含 `"google-ai-ultra"`、`"qwen-token-plan-individual-cn"` 与 `"radius"`）[E: packages/ai/src/models.generated.ts:49] [E: packages/ai/src/models.generated.ts:62] [E: packages/ai/src/models.generated.ts:82] [E: packages/ai/src/models.generated.ts:83] [E: packages/ai/src/models.generated.ts:128]。`BuiltinProvider = keyof typeof MODELS` [E: packages/ai/src/providers/all.ts:55]，`getBuiltinProviders()` 返回 `Object.keys(MODELS)` [E: packages/ai/src/providers/all.ts:96] [E: packages/ai/src/providers/all.ts:97]。`getBuiltinModel()` / `getBuiltinImageModel()` / `getBuiltinClassifierModel()` 均读取 generated 对象 [E: packages/ai/src/providers/all.ts:64] [E: packages/ai/src/providers/all.ts:74] [E: packages/ai/src/providers/all.ts:84]。`BuiltinProvider` 声明上方的注释仍旧把 `"radius"` 说成无 static catalog entry，与 `MODELS` 实际含 `"radius"` 键不一致 [E: packages/ai/src/providers/all.ts:55] [E: packages/ai/src/models.generated.ts:83] [E: packages/ai/src/models.generated.ts:128]。
 
-Qwen Token Plan Individual 也是普通 static builtin：`qwenTokenPlanIndividualProvider()` 的 id 是 `qwen-token-plan-individual`，base URL 与国际 Token Plan 相同，auth 走 `envApiKeyAuth(..., ["QWEN_TOKEN_PLAN_API_KEY"])`，API 是 `openAICompletionsApi()`，models 来自 `QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS` [E: packages/ai/src/providers/qwen-token-plan-individual.ts:6] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:8] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:10] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:11] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:12] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:13] [E: packages/ai/src/models.generated.ts:78]。它与 `qwen-token-plan` 共享同一 env key，但 runtime id 与 generated bucket 都独立。
+Baseten 是 static builtin：factory 固定 `https://inference.baseten.co/v1`、`BASETEN_API_KEY`，chat 走 `openai-completions`，同时挂载 `BASETEN_CLASSIFIER_MODELS` 与 `classifiers: { "typesafe-system-one": typesafeSystemOneApi() }` [E: packages/ai/src/providers/baseten.ts:7] [E: packages/ai/src/providers/baseten.ts:11] [E: packages/ai/src/providers/baseten.ts:12] [E: packages/ai/src/providers/baseten.ts:13] [E: packages/ai/src/providers/baseten.ts:14] [E: packages/ai/src/providers/baseten.ts:16] [E: packages/ai/src/providers/all.ts:141]。
 
-`builtinModels(options)` 创建 collection，逐个 `setProvider()` 注册 `builtinProviders()` 的结果 [E: packages/ai/src/providers/all.ts:184] [E: packages/ai/src/providers/all.ts:185] [E: packages/ai/src/providers/all.ts:186] [E: packages/ai/src/providers/all.ts:189]。源码里没有 `builtinImagesProviders()` / `builtinImagesModels()`；内置注册就是这一个循环。
+`qwenTokenPlanIndividualProvider()` 的 id 是 `qwen-token-plan-individual`，auth 优先读 `QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY`、回退 `QWEN_TOKEN_PLAN_API_KEY`；新增的 `qwenTokenPlanIndividualCnProvider()` 的 id 是 `qwen-token-plan-individual-cn`，base URL 为 `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`，auth 优先读 `QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY`、回退 `QWEN_TOKEN_PLAN_CN_API_KEY`；二者均走 `openai-completions` [E: packages/ai/src/providers/qwen-token-plan-individual.ts:6] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:12] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:13] [E: packages/ai/src/providers/qwen-token-plan-individual.ts:14] [E: packages/ai/src/providers/qwen-token-plan-individual-cn.ts:6] [E: packages/ai/src/providers/qwen-token-plan-individual-cn.ts:10] [E: packages/ai/src/providers/qwen-token-plan-individual-cn.ts:12] [E: packages/ai/src/providers/qwen-token-plan-individual-cn.ts:13] [E: packages/ai/src/providers/qwen-token-plan-individual-cn.ts:14]。
+
+`openaiProvider()` 现同时挂载 `OPENAI_MODELS` 与 `OPENAI_CLASSIFIER_MODELS`（`openai-decisions`），并通过 `filterAllModels` 在 OAuth（Sign in with ChatGPT）凭据下过滤掉 classifier 模型 [E: packages/ai/src/providers/openai.ts:23] [E: packages/ai/src/providers/openai.ts:24] [E: packages/ai/src/providers/openai.ts:28] [E: packages/ai/src/providers/openai.ts:32]。
+
+`builtinModels(options)` 创建 collection，逐个 `setProvider()` 注册 `builtinProviders()` 的 43 个结果 [E: packages/ai/src/providers/all.ts:184] [E: packages/ai/src/providers/all.ts:185] [E: packages/ai/src/providers/all.ts:186] [E: packages/ai/src/providers/all.ts:189]。
 
 ## Provider 与 Models contract
 
-`Provider` 必须提供 id/name、auth、同步 `getModels()`、stream 和 streamSimple；动态 provider 可提供 `refreshModels(context)`，并应保留 last-known list、遵守 shared abort signal [E: packages/ai/src/models.ts:149] [E: packages/ai/src/models.ts:163] [E: packages/ai/src/models.ts:171] [E: packages/ai/src/models.ts:187] [E: packages/ai/src/models.ts:207] [E: packages/ai/src/models.ts:149]。
+`Provider` 必须提供 id/name、auth、同步 `getModels()`、`stream` 与 `streamSimple`；可选 `getAllModels()`、`getDefaultModelId()`、`refreshModels(context)`、`refreshModelsAuth`（`"credential" | "configured"`）、`filterModels` / `filterAllModels`、`chatApis` / `imageApis` / `classifierApis`、`generateImages` 与 `classify` [E: packages/ai/src/models.ts:158] [E: packages/ai/src/models.ts:180] [E: packages/ai/src/models.ts:188] [E: packages/ai/src/models.ts:194] [E: packages/ai/src/models.ts:202] [E: packages/ai/src/models.ts:210] [E: packages/ai/src/models.ts:217] [E: packages/ai/src/models.ts:224] [E: packages/ai/src/models.ts:233] [E: packages/ai/src/models.ts:258] [E: packages/ai/src/models.ts:271]。
 
-`Models` 暴露同步 provider/model lookup、全体动态 provider refresh、auth check、available model 过滤、login/logout，以及 stream/complete convenience [E: packages/ai/src/models.ts:249] [E: packages/ai/src/models.ts:257] [E: packages/ai/src/models.ts:279] [E: packages/ai/src/models.ts:282] [E: packages/ai/src/models.ts:285] [E: packages/ai/src/models.ts:306] [E: packages/ai/src/models.ts:310] [E: packages/ai/src/models.ts:263] [E: packages/ai/src/models.ts:315] [E: packages/ai/src/models.ts:328]。`MutableModels` 只增加按 provider id 的 set/delete/clear [E: packages/ai/src/models.ts:360] [E: packages/ai/src/models.ts:364]。
+`Models` 暴露同步 lookup（`getModels` / `getModel` 为 chat-only，`*OfType` 与 `getAllModels` 跨 type）、`refresh`、`checkAuth`、`getAvailable` / `getAvailableOfType` / `getAllAvailable`、`getAuth`、`login` / `logout`、`stream` / `complete` / `streamSimple` / `completeSimple`、`streamDeferred` / `fetchDeferred` / `cancelDeferred`、`generateImages` 与 `classify` [E: packages/ai/src/models.ts:290] [E: packages/ai/src/models.ts:298] [E: packages/ai/src/models.ts:304] [E: packages/ai/src/models.ts:307] [E: packages/ai/src/models.ts:310] [E: packages/ai/src/models.ts:313] [E: packages/ai/src/models.ts:320] [E: packages/ai/src/models.ts:323] [E: packages/ai/src/models.ts:326] [E: packages/ai/src/models.ts:329] [E: packages/ai/src/models.ts:336] [E: packages/ai/src/models.ts:356] [E: packages/ai/src/models.ts:387] [E: packages/ai/src/models.ts:394]。`MutableModels` 增加 `setProvider` / `deleteProvider` / `clearProviders` [E: packages/ai/src/models.ts:401] [E: packages/ai/src/models.ts:403] [E: packages/ai/src/models.ts:404] [E: packages/ai/src/models.ts:405]。
 
-`ModelsImpl` 内部维护 provider map、credential store、models store 与 auth context；默认分别使用 in-memory stores 和 default auth context [E: packages/ai/src/models.ts:389] [E: packages/ai/src/models.ts:401]。同步 model listing 是 best-effort：未知 provider 或 provider `getModels()` 抛错都会产出空结果 [E: packages/ai/src/models.ts:429] [E: packages/ai/src/models.ts:436] [E: packages/ai/src/models.ts:440] [E: packages/ai/src/models.ts:448]。
+`ModelsImpl` 默认使用 `InMemoryCredentialStore`、`InMemoryModelsStore` 与 `defaultAuthContext()`，并可选保存全局默认 `ClientIdentity` [E: packages/ai/src/models.ts:436] [E: packages/ai/src/models.ts:447] [E: packages/ai/src/models.ts:448] [E: packages/ai/src/models.ts:449] [E: packages/ai/src/models.ts:450]。同步 model listing 是 best-effort：未知 provider 或 `getModels()` 抛错均返回空结果 [E: packages/ai/src/models.ts:478] [E: packages/ai/src/models.ts:481] [E: packages/ai/src/models.ts:483] [E: packages/ai/src/models.ts:492]。
 
 ## 动态目录 refresh
 
-`Models.refresh(options)` 并发刷新具有 `refreshModels` 的 provider；可用 `options.providers` 限制 id，并支持 `allowNetwork`、`force` 与 shared signal [E: packages/ai/src/models.ts:97] [E: packages/ai/src/models.ts:100] [E: packages/ai/src/models.ts:551] [E: packages/ai/src/models.ts:556] [E: packages/ai/src/models.ts:557]。每个 refresh 先用 `allowNetwork: false` 恢复 stored catalog，再在允许联网且 credential 就绪时做 network refresh [E: packages/ai/src/models.ts:540] [E: packages/ai/src/models.ts:541] [E: packages/ai/src/models.ts:576] [E: packages/ai/src/models.ts:582]。
+`Models.refresh(options)` 并发刷新具有 `refreshModels` 的 provider；支持 `allowNetwork`、`providers`、`force` 与 shared `signal` [E: packages/ai/src/models.ts:106] [E: packages/ai/src/models.ts:107] [E: packages/ai/src/models.ts:109] [E: packages/ai/src/models.ts:111] [E: packages/ai/src/models.ts:112] [E: packages/ai/src/models.ts:601]。每个 refresh 先以 `allowNetwork: false` 恢复 stored catalog（过滤未知 model type），再在允许联网且 `resolveNetworkRefresh()` 通过时执行第二阶段（`refreshModelsAuth: "configured"` 时仅做 `checkProviderAuth` 而不触发 OAuth 刷新）[E: packages/ai/src/models.ts:140] [E: packages/ai/src/models.ts:592] [E: packages/ai/src/models.ts:671] [E: packages/ai/src/models.ts:683]。
 
-失败不会 reject 整批 refresh：错误进入 `ModelsRefreshResult.errors`，返回值还带 `aborted` [E: packages/ai/src/models.ts:589] [E: packages/ai/src/models.ts:610]。过期 OAuth 调用 `refreshStoredOAuthCredential()`；未过期则直接返回 stored credential。API-key provider 调用自己的 `resolve()` 形成 refresh credential [E: packages/ai/src/models.ts:618] [E: packages/ai/src/models.ts:621] [E: packages/ai/src/models.ts:625] [E: packages/ai/src/models.ts:634] [E: packages/ai/src/models.ts:639]。
+单 provider 失败不会 reject 整批 refresh：错误写入 `ModelsRefreshResult.errors`，返回值附带 `aborted` [E: packages/ai/src/models.ts:646] [E: packages/ai/src/models.ts:667]。过期 OAuth 经 `refreshStoredOAuthCredential()` 刷新（启动后不受取消或新 refresh 抢占影响，保证轮换后的 refresh token 必被持久化）[E: packages/ai/src/models.ts:695]。
 
 ## `createProvider()` overlay
 
-`CreateProviderOptions` 要求 static `models` 与 `auth`。chat `api` 在给了 `images` 或 `classifiers` 时可以不给。可选 `fetchModels(context)` 和 credential-specific `filterModels()`；input 上的动态目录入口是 `fetchModels`，不是 `refreshModels`。三个 implementation 都空着会被拒绝 [E: packages/ai/src/models.ts:994] [E: packages/ai/src/models.ts:1001] [E: packages/ai/src/models.ts:1006] [E: packages/ai/src/models.ts:1011] [E: packages/ai/src/models.ts:1013] [E: packages/ai/src/models.ts:1024] [E: packages/ai/src/models.ts:1050]。
+`CreateProviderOptions` 要求 `models` 与 `auth`，支持 `fetchModels`、`getDefaultModelId`、`filterModels`、`filterAllModels`、`api`、`images`、`classifiers`；三个 implementation map 全空会被拒绝 [E: packages/ai/src/models.ts:1101] [E: packages/ai/src/models.ts:1113] [E: packages/ai/src/models.ts:1118] [E: packages/ai/src/models.ts:1120] [E: packages/ai/src/models.ts:1122] [E: packages/ai/src/models.ts:1124] [E: packages/ai/src/models.ts:1133] [E: packages/ai/src/models.ts:1135] [E: packages/ai/src/models.ts:1137] [E: packages/ai/src/models.ts:1160]。
 
-factory 保存 immutable baseline 与 dynamic overlay；同 id dynamic model 替换 baseline，其它 dynamic model 追加 [E: packages/ai/src/models.ts:1039] [E: packages/ai/src/models.ts:1054] [E: packages/ai/src/models.ts:1063] [E: packages/ai/src/models.ts:1064] [E: packages/ai/src/models.ts:1066]。如果存在 `fetchModels`，生成的 provider refresh 会先恢复 stored overlay，再在允许 network 时 fetch、替换并持久化新目录；`publishProviderModels` 用 per-provider `publicationChains` 串行化同一 provider 的 publication [E: packages/ai/src/models.ts:1091] [E: packages/ai/src/models.ts:1093] [E: packages/ai/src/models.ts:1107] [E: packages/ai/src/models.ts:1111] [E: packages/ai/src/models.ts:503] [E: packages/ai/src/models.ts:509]。
+`setDynamicModels()` 预合并 baseline 与 dynamic overlay，key 为 `${getModelType(model)}\0${model.id}`，使同一 upstream id 可按 type 共存，并缓存 `allModels` / `chatModels` 避免 `getModels()` 热路径重复过滤 [E: packages/ai/src/models.ts:1172] [E: packages/ai/src/models.ts:1174] [E: packages/ai/src/models.ts:1177]。`publishProviderModels()` 以 per-provider `publicationChains` 串行化写入与内存更新 [E: packages/ai/src/models.ts:552] [E: packages/ai/src/models.ts:558]。
 
-API 可以是单一 `ProviderStreams`，也可以按 `model.api` 映射。缺失 implementation 会生成 `ModelsError("stream", ...)`；成功路径把 stream/streamSimple 委派给选中的 implementation [E: packages/ai/src/models.ts:1040] [E: packages/ai/src/models.ts:1068] [E: packages/ai/src/models.ts:1074] [E: packages/ai/src/models.ts:1077] [E: packages/ai/src/models.ts:1121] [E: packages/ai/src/models.ts:1123]。
+chat `api` 可以是单一 `ProviderStreams` 或按 `model.api` 映射；缺失 implementation 通过 `lazyStream` 产生 `ModelsError("stream", ...)` [E: packages/ai/src/models.ts:1148] [E: packages/ai/src/models.ts:1195] [E: packages/ai/src/models.ts:1197] [E: packages/ai/src/models.ts:1204]。
 
 ## Request auth 与 stream
 
-stream path 先按 `model.provider` require provider，再用 `getAuth()` 解析 credential；explicit request apiKey/headers/env 覆盖 resolved auth，同步应用可选 header transform [E: packages/ai/src/models.ts:852] [E: packages/ai/src/models.ts:853] [E: packages/ai/src/models.ts:864] [E: packages/ai/src/models.ts:865] [E: packages/ai/src/models.ts:866] [E: packages/ai/src/models.ts:867]。`stream()` 和 `streamSimple()` 都通过 `lazyStream` 包住 async auth/setup，然后调用 provider-owned stream implementation [E: packages/ai/src/models.ts:876] [E: packages/ai/src/models.ts:882] [E: packages/ai/src/models.ts:888] [E: packages/ai/src/models.ts:900] [E: packages/ai/src/models.ts:902] [E: packages/ai/src/models.ts:905]。
+`applyAuth()` 先 `requireProvider(model)` 再 `getAuth()`，合并 OpenCode session header、auth headers 与请求 headers（case-insensitive），执行可选 `transformHeaders` 并合并 `env` / `identity` [E: packages/ai/src/models.ts:922] [E: packages/ai/src/models.ts:948] [E: packages/ai/src/models.ts:949] [E: packages/ai/src/models.ts:952] [E: packages/ai/src/models.ts:954] [E: packages/ai/src/models.ts:955]。`stream()` 与 `streamSimple()` 均经 `normalizeContext()` 与 `lazyStream` 包装异步 setup，再委派给 provider [E: packages/ai/src/models.ts:967] [E: packages/ai/src/models.ts:973] [E: packages/ai/src/models.ts:996] [E: packages/ai/src/models.ts:998]。
 
 ## Radius 的特殊位置
 
-`radiusProvider()` 返回 `Provider<"pi-messages">`。默认 gateway 用 `Object.values(RADIUS_MODELS)` 作 baseline，自定义 gateway 的 baseline 为空。`dynamicModels` 初值是 `getRadiusModels(id, undefined)`，`getModels()` 按 id 把 overlay 盖到 baseline 上 [E: packages/ai/src/providers/radius.ts:22] [E: packages/ai/src/providers/radius.ts:26] [E: packages/ai/src/providers/radius.ts:28] [E: packages/ai/src/providers/radius.ts:30] [E: packages/ai/src/providers/radius.ts:40]。refresh 在有 stored catalog 时先恢复；没有 stored 且 credential 是 OAuth 时，再用 `getRadiusModels(id, credential)` 迁移旧目录。允许联网时从 gateway config 拉新目录并 publish [E: packages/ai/src/providers/radius.ts:49] [E: packages/ai/src/providers/radius.ts:50] [E: packages/ai/src/providers/radius.ts:65] [E: packages/ai/src/providers/radius.ts:66] [E: packages/ai/src/providers/radius.ts:81] [E: packages/ai/src/providers/radius.ts:83]。因此 Radius 同时在 `builtinProviders()` 和 generated `MODELS` 的 `"radius"` 键里 [E: packages/ai/src/providers/all.ts:169] [E: packages/ai/src/models.generated.ts:122]。
+`radiusProvider()` 返回 `Provider<"pi-messages">`，同时声明 `chatApis: ["pi-messages"]`、`classifierApis: ["pi-decision"]`、`imageApis: ["pi-image"]` 与 `getDefaultModelId()` [E: packages/ai/src/providers/radius.ts:30] [E: packages/ai/src/providers/radius.ts:64] [E: packages/ai/src/providers/radius.ts:101] [E: packages/ai/src/providers/radius.ts:104] [E: packages/ai/src/providers/radius.ts:106]。默认 gateway 使用 `RADIUS_MODELS`、`RADIUS_CLASSIFIER_MODELS`、`RADIUS_IMAGE_MODELS` 作为 `baselineModels`（自定义 gateway 为空）；一旦拉取到账号目录，`dynamicModels` **完全替换** baseline（以便尊重组织禁用模型）[E: packages/ai/src/providers/radius.ts:38] [E: packages/ai/src/providers/radius.ts:40] [E: packages/ai/src/providers/radius.ts:48] [E: packages/ai/src/providers/radius.ts:62]。refresh 时按 `context.stored?.source === origin` 校验缓存来源并调用 `assertRadiusCredentialGateway()` 防止跨 gateway 泄露 bearer token，且仅在在线认证刷新成功后才更新 `defaultModelId` [E: packages/ai/src/providers/radius.ts:66] [E: packages/ai/src/providers/radius.ts:76] [E: packages/ai/src/providers/radius.ts:83] [E: packages/ai/src/providers/radius.ts:90] [E: packages/ai/src/providers/radius.ts:94] [E: packages/ai/src/providers/radius.ts:97]。
 
 ## Gotcha
 
-- `getBuiltinProviders()` 与 `builtinProviders()` 现在都覆盖同一组 42 个 id（含 radius / meta / typesafe）。前者是 `Object.keys(MODELS)`，后者是 fresh provider objects [E: packages/ai/src/providers/all.ts:53] [E: packages/ai/src/providers/all.ts:95] [E: packages/ai/src/providers/all.ts:136] [E: packages/ai/src/models.generated.ts:79]。
-- `Models.refresh()` 默认刷新全部动态 provider，可用 `options.providers` 限制集合；失败集中返回，不是旧版的 `refresh(provider)` throw-on-one-provider contract [E: packages/ai/src/models.ts:279] [E: packages/ai/src/models.ts:551] [E: packages/ai/src/models.ts:556] [E: packages/ai/src/models.ts:610]。
-- `getModels()` 是 last-known synchronous read；是否 configured/available 要看 `checkAuth()`/`getAvailable()` [E: packages/ai/src/models.ts:171] [E: packages/ai/src/models.ts:187] [E: packages/ai/src/models.ts:282] [E: packages/ai/src/models.ts:285]。
+- `getBuiltinProviders()` 返回 **44** 个键（含 `google-ai-ultra`），而 `builtinProviders()` 仅构造 **43** 个默认 provider [E: packages/ai/src/providers/all.ts:96] [E: packages/ai/src/providers/all.ts:135] [E: packages/ai/src/models.generated.ts:62]。
+- `Models.refresh()` 默认刷新全部动态 provider，失败集中放入 `errors` map 而非 throw [E: packages/ai/src/models.ts:320] [E: packages/ai/src/models.ts:601] [E: packages/ai/src/models.ts:646]。
+- `getModels()` 是 last-known synchronous read；配置状态与过滤后可用模型需查 `checkAuth()` / `getAvailable()` / `getAllAvailable()` [E: packages/ai/src/models.ts:180] [E: packages/ai/src/models.ts:323] [E: packages/ai/src/models.ts:326] [E: packages/ai/src/models.ts:336]。
 
 ## Sources
 
@@ -89,13 +99,17 @@ stream path 先按 `model.provider` require provider，再用 `getAuth()` 解析
 - packages/ai/src/models.ts
 - packages/ai/src/providers/baseten.ts
 - packages/ai/src/providers/qwen-token-plan-individual.ts
+- packages/ai/src/providers/qwen-token-plan-individual-cn.ts
 - packages/ai/src/providers/radius.ts
 - packages/ai/src/providers/azure.ts
+- packages/ai/src/providers/google-ai-ultra.ts
+- packages/ai/src/providers/openai.ts
 - packages/ai/src/models.generated.ts
 
 ## 相关
 
 - [surface.providers.overview](../../surface/providers/overview.md): 用户可见的 provider 选择、配置与 custom provider。
-- [ref.ai.provider-catalog](../../reference/provider-catalog.md): 42 个 runtime built-in provider 逐实例目录。
-- [ref.ai.model-catalog](../../reference/model-catalog.md): generated `MODELS` 的 42 个 structural provider buckets。
-- [subsys.ai.pi-messages](pi-messages.md): Radius 使用的动态 wire protocol。
+- [ref.ai.provider-catalog](../../reference/provider-catalog.md): built-in provider 逐实例目录。
+- [ref.ai.model-catalog](../../reference/model-catalog.md): generated `MODELS` 结构 catalog。
+- [subsys.ai.pi-messages](pi-messages.md): Radius 使用的 chat wire protocol。
+- [subsys.ai.google-interactions](google-interactions.md): 单独导出的 `googleAiUltraProvider(client)` 与 Interactions 协议。

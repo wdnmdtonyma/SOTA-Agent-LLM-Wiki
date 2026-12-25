@@ -7,6 +7,9 @@ pkg: ai
 source:
   - packages/ai/src/api/pi-messages.ts
   - packages/ai/src/api/pi-messages.lazy.ts
+  - packages/ai/src/api/pi-image.ts
+  - packages/ai/src/api/pi-decision.ts
+  - packages/ai/src/api/json-request.ts
   - packages/ai/src/providers/radius.ts
   - packages/ai/src/providers/radius-config.ts
   - packages/ai/src/types.ts
@@ -18,63 +21,76 @@ symbols:
 related:
   - subsys.ai.wire-protocol-dispatch
   - subsys.ai.provider-registry
+  - subsys.ai.image-generation
+  - subsys.ai.classifiers
   - ref.ai.wire-protocol-catalog
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `subsys.ai.pi-messages` 描述 Pi 自有的 HTTP/SSE wire protocol：client 向 `<baseUrl>/messages` POST 统一的 model/context/options，再把服务端序列化事件还原为标准 `AssistantMessageEventStream`。Radius gateway 和 `models.json` custom provider 都能使用它。
+> `subsys.ai.pi-messages` 描述 Pi 自有的 chat HTTP/SSE wire 协议：client 向 `<baseUrl>/messages` POST `{ model, context, options }`，再把 SSE 事件还原为 `AssistantMessageEventStream`（支持 `responseModel`、`providerThinkingLevel` 与 `Usage.cost.totalFromProvider`）。图像与分类器走平行的 `pi-image`（`/image`）与 `pi-decision`（`/decision`）JSON 协议，不要混用。
 
 ## 能回答的问题
 
-- `pi-messages` 的 request、SSE event 和 terminal contract 是什么?
-- Radius 怎样把动态 gateway catalog 绑定到该协议?
-- 服务端 rewrite、HTTP failure、abort 和缺失 terminal event 怎样回到 Pi diagnostics?
-- `streamSimple` 怎样适配 reasoning、tool choice 和 debug options?
+- `pi-messages` 的 request、SSE event 和 terminal contract（含 `responseModel` / `Usage.cost.totalFromProvider`）是什么？
+- `pi-messages` 与 `pi-image`、`pi-decision` 三个 Pi 原生协议有何区分？
+- Radius 怎样把 `/v1/config` 中的三类模型分别绑定到 `pi-messages`、`pi-decision`、`pi-image`？
+- 服务端 rewrite、HTTP failure、abort、非法 `contentIndex` 和缺失 terminal event 怎样回到 Pi diagnostics？
 
-## 协议边界
+## 协议边界与 `pi-image` / `pi-decision` 区分
 
-`KnownApi` 在目标提交加入 `"pi-messages"`，lazy wrapper 通过 `lazyApi()` 首次调用时导入 implementation [E: packages/ai/src/types.ts:17] [E: packages/ai/src/types.ts:27] [E: packages/ai/src/api/pi-messages.lazy.ts:1] [E: packages/ai/src/api/pi-messages.lazy.ts:4]。Radius 直接绑定该 API；因为它已进入 `KnownApi`，`models.json` custom provider 也可选择该 wire key [E: packages/ai/src/providers/radius.ts:22] [E: packages/ai/src/providers/radius.ts:31] [I]。
+`"pi-messages"` 是 `KnownApi` 11 个 chat 成员之一，lazy wrapper 经 `lazyApi()` 首次调用导入实现 [E: packages/ai/src/types.ts:67] [E: packages/ai/src/types.ts:78] [E: packages/ai/src/api/pi-messages.lazy.ts:1] [E: packages/ai/src/api/pi-messages.lazy.ts:4]。
+
+Pi 原生协议族包含三个独立 wire key，均使用 `{ model, context, options }` 请求体、bearer auth 与 `{ error: { message, code?, details? } }` 非 2xx 错误信封，但端点与返回形态不同：
+
+- **`pi-messages`**（`KnownApi`）: `POST <baseUrl>/messages`，返回 SSE 流（`AssistantMessageEventStream`），服务 chat 模型 [E: packages/ai/src/api/pi-messages.ts:368] [E: packages/ai/src/api/pi-messages.ts:390]。
+- **`pi-image`**（`KnownImageApi`）: `POST <baseUrl>/image`，返回一次性 `{ output, usage?, responseId? }` JSON，服务图像生成模型 [E: packages/ai/src/api/pi-image.ts:70] [E: packages/ai/src/api/pi-image.ts:86]。
+- **`pi-decision`**（`KnownClassifierApi`）: `POST <baseUrl>/decision`，返回一次性 `{ answers, usage?, responseId? }` JSON，服务结构化分类器模型 [E: packages/ai/src/api/pi-decision.ts:111] [E: packages/ai/src/api/pi-decision.ts:127]。
 
 ## Request
 
-`stream()` 要求 API key，把 URL 规范成 `<model.baseUrl>/messages`；debug option 添加 `?debug=1` [E: packages/ai/src/api/pi-messages.ts:355] [E: packages/ai/src/api/pi-messages.ts:365] [E: packages/ai/src/api/pi-messages.ts:370] [E: packages/ai/src/api/pi-messages.ts:371]。POST body 是 `{ model, context, options }`，options 只投影 temperature、maxTokens、reasoning、cacheRetention、sessionId 与 toolChoice，并允许 `onPayload` 替换完整 payload [E: packages/ai/src/api/pi-messages.ts:375] [E: packages/ai/src/api/pi-messages.ts:384] [E: packages/ai/src/api/pi-messages.ts:387]。
+`stream()` 要求 `options.apiKey` 非空，把 URL 规范为 `<model.baseUrl>/messages`，`debug` 选项追加 `?debug=1` [E: packages/ai/src/api/pi-messages.ts:362] [E: packages/ai/src/api/pi-messages.ts:363] [E: packages/ai/src/api/pi-messages.ts:368] [E: packages/ai/src/api/pi-messages.ts:369]。POST body 为 `{ model, context, options }`，options 投影 `temperature`、`maxTokens`、`reasoning`、`cacheRetention`、`sessionId`、`toolChoice`，并允许 `onPayload` 替换完整 payload [E: packages/ai/src/api/pi-messages.ts:373] [E: packages/ai/src/api/pi-messages.ts:382] [E: packages/ai/src/api/pi-messages.ts:385]。
 
-请求使用 bearer auth、SSE accept、JSON content type 和 provider headers，透传 abort signal；`onResponse` 在 HTTP status 检查前收到 status/headers [E: packages/ai/src/api/pi-messages.ts:392] [E: packages/ai/src/api/pi-messages.ts:401] [E: packages/ai/src/api/pi-messages.ts:404]。未显式给 cache retention 时只把 legacy `PI_CACHE_RETENTION=long` 映射为 `long`，其它情况交给 backend default [E: packages/ai/src/api/pi-messages.ts:347] [E: packages/ai/src/api/pi-messages.ts:352]。
+HTTP POST 使用 `options?.fetch ?? globalThis.fetch`，携带 bearer auth、`accept: text/event-stream`、`content-type: application/json`、`getIdentityHeaders()` 与 `options?.headers`，并在状态检查前触发 `onResponse` [E: packages/ai/src/api/pi-messages.ts:390] [E: packages/ai/src/api/pi-messages.ts:393] [E: packages/ai/src/api/pi-messages.ts:395] [E: packages/ai/src/api/pi-messages.ts:402] [E: packages/ai/src/api/pi-messages.ts:405]。未显式传 `cacheRetention` 时仅把 `PI_CACHE_RETENTION=long` 映射为 `"long"` [E: packages/ai/src/api/pi-messages.ts:345] [E: packages/ai/src/api/pi-messages.ts:350]。
 
-## SSE 与事件还原
+## SSE、`responseModel` 与 `Usage.cost.totalFromProvider`
 
-client 按空行切分 SSE frame，读取 `data:` 行，忽略 `[DONE]` [E: packages/ai/src/api/pi-messages.ts:276] [E: packages/ai/src/api/pi-messages.ts:287] [E: packages/ai/src/api/pi-messages.ts:313] [E: packages/ai/src/api/pi-messages.ts:320]。`PiMessagesEvent` 覆盖 text、thinking、tool-call start/delta/end，以及 terminal `done`/`error`；terminal event 可携带 usage、response id 和 server rewrite impact [E: packages/ai/src/api/pi-messages.ts:54] [E: packages/ai/src/api/pi-messages.ts:72] [E: packages/ai/src/api/pi-messages.ts:80] [E: packages/ai/src/api/pi-messages.ts:86]。
+client 用 `SseDecoder` 读取 `data:` 行，忽略空文本和 `[DONE]` [E: packages/ai/src/api/pi-messages.ts:295] [E: packages/ai/src/api/pi-messages.ts:302] [E: packages/ai/src/api/pi-messages.ts:304] [E: packages/ai/src/api/pi-messages.ts:306]。`createEventConverter()` 将 `partial.stopReason` 初始化为 `"pending"`，并对带 `contentIndex` 的事件校验非负整数及边界（防止 `__proto__` 或超大稀疏数组）[E: packages/ai/src/api/pi-messages.ts:193] [E: packages/ai/src/api/pi-messages.ts:199] [E: packages/ai/src/api/pi-messages.ts:204]。
 
-converter 按 `contentIndex` 累积 text/thinking/tool JSON；tool delta 通过 streaming JSON parser 形成 partial arguments，terminal event 更新 stop reason/usage 并附加 rewrite diagnostic [E: packages/ai/src/api/pi-messages.ts:180] [E: packages/ai/src/api/pi-messages.ts:193] [E: packages/ai/src/api/pi-messages.ts:204] [E: packages/ai/src/api/pi-messages.ts:216] [E: packages/ai/src/api/pi-messages.ts:245] [E: packages/ai/src/api/pi-messages.ts:258]。
+`PiMessagesEvent` 的终态 `done` / `error` 事件可携带 `usage`、`responseId`、`responseModel`、`providerThinkingLevel` 与 `rewrite` [E: packages/ai/src/api/pi-messages.ts:75] [E: packages/ai/src/api/pi-messages.ts:79] [E: packages/ai/src/api/pi-messages.ts:80] [E: packages/ai/src/api/pi-messages.ts:84] [E: packages/ai/src/api/pi-messages.ts:89] [E: packages/ai/src/api/pi-messages.ts:90]：
+
+- **`responseModel`**: 记录网关/provider 实际服务的具体模型名（可能与请求的 `model` 别名不同），converter 在 `done` 与 `error` 分支仅当 `event.responseModel !== undefined` 时写入 `partial.responseModel` [E: packages/ai/src/types.ts:623] [E: packages/ai/src/api/pi-messages.ts:215] [E: packages/ai/src/api/pi-messages.ts:216] [E: packages/ai/src/api/pi-messages.ts:230] [E: packages/ai/src/api/pi-messages.ts:231]。
+- **`Usage.cost.totalFromProvider`**: `pi-messages` 直接透传服务端序列化的 `event.usage` [E: packages/ai/src/api/pi-messages.ts:212] [E: packages/ai/src/api/pi-messages.ts:226]。按 `Usage` 契约，`cost.totalFromProvider === true` 表示 `cost.total` 是后端上报的真实账单金额，`false` 或缺省表示本地目录估算 [E: packages/ai/src/types.ts:517]。在 `pi-image` / `pi-decision` 中，`parsePiUsage()` 同样在后端返回 `cost.total` 时保留布尔字段 `totalFromProvider`，缺失时回退 `calculateCost()`（置 `false`）[E: packages/ai/src/api/json-request.ts:100] [E: packages/ai/src/api/json-request.ts:135] [E: packages/ai/src/api/json-request.ts:138]。
+
+tool delta 经 `ToolCallArgumentsStream` 增量解析为 partial arguments；`rewrite` 作为 `pi_messages_rewrite` diagnostic 附加而不改写客户端已还原的内容 [E: packages/ai/src/api/pi-messages.ts:174] [E: packages/ai/src/api/pi-messages.ts:178] [E: packages/ai/src/api/pi-messages.ts:272] [E: packages/ai/src/api/pi-messages.ts:274]。
 
 ## 错误语义
 
-非 2xx response 会读取 structured error body，生成带 provider/model/url/status/body metadata 的 `PiMessagesResponseError` [E: packages/ai/src/api/pi-messages.ts:137] [E: packages/ai/src/api/pi-messages.ts:145] [E: packages/ai/src/api/pi-messages.ts:406] [E: packages/ai/src/api/pi-messages.ts:408]。这类失败会附加 `pi_messages_response_failure` diagnostic；abort 则使用 `aborted` reason，不附加 response-failure diagnostic [E: packages/ai/src/api/pi-messages.ts:323] [E: packages/ai/src/api/pi-messages.ts:337] [E: packages/ai/src/api/pi-messages.ts:340]。
+非 2xx 响应解析 `{ error: { message, code?, details? } }` 构造 `PiMessagesResponseError` 并附加 `pi_messages_response_failure` diagnostic；abort 使用 `aborted` reason 且不附加响应失败 diagnostic [E: packages/ai/src/api/pi-messages.ts:142] [E: packages/ai/src/api/pi-messages.ts:149] [E: packages/ai/src/api/pi-messages.ts:321] [E: packages/ai/src/api/pi-messages.ts:335] [E: packages/ai/src/api/pi-messages.ts:338] [E: packages/ai/src/api/pi-messages.ts:407] [E: packages/ai/src/api/pi-messages.ts:409]。SSE EOF 之前未收到 `done` 或 `error` 时抛出 `"stream ended without a terminal event"` [E: packages/ai/src/api/pi-messages.ts:415] [E: packages/ai/src/api/pi-messages.ts:419] [E: packages/ai/src/api/pi-messages.ts:424]。
 
-流必须以 `done` 或 `error` 结束；SSE EOF 没有 terminal event 会转成 error event [E: packages/ai/src/api/pi-messages.ts:414] [E: packages/ai/src/api/pi-messages.ts:418] [E: packages/ai/src/api/pi-messages.ts:423] [E: packages/ai/src/api/pi-messages.ts:425]。`streamSimple()` 复用 `stream()`，保留 reasoning，并从扩展 options 透传 toolChoice/debug [E: packages/ai/src/api/pi-messages.ts:432] [E: packages/ai/src/api/pi-messages.ts:437] [E: packages/ai/src/api/pi-messages.ts:438] [E: packages/ai/src/api/pi-messages.ts:442]。
+`streamSimple()` 复用 `stream()`，透传 `reasoning`、`toolChoice` 与扩展 `debug` [E: packages/ai/src/api/pi-messages.ts:433] [E: packages/ai/src/api/pi-messages.ts:438] [E: packages/ai/src/api/pi-messages.ts:439] [E: packages/ai/src/api/pi-messages.ts:443]。
 
 ## Radius binding
 
-`radiusProvider()` 是 `Provider<"pi-messages">`：provider id 默认 `radius`，auth 同时支持 `RADIUS_API_KEY` 和 lazy Radius OAuth [E: packages/ai/src/providers/radius.ts:22] [E: packages/ai/src/providers/radius.ts:23] [E: packages/ai/src/providers/radius.ts:36] [E: packages/ai/src/providers/radius.ts:38]。refresh 先恢复 provider-scoped store，必要时迁移旧 OAuth credential 中的 catalog；允许 network 时再取 gateway `/v1/config`，持久化新的 models [E: packages/ai/src/providers/radius.ts:50] [E: packages/ai/src/providers/radius.ts:53] [E: packages/ai/src/providers/radius.ts:65] [E: packages/ai/src/providers/radius.ts:60] [E: packages/ai/src/providers/radius.ts:65] [E: packages/ai/src/providers/radius.ts:83] [E: packages/ai/src/providers/radius.ts:71]。
+`radiusProvider()` 返回 `Provider<"pi-messages">`，同时声明 `chatApis: ["pi-messages"]`、`classifierApis: ["pi-decision"]` 与 `imageApis: ["pi-image"]`，auth 支持 `RADIUS_API_KEY` 与 lazy Radius OAuth [E: packages/ai/src/providers/radius.ts:30] [E: packages/ai/src/providers/radius.ts:58] [E: packages/ai/src/providers/radius.ts:59] [E: packages/ai/src/providers/radius.ts:101] [E: packages/ai/src/providers/radius.ts:104] [E: packages/ai/src/providers/radius.ts:106]。
 
-gateway config 把每个 model 固定成 `api: "pi-messages"` 并注入 provider id 与 config base URL [E: packages/ai/src/providers/radius-config.ts:61] [E: packages/ai/src/providers/radius-config.ts:64] [E: packages/ai/src/providers/radius-config.ts:66]。这也是 Radius 不出现在 structural model shards、但仍属于 runtime built-in provider 的原因。[I]
+refresh 按 `context.stored?.source === origin` 校验缓存来源并调用 `assertRadiusCredentialGateway()` 防止跨 gateway 使用 OAuth token；允许联网时拉取 `/v1/config`，经 `getRadiusAllModelsFromConfig()` 一次性生成 `pi-messages`、`pi-decision`、`pi-image` 三类模型并覆盖 `dynamicModels`（及在线刷新后的 `defaultModelId`）[E: packages/ai/src/providers/radius.ts:66] [E: packages/ai/src/providers/radius.ts:76] [E: packages/ai/src/providers/radius.ts:83] [E: packages/ai/src/providers/radius.ts:90] [E: packages/ai/src/providers/radius.ts:92] [E: packages/ai/src/providers/radius.ts:97] [E: packages/ai/src/providers/radius-config.ts:134] [E: packages/ai/src/providers/radius-config.ts:143] [E: packages/ai/src/providers/radius-config.ts:156] [E: packages/ai/src/providers/radius-config.ts:169]。
 
 ## Gotcha
 
-- `pi-messages` 是 Pi client/backend 之间的协议，不等于 session JSONL 或 RPC stdin/stdout protocol。[I]
-- bearer key 是必需的；即使后端不检查 secret，provider auth 也必须向 request path 提供非空 key [E: packages/ai/src/api/pi-messages.ts:365] [E: packages/ai/src/api/pi-messages.ts:367]。
-- rewrite metadata 只作为 diagnostic 附加，不会重写 client 侧已经还原的 transcript content [E: packages/ai/src/api/pi-messages.ts:169] [E: packages/ai/src/api/pi-messages.ts:176] [I]。
-
-## 本轮 stream 状态与 fetch 变化
-
-Pi-native SSE partial message 从 `stopReason: "pending"` 开始；协议的 `done`/`error` event 仍只允许 terminal reason，因此 event variant 没有新增。HTTP POST 现在用 `options.fetch ?? globalThis.fetch`，支持 request-scoped custom fetch。[E: packages/ai/src/api/pi-messages.ts:71] [E: packages/ai/src/api/pi-messages.ts:86] [E: packages/ai/src/api/pi-messages.ts:180] [E: packages/ai/src/api/pi-messages.ts:189] [E: packages/ai/src/api/pi-messages.ts:392] [E: packages/ai/src/api/pi-messages.ts:401]
+- `pi-messages` 不同于 session JSONL 或 RPC stdin/stdout 协议，也不同于 `pi-image` / `pi-decision` 的非流式 JSON 端点 [I]。
+- bearer key 必填；缺 key 会在流内报 `No API key provided for provider` [E: packages/ai/src/api/pi-messages.ts:363] [E: packages/ai/src/api/pi-messages.ts:365]。
+- Radius 默认 gateway 虽带静态 `RADIUS_MODELS` / `RADIUS_CLASSIFIER_MODELS` / `RADIUS_IMAGE_MODELS` baseline，但一旦拉取到账号目录就会整体替换（以便隐藏组织禁用的模型）[E: packages/ai/src/providers/radius.ts:38] [E: packages/ai/src/providers/radius.ts:48] [E: packages/ai/src/providers/radius.ts:62]。
+- `pi-messages` 仅在 `done`/`error` 时透传 `event.usage`，不会像其他直连 SDK adapter 那样在客户端强制调用 `calculateCost()` 覆盖 `totalFromProvider` [E: packages/ai/src/api/pi-messages.ts:212] [E: packages/ai/src/api/pi-messages.ts:226]。
 
 ## Sources
 
 - packages/ai/src/api/pi-messages.ts
 - packages/ai/src/api/pi-messages.lazy.ts
+- packages/ai/src/api/pi-image.ts
+- packages/ai/src/api/pi-decision.ts
+- packages/ai/src/api/json-request.ts
 - packages/ai/src/providers/radius.ts
 - packages/ai/src/providers/radius-config.ts
 - packages/ai/src/types.ts
@@ -82,5 +98,7 @@ Pi-native SSE partial message 从 `stopReason: "pending"` 开始；协议的 `do
 ## 相关
 
 - [subsys.ai.wire-protocol-dispatch](wire-protocol-dispatch.md): `model.api` 到 lazy `ProviderStreams` 的统一 dispatch。
-- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 10 个 chat/text wire key 的逐实例目录。
-- [subsys.ai.provider-registry](provider-registry.md): Radius 的 runtime built-in registration。
+- [subsys.ai.provider-registry](provider-registry.md): Radius 的 runtime built-in registration 与 `source` origin 隔离。
+- [subsys.ai.image-generation](image-generation.md): 平行的 `pi-image`（`POST <baseUrl>/image`）图像生成协议。
+- [subsys.ai.classifiers](classifiers.md): 平行的 `pi-decision`（`POST <baseUrl>/decision`）分类器协议。
+- [ref.ai.wire-protocol-catalog](../../reference/wire-protocol-catalog.md): 19 个 wire 协议 key 的逐实例目录。

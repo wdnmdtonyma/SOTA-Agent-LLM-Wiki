@@ -5,121 +5,112 @@ kind: tool
 tier: T1
 pkg: coding-agent
 source:
- - packages/coding-agent/src/core/tools/powershell.ts
- - packages/coding-agent/src/core/tools/bash.ts
- - packages/coding-agent/src/core/tools/index.ts
- - packages/coding-agent/src/core/agent-session.ts
- - packages/coding-agent/src/core/system-prompt.ts
- - packages/coding-agent/src/utils/shell.ts
- - packages/coding-agent/docs/windows.md
- - packages/coding-agent/docs/environment-variables.md
+  - packages/coding-agent/src/core/tools/powershell.ts
+  - packages/coding-agent/src/core/tools/bash.ts
+  - packages/coding-agent/src/core/tools/index.ts
+  - packages/coding-agent/src/core/agent-session.ts
+  - packages/coding-agent/src/core/system-prompt.ts
+  - packages/coding-agent/src/utils/shell.ts
+  - packages/coding-agent/docs/windows.md
+  - packages/coding-agent/docs/environment-variables.md
 symbols:
- - createPowerShellTool
- - createPowerShellToolDefinition
- - createLocalPowerShellOperations
- - PowerShellToolInput
- - PowerShellOperations
- - PowerShellToolOptions
- - powershellToolSystemPromptContribution
+  - createPowerShellTool
+  - createPowerShellToolDefinition
+  - createLocalPowerShellOperations
+  - PowerShellToolInput
+  - PowerShellOperations
+  - PowerShellToolOptions
+  - powershellToolSystemPromptContribution
 related:
- - surface.tools.bash
- - spine.tool-call-anatomy
- - subsys.coding-agent.output-truncation
- - ref.tools-catalog
- - ref.coding-agent.env-vars
+  - surface.tools.bash
+  - spine.tool-call-anatomy
+  - subsys.coding-agent.output-truncation
+  - ref.tools-catalog
+  - ref.coding-agent.env-vars
 evidence: explicit
 status: verified
-updated: b9ab918c62
+updated: cd9c7cd4bc
 ---
 
-> `powershell` 是 pi-coding-agent 暴露给模型的可选 Windows PowerShell command tool: 它是 `bash.ts` shared shell factory 的薄封装, 本地 backend 会给 command 加 UTF-8 `OutputEncoding` prefix, 并复用 bash 的 schema、截断和 renderer。
+> `powershell` 是 pi-coding-agent 暴露给模型的可选 Windows PowerShell command tool: 它是 `bash.ts` shared shell factory 的薄封装, 本地 backend 会加 UTF-8 `OutputEncoding` prefix、Windows PowerShell 5.1 退出码 suffix, 并默认设置 `POWERSHELL_TELEMETRY_OPTOUT=1`。
 
 ## 能回答的问题
 
 - `powershell` tool 的 wire name、工厂函数和 TypeBox 参数是什么?
 - `powershell` 怎样复用 `createShellToolDefinition` / `createLocalShellOperations`, 哪些类型只是 `Bash*` 别名?
-- 本地 backend 为什么以及怎样给 command 加 UTF-8 prefix?
-- `powershell` 在 `createCodingToolDefinitions` / `createReadOnlyToolDefinitions` 里吗, 又怎样进入 `allToolNames` / `createAllToolDefinitions`?
-- `defaultTools` 怎样可选启用 `powershell`, 默认 active set 含不含它?
+- 本地 backend 为什么加 UTF-8 prefix、`WINDOWS_POWERSHELL_EXIT_SUFFIX` 和 `POWERSHELL_TELEMETRY_OPTOUT=1`?
+- `powershell` 在哪些 preset 和 `defaultTools` 路径里可用?
 - `executionMode` 是 sequential 还是 parallel, 这个结论来自哪里?
 
 ## 1 Identity
 
-模型看到的 tool name 是 `powershell`, UI label 也是 `powershell`; 这两个字段写在 `powershellToolConfig` 上, 再交给 `createShellToolDefinition()` [E: packages/coding-agent/src/core/tools/powershell.ts:40] [E: packages/coding-agent/src/core/tools/powershell.ts:41] [E: packages/coding-agent/src/core/tools/bash.ts:253] [E: packages/coding-agent/src/core/tools/bash.ts:254]。`createPowerShellToolDefinition(cwd, options)` 不自写 execute/renderer, 而是调用 `createShellToolDefinition(cwd, powershellToolConfig, { ...options, operations })` [E: packages/coding-agent/src/core/tools/powershell.ts:49] [E: packages/coding-agent/src/core/tools/powershell.ts:53]。`createPowerShellTool(cwd, options)` 把该 `ToolDefinition` 交给 `wrapToolDefinition()`, 再 `Object.assign` `promptSnippet` / `promptGuidelines`, 得到 agent-core `AgentTool` [E: packages/coding-agent/src/core/tools/powershell.ts:59] [E: packages/coding-agent/src/core/tools/powershell.ts:61] [E: packages/coding-agent/src/core/tools/powershell.ts:62]。
+模型看到的 tool name 与 UI label 都是 `powershell`; 这两个字段写在 `powershellToolConfig` 上, 再交给 `createShellToolDefinition()` [E: packages/coding-agent/src/core/tools/powershell.ts:64] [E: packages/coding-agent/src/core/tools/powershell.ts:65] [E: packages/coding-agent/src/core/tools/powershell.ts:66] [E: packages/coding-agent/src/core/tools/bash.ts:302] [E: packages/coding-agent/src/core/tools/bash.ts:303]。`createPowerShellToolDefinition(cwd, options)` 调用 `createShellToolDefinition(cwd, powershellToolConfig, { ...options, operations })` [E: packages/coding-agent/src/core/tools/powershell.ts:74] [E: packages/coding-agent/src/core/tools/powershell.ts:78]。`createPowerShellTool(cwd, options)` 将其交给 `wrapToolDefinition()`, 再 `Object.assign` 挂上 `promptSnippet` / `promptGuidelines` [E: packages/coding-agent/src/core/tools/powershell.ts:84] [E: packages/coding-agent/src/core/tools/powershell.ts:86] [E: packages/coding-agent/src/core/tools/powershell.ts:87]。
 
-`PowerShellOperations`、`PowerShellSpawnContext`、`PowerShellSpawnHook`、`PowerShellToolDetails`、`PowerShellToolInput` 都是对应 `Bash*` 类型的别名, 所以 I/O 形状与 bash 相同 [E: packages/coding-agent/src/core/tools/powershell.ts:23] [E: packages/coding-agent/src/core/tools/powershell.ts:24] [E: packages/coding-agent/src/core/tools/powershell.ts:25] [E: packages/coding-agent/src/core/tools/powershell.ts:26] [E: packages/coding-agent/src/core/tools/powershell.ts:27]。`PowerShellToolInput` 因此也是 `bashSchema` 的 TypeBox static type [E: packages/coding-agent/src/core/tools/bash.ts:40] [E: packages/coding-agent/src/core/tools/bash.ts:50]。`PowerShellToolOptions` 只 `Pick` `BashToolOptions` 的 `operations`、`exposeSessionEnvironment`、`spawnHook`, 不含 `commandPrefix` / `shellPath` [E: packages/coding-agent/src/core/tools/powershell.ts:29] [E: packages/coding-agent/src/core/tools/powershell.ts:30]。
+`PowerShellOperations`、`PowerShellSpawnContext`、`PowerShellSpawnHook`、`PowerShellToolDetails`、`PowerShellToolInput` 都是对应 `Bash*` 类型的别名 [E: packages/coding-agent/src/core/tools/powershell.ts:32] [E: packages/coding-agent/src/core/tools/powershell.ts:33] [E: packages/coding-agent/src/core/tools/powershell.ts:34] [E: packages/coding-agent/src/core/tools/powershell.ts:35] [E: packages/coding-agent/src/core/tools/powershell.ts:36]。`PowerShellToolOptions` 只 `Pick` `BashToolOptions` 的 `operations`、`exposeSessionEnvironment`、`spawnHook`, 不含 `commandPrefix` / `shellPath` [E: packages/coding-agent/src/core/tools/powershell.ts:38] [E: packages/coding-agent/src/core/tools/powershell.ts:39]。
 
 ## 2 用途定位
 
-`powershell` 用于让模型在当前工作目录跑 PowerShell command, 返回合并后的 stdout/stderr; shared factory 的 description 会写成 `Execute a PowerShell command...`, 并说明输出按最后 `DEFAULT_MAX_LINES` 行或 `DEFAULT_MAX_BYTES / 1024` KB 截断 [E: packages/coding-agent/src/core/tools/powershell.ts:42] [E: packages/coding-agent/src/core/tools/bash.ts:255]。prompt snippet 是 `Execute PowerShell commands` [E: packages/coding-agent/src/core/tools/powershell.ts:19] [E: packages/coding-agent/src/core/tools/powershell.ts:44]。
+`powershell` 让模型在当前工作目录运行 PowerShell command, 返回合并后的 stdout/stderr; shared factory 的 description 写为 `Execute a PowerShell command...` 并说明按最后 `DEFAULT_MAX_LINES` 行或 `DEFAULT_MAX_BYTES / 1024` KB 截断 [E: packages/coding-agent/src/core/tools/powershell.ts:67] [E: packages/coding-agent/src/core/tools/bash.ts:304]。prompt snippet 是 `Execute PowerShell commands` [E: packages/coding-agent/src/core/tools/powershell.ts:28] [E: packages/coding-agent/src/core/tools/powershell.ts:69]。
 
-产品文档把 `powershell` 标成 optional native PowerShell: 通过 `pwsh.exe`(优先)或 Windows PowerShell 执行, 启动参数是 `-NoProfile -NonInteractive -ExecutionPolicy Bypass`; administrator-enforced execution policy 仍可能覆盖 process-local Bypass [E: packages/coding-agent/docs/windows.md:13] [E: packages/coding-agent/src/utils/shell.ts:122] [E: packages/coding-agent/src/utils/shell.ts:130] [E: packages/coding-agent/src/utils/shell.ts:135]。Windows 文档给出用 `defaultTools` 替换模型面 `bash`, 或同时启用 `bash` 与 `powershell` 的 settings 示例 [E: packages/coding-agent/docs/windows.md:17] [E: packages/coding-agent/docs/windows.md:41] [E: packages/coding-agent/docs/windows.md:27]。`!` / `!!` editor command 仍走 Bash, 不走这个 tool [E: packages/coding-agent/docs/windows.md:31]。
+产品文档将 `powershell` 定位为仅在原生 Windows 进程可用的可选 shell, 优先找 `pwsh.exe`（PATH 与 `%ProgramFiles%\PowerShell\7\pwsh.exe`）, 再回退 `powershell.exe`（PATH 与 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`）, 启动参数为 `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command` [E: packages/coding-agent/docs/windows.md:37] [E: packages/coding-agent/docs/windows.md:41] [E: packages/coding-agent/docs/windows.md:44] [E: packages/coding-agent/src/utils/shell.ts:214] [E: packages/coding-agent/src/utils/shell.ts:222] [E: packages/coding-agent/src/utils/shell.ts:226] [E: packages/coding-agent/src/utils/shell.ts:230] [E: packages/coding-agent/src/utils/shell.ts:233]。`!` / `!!` 仍走 Bash, 不走本工具 [E: packages/coding-agent/docs/windows.md:56]。
 
-`AgentSession.executeBash()` 是会话层直接 bash API, 没有对等的 `executePowerShell()`; 模型 tool call 进入的是 `createPowerShellToolDefinition().execute()` [E: packages/coding-agent/src/core/agent-session.ts:3792] [E: packages/coding-agent/src/core/tools/powershell.ts:53] [I]。
+`AgentSession.executeBash()` 是会话层直接 bash API, 没有对等的 `executePowerShell()`; 模型 tool call 进入 `createPowerShellToolDefinition().execute()` [E: packages/coding-agent/src/core/agent-session.ts:4124] [E: packages/coding-agent/src/core/tools/powershell.ts:78]。
 
 ## 3 输入 schema 表
 
-`createShellToolDefinition()` 把 `parameters` 设为 `bashSchema`, `powershell` 因此与 `bash` 共用同一 TypeBox object [E: packages/coding-agent/src/core/tools/bash.ts:258] [E: packages/coding-agent/src/core/tools/powershell.ts:53]。
+`createShellToolDefinition()` 把 `parameters` 设为 `bashSchema`, `powershell` 与 `bash` 共用同一 TypeBox object [E: packages/coding-agent/src/core/tools/bash.ts:41] [E: packages/coding-agent/src/core/tools/bash.ts:307] [E: packages/coding-agent/src/core/tools/powershell.ts:78]。
 
 | 字段 | 类型 | 必填 | 默认 | 约束 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `command` | `string` | 是 | 无 | TypeBox `Type.String` | 要执行的 PowerShell command; schema description 是 `Shell command to execute` [E: packages/coding-agent/src/core/tools/bash.ts:41]。 |
-| `timeout` | `number` | 否 | 无默认超时 | TypeBox `Type.Optional(Type.Number)`; local backend 要求 finite 且 `> 0`, 并限制在 Node timer 上限内 | 单位是 seconds; schema description 写着 `Timeout in seconds (optional, no default timeout)` [E: packages/coding-agent/src/core/tools/bash.ts:42]。`resolveTimeoutMs()` 把秒转成毫秒, 非法值抛 `Invalid timeout...` [E: packages/coding-agent/src/core/tools/bash.ts:27] [E: packages/coding-agent/src/core/tools/bash.ts:29] [E: packages/coding-agent/src/core/tools/bash.ts:33] [E: packages/coding-agent/src/core/tools/bash.ts:34]。 |
+| `command` | `string` | 是 | 无 | TypeBox `Type.String` | 要执行的 PowerShell command [E: packages/coding-agent/src/core/tools/bash.ts:42]。 |
+| `timeout` | `number` | 否 | 无默认超时 | TypeBox `Type.Optional(Type.Number)`; local backend 要求 finite 且 `> 0`, 不超过 `MAX_TIMEOUT_MS` | 单位 seconds; `resolveTimeoutMs()` 转为毫秒并从 `spawn()` 返回时开始计时 [E: packages/coding-agent/src/core/tools/bash.ts:28] [E: packages/coding-agent/src/core/tools/bash.ts:30] [E: packages/coding-agent/src/core/tools/bash.ts:35] [E: packages/coding-agent/src/core/tools/bash.ts:43] [E: packages/coding-agent/src/core/tools/bash.ts:147]。 |
 
-`commandPrefix` 不是 `PowerShellToolOptions` 字段, 也不是模型 schema 字段 [E: packages/coding-agent/src/core/tools/powershell.ts:29] [E: packages/coding-agent/src/core/tools/powershell.ts:30]。本地 backend 会在模型 `command` 前拼接 UTF-8 OutputEncoding prefix, 这一步发生在 `createLocalPowerShellOperations().exec`, 不进入 TypeBox 参数 [E: packages/coding-agent/src/core/tools/powershell.ts:16] [E: packages/coding-agent/src/core/tools/powershell.ts:35]。
+`commandPrefix` 不在 `PowerShellToolOptions` 或模型 schema 里 [E: packages/coding-agent/src/core/tools/powershell.ts:38] [E: packages/coding-agent/src/core/tools/powershell.ts:39]。本地 backend 在 `createLocalPowerShellOperations().exec` 中拼接 UTF-8 prefix 与可选 5.1 exit suffix [E: packages/coding-agent/src/core/tools/powershell.ts:56]。
 
-### Session 环境注入
+### Session 环境与遥测退出
 
-shared factory 默认 `exposeSessionEnvironment === true` [E: packages/coding-agent/src/core/tools/bash.ts:250]。`resolveSpawnContext()` 先从 shell env 副本删除 `PI_SESSION_ID`、`PI_SESSION_FILE`、`PI_PROVIDER`、`PI_MODEL`、`PI_REASONING_LEVEL`, 再在 `exposeSessionEnvironment && ctx` 时写回当前 session/model/thinking [E: packages/coding-agent/src/core/tools/bash.ts:194] [E: packages/coding-agent/src/core/tools/bash.ts:199] [E: packages/coding-agent/src/core/tools/bash.ts:201]。`powershell` 的 prompt guidelines 在 expose 打开时才会拷进 definition: `You can inspect PI_* environment variables for current model and session details.` [E: packages/coding-agent/src/core/tools/powershell.ts:20] [E: packages/coding-agent/src/core/tools/bash.ts:257]。产品环境变量文档把这五个变量同时归给 LLM-callable `bash` 和 `powershell`, 并明确 `!` / `!!` 不注入 [E: packages/coding-agent/docs/environment-variables.md:22] [E: packages/coding-agent/docs/environment-variables.md:49]。
+shared factory 默认 `exposeSessionEnvironment === true` [E: packages/coding-agent/src/core/tools/bash.ts:299]。`resolveSpawnContext()` 先清除旧 `PI_*` 变量, 再在 `exposeSessionEnvironment && ctx` 时重新写入 `PI_SESSION_ID`、`PI_SESSION_FILE`、`PI_PROVIDER`、`PI_MODEL`、`PI_REASONING_LEVEL` [E: packages/coding-agent/src/core/tools/bash.ts:243] [E: packages/coding-agent/src/core/tools/bash.ts:248] [E: packages/coding-agent/src/core/tools/bash.ts:250]。`powershell` 同样注入该 guideline, 环境变量文档也将这五个变量归给 `bash` 和 `powershell` 而非 `!`/`!!` [E: packages/coding-agent/src/core/tools/powershell.ts:29] [E: packages/coding-agent/docs/environment-variables.md:22] [E: packages/coding-agent/docs/environment-variables.md:49]。
+
+本地 backend 还会设置 `POWERSHELL_TELEMETRY_OPTOUT: env.POWERSHELL_TELEMETRY_OPTOUT ?? "1"`, 让 PowerShell 7 (`pwsh`) 跳过启动遥测（节省每条命令约 25ms）; 若用户环境或 `spawnHook` 已显式设定则保留其值 [E: packages/coding-agent/src/core/tools/powershell.ts:54] [E: packages/coding-agent/src/core/tools/powershell.ts:58]。
 
 ## 4 输出 & 截断
 
-成功/失败/abort/timeout 文本路径全部在 `createShellToolDefinition().execute()`: 空输出显示 `(no output)`; 非零 exit code 抛 `Command exited with code N`; abort 抛 `Command aborted`; timeout 抛 `Command timed out after N seconds` [E: packages/coding-agent/src/core/tools/bash.ts:338] [E: packages/coding-agent/src/core/tools/bash.ts:372] [E: packages/coding-agent/src/core/tools/bash.ts:375] [E: packages/coding-agent/src/core/tools/bash.ts:379]。`PowerShellToolDetails` 就是 `BashToolDetails`, 含 optional `truncation` 与 `fullOutputPath` [E: packages/coding-agent/src/core/tools/powershell.ts:26] [E: packages/coding-agent/src/core/tools/bash.ts:66] [E: packages/coding-agent/src/core/tools/bash.ts:67] [E: packages/coding-agent/src/core/tools/bash.ts:68]。
+成功、非零 exit（`isError: true` + `structuredContent`）、abort、timeout（含 `ShellTimeoutError.shellExit` 后台进程提示）全部复用 `createShellToolDefinition().execute()` [E: packages/coding-agent/src/core/tools/bash.ts:387] [E: packages/coding-agent/src/core/tools/bash.ts:428] [E: packages/coding-agent/src/core/tools/bash.ts:434] [E: packages/coding-agent/src/core/tools/bash.ts:463]。`outputSchema` 是 `bashOutputSchema`（含 `full_output_path` / `full_output_error`） [E: packages/coding-agent/src/core/tools/bash.ts:57] [E: packages/coding-agent/src/core/tools/bash.ts:308]。`PowerShellToolDetails` 是 `BashToolDetails`, 含可选 `truncation`、`fullOutputPath` 与 `fullOutputError` [E: packages/coding-agent/src/core/tools/powershell.ts:35] [E: packages/coding-agent/src/core/tools/bash.ts:70] [E: packages/coding-agent/src/core/tools/bash.ts:74]。
 
-`powershell` 的 temp file prefix 是 `pi-powershell`, 由 `powershellToolConfig.tempFilePrefix` 传给 `OutputAccumulator` [E: packages/coding-agent/src/core/tools/powershell.ts:46] [E: packages/coding-agent/src/core/tools/bash.ts:276]。截断常量仍是 2000 lines / 50KB, 谁先命中谁生效 [E: packages/coding-agent/src/core/tools/truncate.ts:11] [E: packages/coding-agent/src/core/tools/truncate.ts:12]。截断 footer 与 bash 相同: last-line partial、按行、按字节三种 [E: packages/coding-agent/src/core/tools/bash.ts:348] [E: packages/coding-agent/src/core/tools/bash.ts:350] [E: packages/coding-agent/src/core/tools/bash.ts:352]。流式 UI 更新 throttle 也是共享的 `BASH_UPDATE_THROTTLE_MS = 100` [E: packages/coding-agent/src/core/tools/bash.ts:249] [E: packages/coding-agent/src/core/tools/bash.ts:306]。
-
-TUI call 行的 prompt 是 `PS>` 而不是 bash 的 `$` [E: packages/coding-agent/src/core/tools/powershell.ts:43] [E: packages/coding-agent/src/core/tools/bash.ts:421] [E: packages/coding-agent/src/core/tools/bash.ts:413]。
+`powershell` 的 temp file prefix 是 `"pi-powershell"` [E: packages/coding-agent/src/core/tools/powershell.ts:71] [E: packages/coding-agent/src/core/tools/bash.ts:325]。截断常量为 2000 行 / 50KB, 三种 footer 与 100ms UI throttle 全部与 `bash` 共享 [E: packages/coding-agent/src/core/tools/truncate.ts:11] [E: packages/coding-agent/src/core/tools/truncate.ts:12] [E: packages/coding-agent/src/core/tools/bash.ts:355] [E: packages/coding-agent/src/core/tools/bash.ts:400]。TUI call 行提示符为 `PS>` [E: packages/coding-agent/src/core/tools/powershell.ts:68] [E: packages/coding-agent/src/core/tools/bash.ts:491]。
 
 ## 5 执行模式
 
-`createShellToolDefinition()` 返回的对象有 `name`、`label`、`description`、`promptSnippet`、`promptGuidelines`、`parameters`、`constrainedSampling`、`execute`、`renderCall`、`renderResult`, 没有 `executionMode` property [E: packages/coding-agent/src/core/tools/bash.ts:252] [E: packages/coding-agent/src/core/tools/bash.ts:253] [E: packages/coding-agent/src/core/tools/bash.ts:258] [I]。`wrapToolDefinition` 把 `definition.executionMode` 原样转给 `AgentTool` [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:20]。agent-core `AgentTool.executionMode` 是 optional; `Agent` 构造时默认 `toolExecution` 为 `"parallel"` [E: packages/agent/src/types.ts:496] [E: packages/agent/src/agent.ts:253]。agent loop 只有全局 sequential 或某个被调工具显式 `executionMode === "sequential"` 时才整批串行 [E: packages/agent/src/agent-loop.ts:517] [E: packages/agent/src/agent-loop.ts:519]。因此 `powershell` 继承默认 parallel executionMode [I]。
+`createShellToolDefinition()` 返回对象含 `outputSchema` 与 `constrainedSampling: { type: "json_schema", strict: "prefer" }`, 未设置 `executionMode` [E: packages/coding-agent/src/core/tools/bash.ts:301] [E: packages/coding-agent/src/core/tools/bash.ts:308] [E: packages/coding-agent/src/core/tools/bash.ts:309]。`wrapToolDefinition()` 原样转发 `executionMode` [E: packages/coding-agent/src/core/tools/tool-definition-wrapper.ts:39]。agent-core `Agent` 默认 `toolExecution` 为 `"parallel"`, 仅在全局或单工具显式 `"sequential"` 时串行 [E: packages/agent/src/types.ts:517] [E: packages/agent/src/agent.ts:266] [E: packages/agent/src/agent-loop.ts:527]。因此 `powershell` 继承默认 parallel [I]。
 
 ## 6 注册与装配
 
-内置工具集 ground truth 在 `packages/coding-agent/src/core/tools/index.ts`。`ToolName` union 包含 `"powershell"` [E: packages/coding-agent/src/core/tools/index.ts:95]。`allToolNames` 是八个 wire name 的 `Set`, 其中第三项是 `"powershell"` [E: packages/coding-agent/src/core/tools/index.ts:96] [E: packages/coding-agent/src/core/tools/index.ts:99]。`ToolsOptions` 有 `powershell?: PowerShellToolOptions` [E: packages/coding-agent/src/core/tools/index.ts:110]。`createToolDefinition("powershell", cwd, options)` 分派到 `createPowerShellToolDefinition(cwd, options?.powershell)`, `createTool("powershell", ...)` 分派到 `createPowerShellTool(cwd, options?.powershell)` [E: packages/coding-agent/src/core/tools/index.ts:124] [E: packages/coding-agent/src/core/tools/index.ts:125] [E: packages/coding-agent/src/core/tools/index.ts:147] [E: packages/coding-agent/src/core/tools/index.ts:148]。
+在 `packages/coding-agent/src/core/tools/index.ts` 中, `ToolName` union 与 `allToolNames` 均包含 `"powershell"`, `ToolsOptions` 有 `powershell?: PowerShellToolOptions`, `createToolDefinition("powershell", ...)` / `createTool("powershell", ...)` 分别派发到对应工厂 [E: packages/coding-agent/src/core/tools/index.ts:95] [E: packages/coding-agent/src/core/tools/index.ts:99] [E: packages/coding-agent/src/core/tools/index.ts:110] [E: packages/coding-agent/src/core/tools/index.ts:124] [E: packages/coding-agent/src/core/tools/index.ts:147]。
 
-`createCodingToolDefinitions()` 只返回 `read` / `bash` / `edit` / `write`, 数组里没有 `createPowerShellToolDefinition` [E: packages/coding-agent/src/core/tools/index.ts:164] [E: packages/coding-agent/src/core/tools/index.ts:166] [E: packages/coding-agent/src/core/tools/index.ts:167] [E: packages/coding-agent/src/core/tools/index.ts:168] [E: packages/coding-agent/src/core/tools/index.ts:169]。`createReadOnlyToolDefinitions()` 只返回 `read` / `grep` / `find` / `ls`, 同样没有 powershell [E: packages/coding-agent/src/core/tools/index.ts:173] [E: packages/coding-agent/src/core/tools/index.ts:175] [E: packages/coding-agent/src/core/tools/index.ts:176] [E: packages/coding-agent/src/core/tools/index.ts:177] [E: packages/coding-agent/src/core/tools/index.ts:178]。`createCodingTools()` / `createReadOnlyTools()` 的成员集合分别与对应 definition preset 相同, 也不含 powershell [E: packages/coding-agent/src/core/tools/index.ts:195] [E: packages/coding-agent/src/core/tools/index.ts:197] [E: packages/coding-agent/src/core/tools/index.ts:198] [E: packages/coding-agent/src/core/tools/index.ts:204] [E: packages/coding-agent/src/core/tools/index.ts:206]。
+`createCodingToolDefinitions()` / `createCodingTools()` 只含 read/bash/edit/write, `createReadOnlyToolDefinitions()` / `createReadOnlyTools()` 只含 read/grep/find/ls, 均不含 `powershell` [E: packages/coding-agent/src/core/tools/index.ts:166] [E: packages/coding-agent/src/core/tools/index.ts:175] [E: packages/coding-agent/src/core/tools/index.ts:197] [E: packages/coding-agent/src/core/tools/index.ts:206]。`createAllToolDefinitions()` 与 `createAllTools()` 包含 `powershell` [E: packages/coding-agent/src/core/tools/index.ts:186] [E: packages/coding-agent/src/core/tools/index.ts:217]。
 
-`createAllToolDefinitions()` 的 record 有 `powershell: createPowerShellToolDefinition(cwd, options?.powershell)` [E: packages/coding-agent/src/core/tools/index.ts:182] [E: packages/coding-agent/src/core/tools/index.ts:186]。`createAllTools()` 同样有 `powershell: createPowerShellTool(cwd, options?.powershell)` [E: packages/coding-agent/src/core/tools/index.ts:213] [E: packages/coding-agent/src/core/tools/index.ts:217]。barrel 从 `powershell.ts` re-export `createLocalPowerShellOperations`、`createPowerShellTool`、`createPowerShellToolDefinition` 和全部 `PowerShell*` 类型 [E: packages/coding-agent/src/core/tools/index.ts:46] [E: packages/coding-agent/src/core/tools/index.ts:47] [E: packages/coding-agent/src/core/tools/index.ts:48] [E: packages/coding-agent/src/core/tools/index.ts:49]。
+`AgentSession._buildRuntime()` 调用 `createAllToolDefinitions()` 时未传 `powershell` key, 默认 active set 为 `["read", "bash", "edit", "write"]` [E: packages/coding-agent/src/core/agent-session.ts:3901] [E: packages/coding-agent/src/core/agent-session.ts:3903] [E: packages/coding-agent/src/core/agent-session.ts:3932]。`createAgentSession()` 回落 `DEFAULT_TOOL_NAMES`（同样不含 `powershell`）, 若 `settingsManager.getDefaultTools()` 配置了 `["read", "powershell", "edit", "write"]` 或 `["-bash", "+powershell"]` 则按该配置激活 [E: packages/coding-agent/src/core/sdk.ts:273] [E: packages/coding-agent/src/core/settings-manager.ts:87] [E: packages/coding-agent/src/core/settings-manager.ts:141] [E: packages/coding-agent/docs/windows.md:50] [E: packages/coding-agent/docs/windows.md:54]。
 
-`AgentSession._buildRuntime()` 在没有 `_baseToolsOverride` 时调用 `createAllToolDefinitions(this._cwd, { read: { autoResizeImages }, bash: { commandPrefix: shellCommandPrefix, shellPath } })`; 这个 options 对象没有 `powershell` key, 因此 session 装配使用 `createLocalPowerShellOperations()` 默认 backend, 也不会把 `shellCommandPrefix` / `shellPath` 传给 powershell [E: packages/coding-agent/src/core/agent-session.ts:3573] [E: packages/coding-agent/src/core/agent-session.ts:3574] [E: packages/coding-agent/src/core/agent-session.ts:3575] [E: packages/coding-agent/src/core/tools/powershell.ts:55]。默认 active built-in names 是 `["read", "bash", "edit", "write"]`, 不含 `powershell` [E: packages/coding-agent/src/core/agent-session.ts:3604]。`createAgentSession()` 的 SDK 回落 active set 同样是 `["read", "bash", "edit", "write"]`; 若 `settingsManager.getDefaultTools()` 有值, 就用它作为 initial built-in names [E: packages/coding-agent/src/core/sdk.ts:258] [E: packages/coding-agent/src/core/sdk.ts:264] [E: packages/coding-agent/src/core/sdk.ts:264]。`Settings.defaultTools` 的注释是 `Initial built-in tool selection`; `getDefaultTools()` 存在则浅拷贝返回 [E: packages/coding-agent/src/core/settings-manager.ts:144] [E: packages/coding-agent/src/core/settings-manager.ts:1434] [E: packages/coding-agent/src/core/settings-manager.ts:1339]。
-
-测试覆盖: 配置 `defaultTools: ["read", "powershell", "edit", "write"]` 后, `getActiveToolNames()` 等于该列表, system prompt 含 `- powershell: Execute PowerShell commands`, 且不含 `- bash:` [E: packages/coding-agent/test/default-tools-setting.test.ts:73] [E: packages/coding-agent/test/default-tools-setting.test.ts:76] [E: packages/coding-agent/test/default-tools-setting.test.ts:77] [E: packages/coding-agent/test/default-tools-setting.test.ts:78]。同一测试里, 即便 active set 只有 `grep`/`find`, `getAllTools()` 仍包含 `powershell` 作为 registry 成员 [E: packages/coding-agent/test/default-tools-setting.test.ts:66]。CLI help 把 `powershell` 列进 Built-in Tool Names, 说明是 `Execute PowerShell commands on Windows` [E: packages/coding-agent/src/cli/args.ts:455]。
-
-`buildSystemPrompt()` 用 `tools.includes("powershell")` 得到 `hasPowerShell`; 当存在 bash/powershell 且没有 grep/find/ls 时, 按组合写入 file-operations guideline [E: packages/coding-agent/src/core/system-prompt.ts:98] [E: packages/coding-agent/src/core/system-prompt.ts:101] [E: packages/coding-agent/src/core/system-prompt.ts:102] [E: packages/coding-agent/src/core/system-prompt.ts:104] [E: packages/coding-agent/src/core/system-prompt.ts:111]。
+测试验证 `defaultTools: ["read", "powershell", "edit", "write"]` 会让 `getActiveToolNames()` 等于该列表且 system prompt 含 `- powershell: Execute PowerShell commands`, 而即使 active set 只有 `grep`/`find`, `getAllTools()` 仍列出 `powershell` [E: packages/coding-agent/test/default-tools-setting.test.ts:66] [E: packages/coding-agent/test/default-tools-setting.test.ts:73] [E: packages/coding-agent/test/default-tools-setting.test.ts:76] [E: packages/coding-agent/test/default-tools-setting.test.ts:77]。`buildSystemPrompt()` 依据 `selectedTools.includes("powershell")` 计算 `hasPowerShell` 写入文件操作指引 [E: packages/coding-agent/src/core/system-prompt.ts:116] [E: packages/coding-agent/src/core/system-prompt.ts:121] [E: packages/coding-agent/src/core/system-prompt.ts:122] [E: packages/coding-agent/src/core/system-prompt.ts:124]。CLI help 亦列出 `powershell` [E: packages/coding-agent/src/cli/args.ts:525]。
 
 ## 7 execute() 走读
 
-1. 工厂阶段选择执行后端: `options.operations` 优先, 否则 `createLocalPowerShellOperations()` [E: packages/coding-agent/src/core/tools/powershell.ts:55]。
-2. `createLocalPowerShellOperations()` 先用 `createLocalShellOperations("PowerShell", getPowerShellConfig)` 拿到共享 local spawn backend, 再把 `exec` 包一层: 实际 command 是 `` `${UTF8_OUTPUT_PREFIX}${command}` `` [E: packages/coding-agent/src/core/tools/powershell.ts:32] [E: packages/coding-agent/src/core/tools/powershell.ts:33] [E: packages/coding-agent/src/core/tools/powershell.ts:35]。`UTF8_OUTPUT_PREFIX` 是 `try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n` [E: packages/coding-agent/src/core/tools/powershell.ts:16]。
-3. 进入 `createShellToolDefinition().execute()` 后, 若调用方传了 `commandPrefix` 会再拼到 command 前面; `PowerShellToolOptions` 类型不含该字段, `_buildRuntime` 也不传入 [E: packages/coding-agent/src/core/tools/bash.ts:268] [E: packages/coding-agent/src/core/tools/powershell.ts:30] [E: packages/coding-agent/src/core/agent-session.ts:3575]。
-4. `resolveSpawnContext()` 清理/注入 `PI_*`, 然后 `OutputAccumulator({ tempFilePrefix: "pi-powershell" })` 收 `onData` [E: packages/coding-agent/src/core/tools/bash.ts:269] [E: packages/coding-agent/src/core/tools/bash.ts:276]。
-5. `ops.exec()` 接收已加 UTF-8 prefix 的 command、cwd、`onData`、`signal`、`timeout` 和 resolved env [E: packages/coding-agent/src/core/tools/bash.ts:364] [E: packages/coding-agent/src/core/tools/powershell.ts:35]。
-6. `getPowerShellConfig()` 在非 Windows 上立刻抛 `The powershell tool is only available on Windows.` [E: packages/coding-agent/src/utils/shell.ts:126] [E: packages/coding-agent/src/utils/shell.ts:127]。Windows 上按 PATH 找 `pwsh.exe`, 找不到再找 `powershell.exe`; 都没有则抛 `No PowerShell executable found...` [E: packages/coding-agent/src/utils/shell.ts:130] [E: packages/coding-agent/src/utils/shell.ts:132]。找到后返回 `{ shell, args: [...POWERSHELL_ARGS] }`, 其中 `POWERSHELL_ARGS` 是 `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command` [E: packages/coding-agent/src/utils/shell.ts:122] [E: packages/coding-agent/src/utils/shell.ts:135]。
-7. `createLocalShellOperations()` 再 `spawn(shell, [...args, command])`, 合并 stdout/stderr, 并用 timeout/abort 杀进程树 [E: packages/coding-agent/src/core/tools/bash.ts:112] [E: packages/coding-agent/src/core/tools/bash.ts:139] [E: packages/coding-agent/src/core/tools/bash.ts:140] [E: packages/coding-agent/src/core/tools/bash.ts:133]。
-8. 成功/非零/abort/timeout 的收尾与 bash 共享同一 `finishOutput()` / `formatOutput()` 路径 [E: packages/coding-agent/src/core/tools/bash.ts:384] [E: packages/coding-agent/src/core/tools/bash.ts:381] [E: packages/coding-agent/src/core/tools/bash.ts:374]。
+1. 工厂优先使用 `options.operations`, 否则 `createLocalPowerShellOperations()` [E: packages/coding-agent/src/core/tools/powershell.ts:80]。
+2. `createLocalPowerShellOperations()` 用 `cacheShellConfig(getPowerShellConfig)` 缓存找到的 PowerShell 可执行文件, 仅在文件消失后重新查找 [E: packages/coding-agent/src/core/tools/powershell.ts:43] [E: packages/coding-agent/src/utils/shell.ts:204]。
+3. 对 Windows PowerShell 5.1（basename 为 `powershell.exe`）且命令不以反引号 `` ` `` 结尾时, 附加 `WINDOWS_POWERSHELL_EXIT_SUFFIX`, 避免重定向原生命令 stderr 产生的 `NativeCommandError*` 记录把 `exit 0` 变成 `exit 1`（`#8842`） [E: packages/coding-agent/src/core/tools/powershell.ts:24] [E: packages/coding-agent/src/core/tools/powershell.ts:48] [E: packages/coding-agent/src/core/tools/powershell.ts:49] [E: packages/coding-agent/src/core/tools/powershell.ts:50]。
+4. 调用 `createLocalShellOperations("PowerShell", () => shellConfig).exec(...)`, 传入 `` `${UTF8_OUTPUT_PREFIX}${command}${suffix}` `` 以及默认注入 `POWERSHELL_TELEMETRY_OPTOUT="1"` 的 `env` [E: packages/coding-agent/src/core/tools/powershell.ts:17] [E: packages/coding-agent/src/core/tools/powershell.ts:55] [E: packages/coding-agent/src/core/tools/powershell.ts:56] [E: packages/coding-agent/src/core/tools/powershell.ts:58]。
+5. `getPowerShellConfig()` 在非 Windows 上立即抛 `The powershell tool is only available on Windows.`; 在 Windows 上按 `pwsh.exe`（PATH → `%ProgramFiles%\PowerShell\7`）→ `powershell.exe`（PATH → `%SystemRoot%\System32\WindowsPowerShell\v1.0`）解析, 返回 `{ shell, args: [...POWERSHELL_ARGS] }` [E: packages/coding-agent/src/utils/shell.ts:218] [E: packages/coding-agent/src/utils/shell.ts:219] [E: packages/coding-agent/src/utils/shell.ts:222] [E: packages/coding-agent/src/utils/shell.ts:226] [E: packages/coding-agent/src/utils/shell.ts:230] [E: packages/coding-agent/src/utils/shell.ts:233] [E: packages/coding-agent/src/utils/shell.ts:241]。
+6. `createLocalShellOperations()` 执行 `spawn()`, 合并 stdout/stderr, 并在超时/abort 时清理进程树 [E: packages/coding-agent/src/core/tools/bash.ts:134] [E: packages/coding-agent/src/core/tools/bash.ts:179] [E: packages/coding-agent/src/core/tools/bash.ts:180] [E: packages/coding-agent/src/core/tools/bash.ts:161]。
 
-Windows 集成测试在 `win32` 上执行 `Write-Output 'héllo €'; Get-ExecutionPolicy -Scope Process`, 期望输出含 `héllo €` 和 `Bypass`; 非 Windows 跳过该用例 [E: packages/coding-agent/test/powershell-tool.test.ts:17] [E: packages/coding-agent/test/powershell-tool.test.ts:23] [E: packages/coding-agent/test/powershell-tool.test.ts:27] [E: packages/coding-agent/test/powershell-tool.test.ts:28]。另一条测试断言 `POWERSHELL_ARGS` 精确等于那五个 argv token [E: packages/coding-agent/test/powershell-tool.test.ts:13] [E: packages/coding-agent/test/powershell-tool.test.ts:14]。
+测试断言 `POWERSHELL_ARGS` 精确等于那五个参数, 并在 `win32` 上验证 UTF-8 输出 `héllo €` 与 `Bypass` 策略 [E: packages/coding-agent/test/powershell-tool.test.ts:83] [E: packages/coding-agent/test/powershell-tool.test.ts:84] [E: packages/coding-agent/test/powershell-tool.test.ts:93] [E: packages/coding-agent/test/powershell-tool.test.ts:97] [E: packages/coding-agent/test/powershell-tool.test.ts:98]。
 
 ## 8 设计动机·edge
 
-- Thin wrapper: `powershell.ts` 自己只提供 config、UTF-8 prefix 和 Windows shell resolver; execute/截断/renderer 全部在 `createShellToolDefinition` / `createLocalShellOperations` [E: packages/coding-agent/src/core/tools/powershell.ts:39] [E: packages/coding-agent/src/core/tools/powershell.ts:53] [E: packages/coding-agent/src/core/tools/bash.ts:97] [E: packages/coding-agent/src/core/tools/bash.ts:243] [I]。
-- UTF-8 prefix 只包在默认 local operations 上: 若调用方传入自定义 `operations`, prefix 不会自动加 [E: packages/coding-agent/src/core/tools/powershell.ts:35] [E: packages/coding-agent/src/core/tools/powershell.ts:55] [I]。
-- Platform gate 在 `getPowerShellConfig()`, 不在 registry: 非 Windows 上 `createAllToolDefinitions()` 仍会创建 `powershell` definition, 真正 `exec` 才抛 Windows-only 错误 [E: packages/coding-agent/src/core/tools/index.ts:186] [E: packages/coding-agent/src/utils/shell.ts:126] [E: packages/coding-agent/src/utils/shell.ts:127]。
-- Optional activation: 工具在八成员 registry 里, 但不在 coding/read-only preset, 也不在默认 active set; Windows 文档和 `defaultTools` 测试把它当成可替换 `bash` 的 optional native shell [E: packages/coding-agent/src/core/tools/index.ts:167] [E: packages/coding-agent/src/core/agent-session.ts:3604] [E: packages/coding-agent/docs/windows.md:13] [E: packages/coding-agent/test/default-tools-setting.test.ts:73]。
-- No `shellPath` / `commandPrefix` on `PowerShellToolOptions`: settings 的 `shellPath` / `shellCommandPrefix` 只传给 `_buildRuntime` 的 `bash` options [E: packages/coding-agent/src/core/tools/powershell.ts:30] [E: packages/coding-agent/src/core/agent-session.ts:3575]。
-- `!` / `!!` 与 `AgentSession.executeBash()` 仍走 bash executor, 不因启用 powershell tool 而改道 [E: packages/coding-agent/docs/windows.md:31] [E: packages/coding-agent/src/core/agent-session.ts:3792] [E: packages/coding-agent/src/core/agent-session.ts:3806]。
-- Extension 事件有独立的 `PowerShellToolCallEvent` / `PowerShellToolResultEvent`, `toolName` 字面量是 `"powershell"` [E: packages/coding-agent/src/core/extensions/types.ts:1169] [E: packages/coding-agent/src/core/extensions/types.ts:1170] [E: packages/coding-agent/src/core/extensions/types.ts:1249] [E: packages/coding-agent/src/core/extensions/types.ts:1250]。
+- Thin wrapper: `powershell.ts` 只负责 config、UTF-8 prefix、5.1 exit suffix、`POWERSHELL_TELEMETRY_OPTOUT` 与 Windows shell resolver; 执行、截断、`structuredContent` 和 renderer 全部在 `bash.ts` [E: packages/coding-agent/src/core/tools/powershell.ts:64] [E: packages/coding-agent/src/core/tools/powershell.ts:78] [E: packages/coding-agent/src/core/tools/bash.ts:292]。
+- 自定义 `operations` 不经过 `createLocalPowerShellOperations()`, 因此不会自动加 UTF-8 prefix、5.1 exit suffix 或 `POWERSHELL_TELEMETRY_OPTOUT=1` [E: packages/coding-agent/src/core/tools/powershell.ts:56] [E: packages/coding-agent/src/core/tools/powershell.ts:80]。
+- Platform gate 在 `getPowerShellConfig()`, 不在 registry: 非 Windows 仍创建 `powershell` definition, 真正 `exec` 时才报错 [E: packages/coding-agent/src/core/tools/index.ts:186] [E: packages/coding-agent/src/utils/shell.ts:218]。
+- Windows 查找缓存同样接受 Microsoft Store (MSIX) 应用执行别名, 因为 `shellPathExists()` 用 `accessSync(F_OK)` 而非 `existsSync()` [E: packages/coding-agent/src/utils/shell.ts:61] [E: packages/coding-agent/src/utils/shell.ts:63] [E: packages/coding-agent/src/utils/shell.ts:204]。
+- Extension 事件有独立 `PowerShellToolCallEvent` / `PowerShellToolResultEvent`, `toolName` 字面量为 `"powershell"` [E: packages/coding-agent/src/core/extensions/types.ts:1268] [E: packages/coding-agent/src/core/extensions/types.ts:1348]。
 
 ## Sources
 
@@ -145,8 +136,8 @@ Windows 集成测试在 `win32` 上执行 `Write-Output 'héllo €'; Get-Execut
 
 ## 相关
 
-- [surface.tools.bash](./bash.md): shared shell factory (`createShellToolDefinition` / `createLocalShellOperations` / `ShellToolConfig`) 的权威节点; `powershell` 是该工厂的 Windows 薄封装。
-- [spine.tool-call-anatomy](../../spine/tool-call-anatomy.md): agent-core 如何准备、执行和回填 tool call; `powershell` 通过 `AgentTool` shape 进入这条 loop。
-- [subsys.coding-agent.output-truncation](../../subsystems/coding-agent/output-truncation.md): `OutputAccumulator`、`truncateTail()` 和 `fullOutputPath` 的共享截断机制。
-- [ref.tools-catalog](../../reference/tools-catalog.md): 内置工具 ground truth catalog, 覆盖八个 `ToolName`、presets 和 registry。
-- [ref.coding-agent.env-vars](../../reference/env-vars.md): `PI_SESSION_*`、model/provider/reasoning 子进程变量的逐实例目录。
+- [surface.tools.bash](./bash.md): shared shell factory (`createShellToolDefinition` / `createLocalShellOperations` / `ShellToolConfig`) 的权威节点。
+- [spine.tool-call-anatomy](../../spine/tool-call-anatomy.md): agent-core 如何准备、执行和回填 tool call。
+- [subsys.coding-agent.output-truncation](../../subsystems/coding-agent/output-truncation.md): `OutputAccumulator`、`truncateTail()` 和 `output-files.ts` 共享截断机制。
+- [ref.tools-catalog](../../reference/tools-catalog.md): 内置工具 ground truth catalog。
+- [ref.coding-agent.env-vars](../../reference/env-vars.md): `PI_SESSION_*` 与模型环境变量目录。
